@@ -1,0 +1,8 @@
+{
+  "summary": "Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: axios.create com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (node-cron).",
+  "categories": [
+    "documentacao"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors"
+}

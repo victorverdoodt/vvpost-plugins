@@ -1,0 +1,36 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-extractor-iac",
+  "name": "Extrator IaC",
+  "version": "1.0.0",
+  "description": "Lê a infraestrutura como código para a documentação do backend: agendas do EventBridge (Scheduler e regras), SAM, Cloud Scheduler e CronJob do Kubernetes, com a expressão, o fuso e o alvo.",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
+  "main": "index.js",
+  "apiVersion": 1,
+  "contributes": {
+    "extractors": [
+      {
+        "id": "iac",
+        "title": "IaC: agendamento",
+        "kinds": [
+          "schedule"
+        ],
+        "files": [
+          "**/*.tf",
+          "**/*.{yaml,yml,json,template}"
+        ],
+        "detect": {
+          "files": [
+            "*.tf",
+            "template.yaml",
+            "template.yml",
+            "serverless.yml",
+            "Chart.yaml",
+            "kustomization.yaml"
+          ]
+        }
+      }
+    ]
+  }
+}
