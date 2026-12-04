@@ -1,0 +1,31 @@
+{
+  "id": "vvpost-extractor-iac",
+  "name": "Extrator IaC",
+  "summary": "Lê a infraestrutura como código para a documentação do backend: agendas do EventBridge (Scheduler e regras), SAM, Cloud Scheduler e CronJob do Kubernetes, com a expressão, o fuso e o alvo.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
+  "license": "Apache-2.0",
+  "categories": [
+    "documentacao"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "commit": "0c0fcd1174bf6f1969193998b478b652e03be14b",
+      "path": "official/vvpost-extractor-iac",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "2bbe6a54b8b0af766f249753fa843979815373e6355f335ac7a15dc8d20c1cbb",
+      "contributes": {
+        "extractors": [
+          "iac"
+        ]
+      }
+    }
+  ]
+}

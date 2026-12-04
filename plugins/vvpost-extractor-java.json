@@ -1,0 +1,31 @@
+{
+  "id": "vvpost-extractor-java",
+  "name": "Extrator Java",
+  "summary": "Lê o código Java e Kotlin para a documentação do backend: @FeignClient com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (Quartz).",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
+  "license": "Apache-2.0",
+  "categories": [
+    "documentacao"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "commit": "0c0fcd1174bf6f1969193998b478b652e03be14b",
+      "path": "official/vvpost-extractor-java",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "45c0be931f8eee8995ab3077e85b7e6065922c2b878f08559e9ccb6caaa1c68a",
+      "contributes": {
+        "extractors": [
+          "java"
+        ]
+      }
+    }
+  ]
+}
