@@ -1,7 +1,7 @@
 name: Publicar
 
 # A cada merge na main: gera o index.json (assinado com INDEX_SIGNING_KEY, quando existe) e publica
-# no GitHub Pages, de onde o VVPost lê a fonte Comunidade.
+# no GitHub Pages, de onde o VVPost lê a fonte Comunidade; e regenera o README a partir de plugins/.
 on:
   push:
     branches: [main]
@@ -17,6 +17,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  readme:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Regenerar o README
+        run: |
+          node scripts/readme.mjs
+          if git diff --quiet -- README.md README.pt-BR.md; then
+            echo "README em dia"
+            exit 0
+          fi
+          git config user.name "vvpost-plugins[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add README.md README.pt-BR.md
+          git commit -m "README: catálogo atualizado"
+          git push
+
   publicar:
     runs-on: ubuntu-latest
     environment:

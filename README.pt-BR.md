@@ -1,41 +1,49 @@
-# VVPost Plugins
+<!-- Este README é gerado de plugins/ pelo scripts/readme.mjs. Não edite à mão. -->
+<p align="right"><a href="README.md">English</a> · <b>Português</b></p>
 
-O índice comunitário de plugins do [VVPost](https://github.com/victorverdoodt/vvpost-community).
+<p align="center">
+  <img src="https://raw.githubusercontent.com/victorverdoodt/vvpost-community/main/site/icon.svg" width="88" alt="VVPost" />
+</p>
 
-Cada autor mantém o plugin no próprio repositório. Este repositório só lista os plugins: um JSON por plugin,
-com cada versão presa a um commit. Aprovada e com o merge feito, a entrada aparece em minutos na aba
-**Extensões e Plugins** do VVPost. O VVPost busca o commit fixado, monta o plugin ele mesmo com uma receita que
-conhece (nunca um comando do autor) e só instala se o resultado tiver o SHA-256 que o índice anuncia.
+<h1 align="center">Awesome VVPost Plugins</h1>
 
-[English](README.md) · [Enviar um plugin](CONTRIBUTING.pt-BR.md)
+<p align="center">
+  Uma lista curada dos plugins da comunidade para o <a href="https://github.com/victorverdoodt/vvpost-community">VVPost</a>, montados da fonte e conferidos a cada versão.<br />
+  Abra <b>Extensões e Plugins</b> no VVPost, busque e instale.
+</p>
 
-## Estrutura
+<p align="center">
+  <img alt="plugins" src="https://img.shields.io/badge/plugins-0-7565f0?style=flat-square" />
+  <img alt="autores" src="https://img.shields.io/badge/autores-0-7565f0?style=flat-square" />
+  <a href="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml"><img alt="index" src="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml/badge.svg" /></a>
+  <a href="CONTRIBUTING.pt-BR.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-bem--vindos-2ea44f?style=flat-square" /></a>
+</p>
 
-| Caminho | O que é |
-| --- | --- |
-| `plugins/<id>.json` | O plugin e as versões dele (schema [`plugin-index-entry.json`](https://github.com/victorverdoodt/vvpost-community/blob/main/packages/schemas/schemas/plugin-index-entry.json)) |
-| `owners/<id>.json` | Os logins do GitHub que podem propor versões novas do plugin |
-| `signatures/<id>/<versão>.sig.json` | A assinatura Ed25519 do autor sobre o plugin montado, quando a entrada tem `publicKey` |
-| `revoked.json` | Versões revogadas por segurança: o VVPost as desliga onde estiverem instaladas |
-| `reserved.json` | Prefixos de id que ninguém pode registrar |
-| `scripts/` | As conferências do CI e o script que gera o `index.json` |
+## Conteúdo
 
-## Como um plugin entra
+- [Como funciona](#como-funciona)
+- [Enviar um plugin](#enviar-um-plugin)
 
-1. O autor publica o plugin no próprio repositório e roda `vvpost plugin build . --key <chave>`, que monta como
-   o VVPost vai montar e mostra a versão para a entrada, com o commit e o `artifactSha256`.
-2. O autor abre um pull request aqui com `plugins/<id>.json`, `owners/<id>.json` e a assinatura.
-3. O workflow **Validar** busca o commit de cada versão nova, monta e confere o hash, o manifesto, as permissões
-   e a assinatura contra a entrada (`vvpost plugin check-entry`).
-4. Um mantenedor revisa a primeira submissão de um plugin e toda versão que pede mais permissões. Uma versão nova
-   de um dono listado, assinada pela mesma chave e sem permissão nova, entra sozinha quando as conferências passam.
-5. No merge, **Publicar** gera o `index.json` e publica no GitHub Pages.
+> **Legenda:** 🔒 sem rede própria · 🌐 conecta aos hosts que declara · 🌍 rede livre · 🔑 recebe as credenciais do conector · ✍️ assinado pelo autor
 
-## Confiança
+<p align="center"><i>Ainda não há plugins. <a href="CONTRIBUTING.pt-BR.md">Seja o primeiro</a>.</i></p>
 
-A revisão reduz o risco, não o elimina. Cada plugin roda na sandbox de processo do VVPost, só com a rede que
-declara, e a prévia da instalação mostra o que ele pede. Veja o
-[modelo de confiança](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.pt-BR.md#modelo-de-confiança).
+## Como funciona
 
-Para avisar de um plugin malicioso ou vulnerável, abra uma issue com o rótulo `security`, ou siga o
-[SECURITY.md](https://github.com/victorverdoodt/vvpost-community/blob/main/SECURITY.pt-BR.md) para o que for sensível.
+Cada autor mantém o plugin no próprio repositório; este repositório só lista os plugins, um JSON por plugin,
+com cada versão presa a um commit. O VVPost busca esse commit, monta o plugin ele mesmo com uma receita que conhece
+(nunca um comando do autor) e só instala se o resultado tiver o SHA-256 que o índice anuncia.
+Depois, cada plugin roda num processo isolado, só com a rede que declara.
+
+1. O autor roda `vvpost plugin build . --key <chave>` e abre um pull request com a entrada.
+2. O **Validar** busca o commit de cada versão nova, monta e confere hash, manifesto, permissões e assinatura.
+3. Um mantenedor revisa a primeira submissão e toda versão que pede mais. Versão nova de um dono, com a mesma chave e sem permissão nova, entra sozinha.
+4. O **Publicar** atualiza o `index.json` (assinado) e este README.
+
+## Enviar um plugin
+
+Leia o [CONTRIBUTING.pt-BR.md](CONTRIBUTING.pt-BR.md). Em resumo: `vvpost plugin keygen`, `vvpost plugin build . --key <chave>` e um pull request com `plugins/<id>.json`, `owners/<id>.json` e a assinatura.
+
+<sub>A revisão reduz o risco, não o elimina. Leia o <a href="https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.pt-BR.md#modelo-de-confiança">modelo de confiança</a> e avise de um plugin malicioso numa issue com o rótulo <code>security</code>.</sub>
+
+<sub>Este README é gerado de <code>plugins/</code> pelo <code>scripts/readme.mjs</code>. Não edite à mão.</sub>
