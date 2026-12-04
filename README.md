@@ -13,20 +13,34 @@
 </p>
 
 <p align="center">
-  <img alt="plugins" src="https://img.shields.io/badge/plugins-0-7565f0?style=flat-square" />
-  <img alt="authors" src="https://img.shields.io/badge/authors-0-7565f0?style=flat-square" />
+  <img alt="plugins" src="https://img.shields.io/badge/plugins-5-7565f0?style=flat-square" />
+  <img alt="authors" src="https://img.shields.io/badge/authors-1-7565f0?style=flat-square" />
   <a href="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml"><img alt="index" src="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml/badge.svg" /></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square" /></a>
 </p>
 
 ## Contents
 
+- [⭐ Official](#-official) (5)
 - [How it works](#how-it-works)
 - [Submit a plugin](#submit-a-plugin)
 
 > **Legend:** 🔒 no network of its own · 🌐 connects to the hosts it declares · 🌍 unrestricted network · 🔑 receives the connector credentials · ✍️ signed by the author
 
-<p align="center"><i>No plugins yet. <a href="CONTRIBUTING.md">Be the first</a>.</i></p>
+## ⭐ Official
+
+_Maintained by the VVPost team in [`official/`](official), built and signed by the curator key on every merge_
+
+- **[Extrator .NET](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** by [@victorverdoodt](https://github.com/victorverdoodt): Lê o código .NET (C#) para a documentação do backend: clientes HTTP tipados e nomeados, SDKs (S3, SMTP, push, pagamento, IA) e o agendamento (PeriodicTimer, TimerTrigger, Hangfire, Quartz).  
+  `v1.0.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator IaC](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** by [@victorverdoodt](https://github.com/victorverdoodt): Lê a infraestrutura como código para a documentação do backend: agendas do EventBridge (Scheduler e regras), SAM, Cloud Scheduler e CronJob do Kubernetes, com a expressão, o fuso e o alvo.  
+  `v1.0.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator Java](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** by [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Java e Kotlin para a documentação do backend: @FeignClient com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (Quartz).  
+  `v1.0.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator Node.js](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** by [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: axios.create com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (node-cron).  
+  `v1.0.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator Python](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** by [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Python para a documentação do backend: httpx.Client com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (Celery beat, timer_trigger do Azure Functions).  
+  `v1.0.0` · 🔒 ✍️ · Apache-2.0
 
 ## How it works
 
