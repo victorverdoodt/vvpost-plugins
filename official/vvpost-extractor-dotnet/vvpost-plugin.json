@@ -1,0 +1,34 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-extractor-dotnet",
+  "name": "Extrator .NET",
+  "version": "1.0.0",
+  "description": "Lê o código .NET (C#) para a documentação do backend: clientes HTTP tipados e nomeados, SDKs (S3, SMTP, push, pagamento, IA) e o agendamento (PeriodicTimer, TimerTrigger, Hangfire, Quartz).",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
+  "main": "index.js",
+  "apiVersion": 1,
+  "contributes": {
+    "extractors": [
+      {
+        "id": "dotnet",
+        "title": ".NET: integrações e agendamento",
+        "kinds": [
+          "integration",
+          "schedule"
+        ],
+        "files": [
+          "**/*.cs"
+        ],
+        "detect": {
+          "files": [
+            "*.csproj",
+            "*.sln",
+            "*.slnx",
+            "*.fsproj"
+          ]
+        }
+      }
+    ]
+  }
+}

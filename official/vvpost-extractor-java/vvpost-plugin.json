@@ -1,0 +1,33 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-extractor-java",
+  "name": "Extrator Java",
+  "version": "1.0.0",
+  "description": "Lê o código Java e Kotlin para a documentação do backend: @FeignClient com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (Quartz).",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
+  "main": "index.js",
+  "apiVersion": 1,
+  "contributes": {
+    "extractors": [
+      {
+        "id": "java",
+        "title": "Java: integrações e agendamento",
+        "kinds": [
+          "integration",
+          "schedule"
+        ],
+        "files": [
+          "**/*.{java,kt}"
+        ],
+        "detect": {
+          "files": [
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts"
+          ]
+        }
+      }
+    ]
+  }
+}

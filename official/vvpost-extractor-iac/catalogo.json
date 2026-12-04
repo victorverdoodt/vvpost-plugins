@@ -1,0 +1,8 @@
+{
+  "summary": "Lê a infraestrutura como código para a documentação do backend: agendas do EventBridge (Scheduler e regras), SAM, Cloud Scheduler e CronJob do Kubernetes, com a expressão, o fuso e o alvo.",
+  "categories": [
+    "documentacao"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors"
+}
