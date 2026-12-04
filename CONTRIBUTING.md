@@ -1,0 +1,67 @@
+# Submitting a plugin
+
+[Português](CONTRIBUTING.pt-BR.md)
+
+You need the VVPost CLI (`vvpost`), a public repository with your plugin and, ideally, a signing key.
+
+## First submission
+
+1. Create a signing key once and keep it out of the repository:
+
+   ```sh
+   vvpost plugin keygen --out ~/.vvpost/my-plugins.key
+   ```
+
+2. Commit the plugin and build it the way VVPost will build it from source:
+
+   ```sh
+   vvpost plugin build . --key ~/.vvpost/my-plugins.key
+   ```
+
+   It prints the `artifactSha256` and the version entry with the commit. Declare `"build": "npm"` in
+   `vvpost-plugin.json` if the plugin has dependencies (they come from `package-lock.json`, without install
+   scripts), and `"engines": { "vvpost": ">=0.6.0" }` if it needs a minimum VVPost version.
+
+3. Fork this repository and add three files:
+
+   - `plugins/<id>.json`: the entry, with the version that `build` printed
+     ([schema](https://github.com/victorverdoodt/vvpost-community/blob/main/packages/schemas/schemas/plugin-index-entry.json));
+   - `owners/<id>.json`: `{ "id": "<id>", "maintainers": ["<your GitHub login>"] }`;
+   - `signatures/<id>/<version>.sig.json`: the `vvpost-build/vvpost-plugin.sig.json` file that `build` wrote.
+
+   ```json
+   {
+     "$schema": "https://vvpost.dev/schemas/v1/plugin-index-entry.json",
+     "id": "acme-greeter",
+     "name": "Acme Greeter",
+     "summary": "Greetings over the Acme protocol",
+     "author": { "name": "Acme", "github": "acme" },
+     "repository": "https://github.com/acme/vvpost-plugin-greeter",
+     "license": "Apache-2.0",
+     "categories": ["protocolo"],
+     "publicKey": "<the public key keygen printed>",
+     "versions": [ { "version": "1.0.0", "commit": "<40 characters>", "build": "none", "apiVersion": 1, "artifactSha256": "<sha256>", "contributes": { "adapters": ["acme"] } } ]
+   }
+   ```
+
+4. Open the pull request. **Validate** builds each new version from its commit and compares everything with
+   the entry. A maintainer reviews the first submission.
+
+## New versions
+
+Tag and commit in your repository, run `vvpost plugin build . --key ...` again, add the new version at the end
+of `versions` and its signature, and open a pull request. It is merged automatically when:
+
+- you are listed in `owners/<id>.json`;
+- the key and the repository are the same;
+- the new version asks for no network or credentials the previous one didn't;
+- nothing else changed (published versions are immutable; use `"yanked": "<reason>"` to withdraw one).
+
+Anything else waits for a maintainer, with the `precisa-revisao` label.
+
+## Rules
+
+- The plugin must be open source (an OSI license) and buildable from the pinned commit alone.
+- Ids starting with `vvpost-` are reserved. Ids too close to an existing one need review.
+- Two plugins can't contribute the same node type, protocol, exporter, publisher or icon prefix.
+- Don't ask for `"*"` network or `connectorCredentials` without saying why in the pull request.

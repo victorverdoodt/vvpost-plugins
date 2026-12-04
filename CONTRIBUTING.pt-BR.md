@@ -1,0 +1,55 @@
+# Enviar um plugin
+
+[English](CONTRIBUTING.md)
+
+Você precisa do CLI do VVPost (`vvpost`), de um repositório público com o plugin e, de preferência, de uma
+chave de assinatura.
+
+## Primeira submissão
+
+1. Crie a chave uma vez e guarde fora do repositório:
+
+   ```sh
+   vvpost plugin keygen --out ~/.vvpost/meus-plugins.key
+   ```
+
+2. Faça o commit do plugin e monte como o VVPost vai montar da fonte:
+
+   ```sh
+   vvpost plugin build . --key ~/.vvpost/meus-plugins.key
+   ```
+
+   Ele mostra o `artifactSha256` e a versão para a entrada, com o commit. Declare `"build": "npm"` no
+   `vvpost-plugin.json` se o plugin tiver dependências (elas vêm do `package-lock.json`, sem scripts de
+   instalação), e `"engines": { "vvpost": ">=0.6.0" }` se ele precisar de uma versão mínima do VVPost.
+
+3. Faça um fork deste repositório e acrescente três arquivos:
+
+   - `plugins/<id>.json`: a entrada, com a versão que o `build` mostrou
+     ([schema](https://github.com/victorverdoodt/vvpost-community/blob/main/packages/schemas/schemas/plugin-index-entry.json));
+   - `owners/<id>.json`: `{ "id": "<id>", "maintainers": ["<seu login do GitHub>"] }`;
+   - `signatures/<id>/<versão>.sig.json`: o `vvpost-build/vvpost-plugin.sig.json` que o `build` gravou.
+
+   O exemplo da entrada está no [CONTRIBUTING.md](CONTRIBUTING.md#first-submission).
+
+4. Abra o pull request. O **Validar** monta cada versão nova a partir do commit e compara tudo com a entrada.
+   Um mantenedor revisa a primeira submissão.
+
+## Versões novas
+
+Crie a tag e o commit no seu repositório, rode `vvpost plugin build . --key ...` de novo, acrescente a versão
+nova no fim de `versions` e a assinatura dela, e abra o pull request. O merge é automático quando:
+
+- você está em `owners/<id>.json`;
+- a chave e o repositório são os mesmos;
+- a versão nova não pede rede nem credenciais que a anterior não pedia;
+- nada mais mudou (uma versão publicada não muda; use `"yanked": "<motivo>"` para retirar uma).
+
+O resto espera um mantenedor, com o rótulo `precisa-revisao`.
+
+## Regras
+
+- O plugin precisa ser de código aberto (licença OSI) e montável só a partir do commit fixado.
+- Ids que começam com `vvpost-` são reservados. Ids muito parecidos com um existente pedem revisão.
+- Dois plugins não podem contribuir o mesmo tipo de nó, protocolo, exportador, publicador ou prefixo de ícones.
+- Não peça rede `"*"` nem `connectorCredentials` sem dizer por quê no pull request.

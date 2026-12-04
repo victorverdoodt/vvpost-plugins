@@ -1,0 +1,38 @@
+name: Validar
+
+# Cada PR: as regras do índice e, para cada versão nova, buscar o commit, montar e conferir com
+# `vvpost plugin check-entry`. Sem permissão de escrita: quem rotula e faz o merge é o Rotular.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Versão do VVPost que monta os plugins. Fica na main até uma release trazer o check-entry.
+  VVPOST_REF: main
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Testes das regras
+        run: node --test 'scripts/*.test.mjs'
+      - name: CLI do VVPost
+        run: |
+          git clone --depth 1 --branch "$VVPOST_REF" https://github.com/victorverdoodt/vvpost-community "$RUNNER_TEMP/vvpost"
+          cd "$RUNNER_TEMP/vvpost"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Conferir as entradas
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE: origin/${{ github.base_ref }}
+        run: node scripts/validar.mjs --base "$BASE" --author "$AUTHOR" --cli "$RUNNER_TEMP/vvpost/out/main/cli.js"
