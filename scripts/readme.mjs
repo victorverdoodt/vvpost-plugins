@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { latest } from './regras.mjs'
+import { isOfficial, latest } from './regras.mjs'
 
 const { values } = parseArgs({ options: { check: { type: 'boolean', default: false }, dir: { type: 'string', default: '.' } } })
 const root = values.dir
@@ -31,6 +31,8 @@ const T = {
     plugins: 'plugins',
     authors: 'authors',
     contents: 'Contents',
+    official: 'Official',
+    officialHint: 'Maintained by the VVPost team in [`official/`](official), built and signed by the curator key on every merge',
     howTo: 'How it works',
     submit: 'Submit a plugin',
     legend: 'Legend',
@@ -48,7 +50,9 @@ const T = {
       '1. The author runs `vvpost plugin build . --key <key>` and opens a pull request with the entry.',
       '2. **Validate** fetches each new version\'s commit, builds it and checks hash, manifest, permissions and signature.',
       '3. A maintainer reviews the first submission and any version that asks for more. New versions from an owner, with the same key and no new permissions, are merged automatically.',
-      '4. **Publish** updates `index.json` (signed) and this README.'
+      '4. **Publish** updates `index.json` (signed) and this README.',
+      '',
+      'Official plugins live in [`official/`](official) in this repository: after a merge, **Official** builds the new version from the commit, signs it with the curator key and adds it to the index.'
     ],
     submitText: 'Read [CONTRIBUTING.md](CONTRIBUTING.md). In short: `vvpost plugin keygen`, `vvpost plugin build . --key <key>`, then a pull request with `plugins/<id>.json`, `owners/<id>.json` and the signature.',
     footer: 'This README is generated from <code>plugins/</code> by <code>scripts/readme.mjs</code>. Don\'t edit it by hand.',
@@ -63,6 +67,8 @@ const T = {
     plugins: 'plugins',
     authors: 'autores',
     contents: 'Conteúdo',
+    official: 'Oficiais',
+    officialHint: 'Mantidos pela equipe do VVPost em [`official/`](official), montados e assinados com a chave da curadoria a cada merge',
     howTo: 'Como funciona',
     submit: 'Enviar um plugin',
     legend: 'Legenda',
@@ -80,7 +86,9 @@ const T = {
       '1. O autor roda `vvpost plugin build . --key <chave>` e abre um pull request com a entrada.',
       '2. O **Validar** busca o commit de cada versão nova, monta e confere hash, manifesto, permissões e assinatura.',
       '3. Um mantenedor revisa a primeira submissão e toda versão que pede mais. Versão nova de um dono, com a mesma chave e sem permissão nova, entra sozinha.',
-      '4. O **Publicar** atualiza o `index.json` (assinado) e este README.'
+      '4. O **Publicar** atualiza o `index.json` (assinado) e este README.',
+      '',
+      'Os plugins oficiais moram em [`official/`](official), neste repositório: depois do merge, o **Oficiais** monta a versão nova a partir do commit, assina com a chave da curadoria e põe no índice.'
     ],
     submitText: 'Leia o [CONTRIBUTING.pt-BR.md](CONTRIBUTING.pt-BR.md). Em resumo: `vvpost plugin keygen`, `vvpost plugin build . --key <chave>` e um pull request com `plugins/<id>.json`, `owners/<id>.json` e a assinatura.',
     footer: 'Este README é gerado de <code>plugins/</code> pelo <code>scripts/readme.mjs</code>. Não edite à mão.',
@@ -110,7 +118,10 @@ const entries = readdirSync(join(root, 'plugins'))
 function render(lang) {
   const t = T[lang]
   const authors = new Set(entries.map((e) => e.author?.github ?? e.author?.name))
-  const groups = CATEGORIES.map((c) => ({ ...c, items: entries.filter((e) => (e.categories?.length ? e.categories[0] : 'outro') === c.id) })).filter((g) => g.items.length)
+  // Os oficiais vêm primeiro, num grupo só; as categorias ficam com os da comunidade.
+  const official = { id: 'oficial', emoji: '⭐', en: t.official, pt: t.official, enHint: t.officialHint, ptHint: t.officialHint, items: entries.filter(isOfficial) }
+  const community = entries.filter((e) => !isOfficial(e))
+  const groups = [official, ...CATEGORIES.map((c) => ({ ...c, items: community.filter((e) => (e.categories?.length ? e.categories[0] : 'outro') === c.id) }))].filter((g) => g.items.length)
   const lines = [
     `<!-- ${t.footer.replace(/<[^>]+>/g, '')} -->`,
     `<p align="right">${lang === 'en' ? `${t.me} · ${t.other}` : `${t.other} · ${t.me}`}</p>`,

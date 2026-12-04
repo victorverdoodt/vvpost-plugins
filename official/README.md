@@ -1,0 +1,37 @@
+# Official plugins
+
+[Português](README.pt-BR.md)
+
+Plugins maintained by the VVPost team, with their code right here. They enter the index like community plugins,
+with two differences: the code lives in this repository and each version is signed by the curator key (the same
+one that signs `index.json`), with no entry pull request.
+
+## Layout
+
+```
+official/<id>/
+  vvpost-plugin.json   the manifest (id equal to the folder name)
+  catalogo.json        optional: summary, categories, license, homepage
+  package.json         optional: dependencies (with package-lock.json) and the test script
+  ...                  the plugin code
+```
+
+- `id` in lowercase letters, digits and hyphens. The `vvpost-` prefix is reserved for the team.
+- The catalog summary comes from `summary` in `catalogo.json` or, without it, from the manifest `description` (up to 200 characters).
+- `categories`: up to 5 of `protocolo`, `no`, `documentacao`, `diagramas`, `banco-de-dados`, `outro`. The default license is MIT.
+- The build is VVPost's own (`vvpost plugin build`): the `none` recipe copies the tracked files; with a
+  `package-lock.json`, the `npm` recipe installs production dependencies without running scripts. No custom build
+  step: whatever the plugin loads must be committed.
+
+## Releasing a version
+
+1. Change the code and bump `version` in `vvpost-plugin.json` in the same pull request.
+2. **Validate** builds the folder the way VVPost does, runs `npm test` (when present) and checks what goes into the index.
+3. A pull request from a plugin owner (`owners/<id>.json`) is merged automatically; a new official plugin or another author needs a maintainer.
+4. After the merge, **Official** builds the version from the `main` commit, signs it with the curator key, writes
+   `plugins/<id>.json`, `signatures/<id>/<version>.sig.json` and, the first time, `owners/<id>.json`, then runs
+   **Publish**. A few minutes later the version shows up in **Extensions and Plugins**, marked as official.
+
+A change without a `version` bump reaches no one: the index pins each version to a commit.
+
+Try it locally: `vvpost plugin build official/<id> --out /tmp/build` (with a clean tree it builds from the commit).

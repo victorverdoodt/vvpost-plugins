@@ -26,3 +26,15 @@ test('README por categoria, com a versão mais nova, as marcas e o --check', () 
   entry('acme-x', 'X', [], [v('1.0.0', { network: ['*'] })])
   assert.equal(spawnSync(process.execPath, [script, '--dir', dir, '--check']).status, 1)
 })
+
+test('oficiais primeiro, fora das categorias', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'readme-'))
+  mkdirSync(join(dir, 'plugins'))
+  const repo = 'https://github.com/victorverdoodt/vvpost-plugins'
+  writeFileSync(join(dir, 'plugins', 'extrator.json'), JSON.stringify({ id: 'extrator', name: 'Extrator', summary: 'S', author: { name: 'VVPost', github: 'victorverdoodt' }, repository: repo, license: 'MIT', categories: ['documentacao'], publicKey: 'k', versions: [{ ...v('1.0.0'), path: 'official/extrator' }] }))
+  writeFileSync(join(dir, 'plugins', 'acme.json'), JSON.stringify({ id: 'acme', name: 'Acme', summary: 'S', author: { name: 'Acme' }, repository: 'https://github.com/acme/p', license: 'MIT', categories: ['documentacao'], versions: [v('1.0.0')] }))
+  execFileSync(process.execPath, [script, '--dir', dir])
+  const pt = readFileSync(join(dir, 'README.pt-BR.md'), 'utf8')
+  assert.match(pt, /- \[⭐ Oficiais\]\(#-oficiais\) \(1\)\n- \[📚 Documentação\]\(#-documentação\) \(1\)/)
+  assert.ok(pt.indexOf('## ⭐ Oficiais') < pt.indexOf('## 📚 Documentação'))
+})

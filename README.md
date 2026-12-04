@@ -40,6 +40,8 @@ Each plugin then runs in its own sandboxed process, with only the network it dec
 3. A maintainer reviews the first submission and any version that asks for more. New versions from an owner, with the same key and no new permissions, are merged automatically.
 4. **Publish** updates `index.json` (signed) and this README.
 
+Official plugins live in [`official/`](official) in this repository: after a merge, **Official** builds the new version from the commit, signs it with the curator key and adds it to the index.
+
 ## Submit a plugin
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md). In short: `vvpost plugin keygen`, `vvpost plugin build . --key <key>`, then a pull request with `plugins/<id>.json`, `owners/<id>.json` and the signature.

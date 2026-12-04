@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkOwners, collisions, dataPath, decide, distance, latest, widerPermissions } from './regras.mjs'
+import { checkOwners, collisions, dataPath, decide, distance, isOfficial, latest, officialEntry, REPO, widerPermissions } from './regras.mjs'
 
 const v = (version, over = {}) => ({ version, commit: version.replace(/\./g, '').padEnd(40, 'a'), apiVersion: 1, artifactSha256: 'b'.repeat(64), permissions: { network: ['connector'] }, contributes: { adapters: ['acme'] }, ...over })
 const entry = (versions, over = {}) => ({ id: 'acme', name: 'Acme', summary: 'S', author: { name: 'Acme' }, repository: 'https://github.com/acme/p', license: 'MIT', publicKey: 'k', versions, ...over })
@@ -22,7 +22,7 @@ test('versão nova de um dono, mesma chave, sem permissão nova: entra sozinha',
   const base = { 'plugins/acme.json': entry([v('1.0.0')]), 'owners/acme.json': owners }
   const head = { 'plugins/acme.json': entry([v('1.0.0'), v('1.1.0')]), 'owners/acme.json': owners }
   const d = decide({ files: ['plugins/acme.json', 'signatures/acme/1.1.0.sig.json'], read: tree(base, head), author: 'acme-dev', allIds: ['acme'] })
-  assert.deepEqual(d, { errors: [], review: [], versions: [{ id: 'acme', version: '1.1.0' }] })
+  assert.deepEqual(d, { errors: [], review: [], versions: [{ id: 'acme', version: '1.1.0' }], official: [] })
 })
 
 test('primeira submissão, outro autor, permissão nova e arquivo fora dos dados pedem um mantenedor', () => {
@@ -67,4 +67,43 @@ test('auxiliares', () => {
   assert.equal(latest(entry([v('1.0.0'), v('1.10.0'), v('1.2.0'), v('2.0.0', { yanked: 'quebrado' })])).version, '1.10.0')
   assert.deepEqual(widerPermissions({ network: ['connector'] }, { network: ['connector'], connectorCredentials: true }), ['credenciais do conector'])
   assert.deepEqual(checkOwners('acme', { id: 'acme', maintainers: [] }), ['owners/acme.json: maintainers precisa ter ao menos um login'])
+})
+
+test('código oficial: o dono mexe sem revisão; outro autor e oficial novo pedem um mantenedor', () => {
+  assert.deepEqual(dataPath('official/extrator-dotnet/src/index.js'), { kind: 'official', id: 'extrator-dotnet' })
+  assert.equal(dataPath('official/../plugins/x.json'), null)
+  const base = { 'owners/extrator-dotnet.json': { id: 'extrator-dotnet', maintainers: ['victorverdoodt'] } }
+  const files = ['official/extrator-dotnet/vvpost-plugin.json', 'official/extrator-dotnet/index.js']
+  const dono = decide({ files, read: tree(base, base), author: 'victorverdoodt' })
+  assert.deepEqual(dono, { errors: [], review: [], versions: [], official: ['extrator-dotnet'] })
+  assert.match(decide({ files, read: tree(base, base), author: 'outra-pessoa' }).review.join(), /outra-pessoa não está em owners/)
+  assert.match(decide({ files: ['official/novo/vvpost-plugin.json'], read: tree({}, {}), author: 'victorverdoodt' }).review.join(), /plugin oficial novo/)
+})
+
+test('entrada deste repositório só como oficial, e um plugin de fora não vira oficial', () => {
+  const oficial = entry([v('1.0.0', { path: 'official/acme' })], { repository: REPO })
+  assert.equal(isOfficial(oficial), true)
+  assert.equal(isOfficial(entry([v('1.0.0', { path: 'outro/acme' })], { repository: REPO })), false)
+  assert.equal(isOfficial(entry([v('1.0.0', { path: 'official/acme' })])), false)
+  const torto = decide({ files: ['plugins/acme.json', 'owners/acme.json'], read: tree({}, { 'plugins/acme.json': entry([v('1.0.0', { path: 'x' })], { repository: REPO }), 'owners/acme.json': owners }), author: 'acme-dev', allIds: ['acme'] })
+  assert.match(torto.errors.join(), /precisa ter o código em official\/acme/)
+  const base = { 'plugins/acme.json': entry([v('1.0.0')]), 'owners/acme.json': owners }
+  const virou = decide({ files: ['plugins/acme.json'], read: tree(base, { ...base, 'plugins/acme.json': oficial }), author: 'acme-dev', allIds: ['acme'] })
+  assert.match(virou.errors.join(), /não vira oficial/)
+})
+
+test('entrada de um plugin oficial a partir do manifesto e do catalogo.json', () => {
+  const version = { ...v('1.0.0'), path: 'official/extrator' }
+  const manifest = { id: 'extrator', name: 'Extrator', description: 'Lê o código' }
+  const { entry, problems } = officialEntry({ id: 'extrator', manifest, meta: { categories: ['documentacao'] }, version, publicKey: 'k' })
+  assert.deepEqual(problems, [])
+  assert.equal(isOfficial(entry), true)
+  assert.equal(entry.summary, 'Lê o código')
+  assert.deepEqual(entry.categories, ['documentacao'])
+  const deNovo = officialEntry({ id: 'extrator', manifest, previous: entry, version, publicKey: 'k' })
+  assert.match(deNovo.problems.join(), /já está no índice/)
+  const fora = officialEntry({ id: 'extrator', manifest: { ...manifest, id: 'outro' }, previous: entry, meta: { cor: 1 }, version: { ...version, version: '1.1.0', path: 'x' }, publicKey: 'k' })
+  assert.match(fora.problems.join('\n'), /precisa ser o nome da pasta/)
+  assert.match(fora.problems.join('\n'), /campo desconhecido cor/)
+  assert.match(fora.problems.join('\n'), /montado de x/)
 })

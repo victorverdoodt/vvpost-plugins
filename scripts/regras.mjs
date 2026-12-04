@@ -3,6 +3,14 @@
 // rotular.mjs (no contexto confiável, antes do merge automático).
 
 export const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/
+/** Este repositório: os plugins oficiais moram em official/<id> e as entradas deles apontam para cá. */
+export const REPO = 'https://github.com/victorverdoodt/vvpost-plugins'
+const SELF = new Set([REPO, `${REPO}.git`, 'git@github.com:victorverdoodt/vvpost-plugins.git'])
+
+/** A entrada é de um plugin oficial: o código está em official/<id> deste repositório. */
+export function isOfficial(entry) {
+  return !!entry && SELF.has(entry.repository) && (entry.versions ?? []).every((v) => v.path === `official/${entry.id}`)
+}
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/
 
 /** Caminhos que um PR de autor pode tocar. Qualquer outro pede um mantenedor. */
@@ -13,6 +21,8 @@ export function dataPath(path) {
   if (m) return { kind: 'owners', id: m[1] }
   m = /^signatures\/([a-z0-9-]+)\/([0-9A-Za-z.+-]+)\.sig\.json$/.exec(path)
   if (m) return { kind: 'signature', id: m[1], version: m[2] }
+  m = /^official\/([a-z0-9-]+)\/./.exec(path)
+  if (m && !path.split('/').includes('..')) return { kind: 'official', id: m[1] }
   return null
 }
 
@@ -99,10 +109,20 @@ export function decide({ files, read, author, reserved = [], allIds = [] }) {
   const review = []
   const versions = []
   const ids = new Set()
+  const official = new Set()
   for (const path of files) {
     const data = dataPath(path)
-    if (!data) review.push(`${path}: fora dos dados do índice (plugins/, owners/, signatures/)`)
+    if (!data) review.push(`${path}: fora dos dados do índice (plugins/, owners/, signatures/, official/)`)
+    else if (data.kind === 'official') official.add(data.id)
     else ids.add(data.id)
+  }
+  // Código de um plugin oficial: só os donos dele mexem sem revisão; um oficial novo pede o mantenedor.
+  // A versão nova entra no índice pelo workflow Oficiais, depois do merge, e não pelo PR.
+  for (const id of official) {
+    const ownersBefore = read('base', `owners/${id}.json`)
+    if (!ID.test(id)) errors.push(`official/${id}: id inválido`)
+    else if (!ownersBefore) review.push(`official/${id}: plugin oficial novo`)
+    else if (!ownersBefore.maintainers?.includes(author)) review.push(`official/${id}: ${author} não está em owners/${id}.json`)
   }
   for (const id of ids) {
     const before = read('base', `plugins/${id}.json`)
@@ -115,6 +135,8 @@ export function decide({ files, read, author, reserved = [], allIds = [] }) {
       continue
     }
     if (!ID.test(id) || entry.id !== id) errors.push(`plugins/${id}.json: o id da entrada (${entry.id}) precisa ser o nome do arquivo`)
+    if (SELF.has(entry.repository) && !isOfficial(entry)) errors.push(`plugins/${id}.json: uma entrada deste repositório precisa ter o código em official/${id}`)
+    if (isOfficial(entry) && !isOfficial(before) && before) errors.push(`plugins/${id}.json: um plugin de fora não vira oficial pela entrada`)
     if (!owners) errors.push(`${id}: falta owners/${id}.json`)
     else errors.push(...checkOwners(id, owners))
     const prefix = reserved.find((p) => id.startsWith(p))
@@ -158,5 +180,44 @@ export function decide({ files, read, author, reserved = [], allIds = [] }) {
       if (data?.kind === 'signature' && data.id === id && !versions.some((v) => v.version === data.version)) review.push(`${path}: assinatura de uma versão que não é nova`)
     }
   }
-  return { errors, review, versions }
+  return { errors, review, versions, official: [...official] }
+}
+
+const CATEGORIES = ['protocolo', 'no', 'documentacao', 'diagramas', 'banco-de-dados', 'outro']
+const META = ['summary', 'categories', 'license', 'homepage']
+
+/**
+ * A entrada do índice de um plugin oficial com mais uma versão. manifest: o vvpost-plugin.json;
+ * meta: o official/<id>/catalogo.json (opcional: summary, categories, license, homepage);
+ * version: a versão que o `vvpost plugin build --json -` devolve; publicKey: a chave da curadoria.
+ * Devolve { entry, problems }: com problemas, a versão não entra.
+ */
+export function officialEntry({ id, manifest, meta = {}, previous = null, version, publicKey }) {
+  const problems = []
+  if (!ID.test(id)) problems.push(`official/${id}: id inválido`)
+  if (manifest.id !== id) problems.push(`official/${id}: o id do manifesto (${manifest.id}) precisa ser o nome da pasta`)
+  if (previous && !isOfficial(previous)) problems.push(`official/${id}: plugins/${id}.json já é de um plugin de fora`)
+  if (previous?.versions?.some((v) => v.version === version.version)) problems.push(`official/${id}: a versão ${version.version} já está no índice`)
+  if (version.path !== `official/${id}`) problems.push(`official/${id}: montado de ${version.path ?? 'outra pasta'}, não de official/${id}`)
+  if (!/^[0-9a-f]{40}$/.test(version.commit ?? '')) problems.push(`official/${id}: montado sem commit (a pasta tinha mudanças fora do Git)`)
+  const extra = Object.keys(meta).filter((k) => k !== '$schema' && !META.includes(k))
+  if (extra.length) problems.push(`official/${id}/catalogo.json: campo desconhecido ${extra.join(', ')}`)
+  const summary = meta.summary ?? manifest.description
+  if (!summary) problems.push(`official/${id}: falta o resumo (summary no catalogo.json ou description no manifesto)`)
+  else if (summary.length > 200) problems.push(`official/${id}: o resumo passa de 200 caracteres`)
+  const categories = meta.categories ?? previous?.categories ?? []
+  if (!Array.isArray(categories) || categories.length > 5 || categories.some((c) => !CATEGORIES.includes(c))) problems.push(`official/${id}/catalogo.json: categories aceita até 5 de ${CATEGORIES.join(', ')}`)
+  const entry = {
+    id,
+    name: manifest.name,
+    summary: summary ?? '',
+    author: { name: 'VVPost', github: 'victorverdoodt' },
+    repository: REPO,
+    homepage: meta.homepage ?? `${REPO}/tree/main/official/${id}`,
+    license: meta.license ?? previous?.license ?? 'MIT',
+    ...(categories.length && { categories }),
+    publicKey,
+    versions: [...(previous?.versions ?? []), version]
+  }
+  return { entry, problems }
 }

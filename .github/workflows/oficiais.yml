@@ -1,0 +1,73 @@
+name: Oficiais
+
+# Plugins oficiais (official/<id>, mantidos aqui): a cada merge que muda um deles, monta a versão nova
+# a partir do commit, assina com a chave da curadoria (INDEX_SIGNING_KEY), grava plugins/<id>.json,
+# a assinatura e o owners e chama o Publicar. O Rotular dispara este workflow depois de um merge automático.
+on:
+  push:
+    branches: [main]
+    paths: ['official/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: oficiais
+  cancel-in-progress: false
+
+env:
+  VVPOST_REF: main
+
+jobs:
+  oficiais:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: CLI do VVPost
+        run: |
+          git clone --depth 1 --branch "$VVPOST_REF" https://github.com/victorverdoodt/vvpost-community "$RUNNER_TEMP/vvpost"
+          cd "$RUNNER_TEMP/vvpost"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Montar, assinar e gravar no índice
+        id: oficiais
+        env:
+          INDEX_SIGNING_KEY: ${{ secrets.INDEX_SIGNING_KEY }}
+        run: |
+          if [ -z "$INDEX_SIGNING_KEY" ]; then echo "INDEX_SIGNING_KEY ausente"; exit 1; fi
+          umask 077
+          printf '%s\n' "$INDEX_SIGNING_KEY" > "$RUNNER_TEMP/curadoria.pem"
+          status=0
+          node scripts/oficiais.mjs --cli "$RUNNER_TEMP/vvpost/out/main/cli.js" --key "$RUNNER_TEMP/curadoria.pem" || status=$?
+          rm -f "$RUNNER_TEMP/curadoria.pem"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Commit na main
+        if: steps.oficiais.outputs.added != ''
+        env:
+          ADDED: ${{ steps.oficiais.outputs.added }}
+        run: |
+          git config user.name "vvpost-plugins[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add plugins owners signatures
+          git commit -m "Oficiais: $ADDED"
+          for i in 1 2 3 4; do
+            git push origin HEAD:main && break
+            git pull --rebase origin main
+          done
+          git push origin HEAD:main
+      - name: Publicar
+        if: steps.oficiais.outputs.added != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publicar.yml --ref main
+      - name: Resultado
+        if: steps.oficiais.outputs.status != '0'
+        run: exit 1

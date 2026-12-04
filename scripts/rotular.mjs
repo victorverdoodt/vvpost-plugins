@@ -59,11 +59,13 @@ if (!decision.auto) {
   process.exit(0)
 }
 await unlabel('precisa-revisao')
-await label('auto-merge', '0e8a16', 'Versão nova de um dono, mesma chave, sem permissão nova')
+await label('auto-merge', '0e8a16', 'Mudança de um dono, sem nada que peça um mantenedor')
 const merged = await api('PUT', `/pulls/${pr.number}/merge`, { merge_method: 'squash', sha: headSha })
 console.log(`#${pr.number}: merge ${merged.status === 200 ? 'feito' : `recusado (${merged.status} ${merged.data?.message ?? ''})`}`)
 // Um merge feito pelo GITHUB_TOKEN não dispara o push: o Publicar é chamado à mão.
 if (merged.status === 200) {
-  const dispatch = await api('POST', '/actions/workflows/publicar.yml/dispatches', { ref: pr.base.ref })
-  console.log(`Publicar: ${dispatch.status === 204 ? 'disparado' : `não disparou (${dispatch.status})`}`)
+  // Código oficial mudou: o Oficiais monta a versão nova, grava no índice e chama o Publicar.
+  const workflow = decision.official?.length ? 'oficiais.yml' : 'publicar.yml'
+  const dispatch = await api('POST', `/actions/workflows/${workflow}/dispatches`, { ref: pr.base.ref })
+  console.log(`${workflow}: ${dispatch.status === 204 ? 'disparado' : `não disparou (${dispatch.status})`}`)
 }
