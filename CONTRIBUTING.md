@@ -59,6 +59,10 @@ of `versions` and its signature, and open a pull request. It is merged automatic
 
 Anything else waits for a maintainer, with the `precisa-revisao` label.
 
+## Official plugins
+
+Plugins maintained by the VVPost team live in [`official/`](official) with their code, and enter the index on their own after a merge (see [official/README.md](official/README.md)). An entry in `plugins/` that points at this repository must be one of them, and a community plugin does not become official through its entry.
+
 ## Rules
 
 - The plugin must be open source (an OSI license) and buildable from the pinned commit alone.

@@ -47,6 +47,10 @@ nova no fim de `versions` e a assinatura dela, e abra o pull request. O merge é
 
 O resto espera um mantenedor, com o rótulo `precisa-revisao`.
 
+## Plugins oficiais
+
+Os plugins mantidos pela equipe do VVPost moram em [`official/`](official), com o código, e entram no índice sozinhos depois do merge (veja o [official/README.pt-BR.md](official/README.pt-BR.md)). Uma entrada em `plugins/` que aponta para este repositório precisa ser um deles, e um plugin da comunidade não vira oficial pela entrada.
+
 ## Regras
 
 - O plugin precisa ser de código aberto (licença OSI) e montável só a partir do commit fixado.

@@ -5,11 +5,11 @@
 // Lê os arquivos por `git show <ref>:<caminho>`: nada do PR roda aqui além do `vvpost plugin check-entry`,
 // que só busca, monta e confere.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { decide } from './regras.mjs'
+import { decide, officialEntry } from './regras.mjs'
 
 const { values } = parseArgs({
   options: { base: { type: 'string' }, head: { type: 'string', default: 'HEAD' }, author: { type: 'string' }, cli: { type: 'string' }, decision: { type: 'string' } }
@@ -102,11 +102,54 @@ if (values.cli && result.errors.length === 0) {
   }
 }
 
-const auto = result.errors.length === 0 && result.review.length === 0 && result.versions.length > 0
+// Plugins oficiais mudados no PR: monta cada um como o workflow Oficiais vai montar e roda os testes dele.
+// Só no Validar (sem escrita), com a cabeça do PR no diretório de trabalho.
+const officialBuilt = []
+if (values.cli && result.errors.length === 0) {
+  for (const id of result.official) {
+    const dir = join('official', id)
+    if (!existsSync(join(dir, 'vvpost-plugin.json'))) {
+      if (existsSync(dir)) result.errors.push(`official/${id}: falta vvpost-plugin.json`)
+      else result.review.push(`official/${id}: pasta removida`)
+      continue
+    }
+    const out = mkdtempSync(join(tmpdir(), `oficial-${id}-`))
+    const run = spawnSync(process.execPath, [values.cli, 'plugin', 'build', dir, '--out', join(out, 'build'), '--json', '-'], {
+      encoding: 'utf8',
+      env: { ...process.env, VVPOST_LOCALE: 'pt-BR' },
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 15 * 60 * 1000
+    })
+    let report
+    try {
+      report = JSON.parse(run.stdout)
+    } catch {
+      result.errors.push(`official/${id}: build falhou (${(run.stderr || run.stdout || `saída ${run.status}`).trim().split('\n').slice(-3).join(' ')})`)
+      continue
+    }
+    // A mesma conta do workflow Oficiais, para o problema aparecer antes do merge.
+    const manifest = JSON.parse(readFileSync(join(dir, 'vvpost-plugin.json'), 'utf8'))
+    const meta = existsSync(join(dir, 'catalogo.json')) ? JSON.parse(readFileSync(join(dir, 'catalogo.json'), 'utf8')) : {}
+    const { problems } = officialEntry({ id, manifest, meta, previous: read('head', `plugins/${id}.json`), version: report.version, publicKey: 'k' })
+    result.errors.push(...problems.map((p) => (/já está no índice/.test(p) ? `${p}: suba a version do vvpost-plugin.json` : p)))
+    const pkg = existsSync(join(dir, 'package.json')) ? JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) : null
+    let tests = 'sem testes'
+    if (pkg?.scripts?.test) {
+      const npm = (args) => spawnSync('npm', args, { cwd: dir, encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 16 * 1024 * 1024 })
+      const install = existsSync(join(dir, 'package-lock.json')) ? npm(['ci', '--ignore-scripts', '--no-audit', '--no-fund']) : { status: 0 }
+      const test = install.status === 0 ? npm(['test']) : install
+      tests = test.status === 0 ? 'passam' : 'falham'
+      if (test.status !== 0) result.errors.push(`official/${id}: os testes falham (${(test.stderr || test.stdout || '').trim().split('\n').slice(-3).join(' ')})`)
+    }
+    officialBuilt.push({ id, version: report.version.version, sha: report.version.artifactSha256, tests })
+  }
+}
+
+const auto = result.errors.length === 0 && result.review.length === 0 && (result.versions.length > 0 || result.official.length > 0)
 const lines = [
   '## Validação do índice',
   '',
-  result.errors.length ? '**Não passa.**' : auto ? '**Passa e entra sozinho** (versão nova de um dono, mesma chave, sem permissão nova).' : '**Passa e espera um mantenedor.**',
+  result.errors.length ? '**Não passa.**' : auto ? '**Passa e entra sozinho** (mudança de um dono, sem nada que peça um mantenedor).' : '**Passa e espera um mantenedor.**',
   ''
 ]
 if (result.errors.length) lines.push('### Problemas', '', ...result.errors.map((e) => `- ${e}`), '')
@@ -116,8 +159,13 @@ if (built.length) {
   for (const b of built) lines.push(`| ${b.id} | ${b.version} | \`${(b.artifactSha256 ?? '').slice(0, 16)}…\` | ${b.ok ? 'confere' : 'não confere'} |`)
   lines.push('')
 }
+if (officialBuilt.length) {
+  lines.push('### Plugins oficiais', '', 'A versão entra no índice sozinha depois do merge (workflow Oficiais).', '', '| Plugin | Versão | SHA-256 | Testes |', '| --- | --- | --- | --- |')
+  for (const b of officialBuilt) lines.push(`| ${b.id} | ${b.version} | \`${b.sha.slice(0, 16)}…\` | ${b.tests} |`)
+  lines.push('')
+}
 const report = lines.join('\n')
 console.log(report)
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${report}\n`)
-if (values.decision) writeFileSync(values.decision, `${JSON.stringify({ ok: result.errors.length === 0, auto, errors: result.errors, review: result.review, versions: result.versions }, null, 2)}\n`)
+if (values.decision) writeFileSync(values.decision, `${JSON.stringify({ ok: result.errors.length === 0, auto, errors: result.errors, review: result.review, versions: result.versions, official: result.official }, null, 2)}\n`)
 process.exit(result.errors.length ? 1 : 0)
