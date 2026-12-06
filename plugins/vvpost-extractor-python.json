@@ -52,6 +52,19 @@
           "python"
         ]
       }
+    },
+    {
+      "version": "2.1.1",
+      "commit": "6133af330c447c374d0a3eccbe7f9d9422d12283",
+      "path": "official/vvpost-extractor-python",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "8110f138e22ff5f830f5b6e21109aa452e1b958d2462dfa3104bc63336ae736c",
+      "contributes": {
+        "extractors": [
+          "python"
+        ]
+      }
     }
   ]
 }
