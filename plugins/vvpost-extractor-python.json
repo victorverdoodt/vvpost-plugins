@@ -1,7 +1,7 @@
 {
   "id": "vvpost-extractor-python",
   "name": "Extrator Python",
-  "summary": "Lê o código Python para a documentação do backend: httpx.Client com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (Celery beat, timer_trigger do Azure Functions).",
+  "summary": "Lê o código Python para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -21,6 +21,19 @@
       "build": "none",
       "apiVersion": 1,
       "artifactSha256": "22bf0549ca8a1c2641eae02bddb9c7f082d61c55a9cd288f0d62121c3e788d2c",
+      "contributes": {
+        "extractors": [
+          "python"
+        ]
+      }
+    },
+    {
+      "version": "2.0.0",
+      "commit": "c74b6a7a5b2948e0e61e0b9752f2f37a465935c3",
+      "path": "official/vvpost-extractor-python",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "d33c84ec5ac6dc505ca8a0eae41d0224d0e6d9d8de70dbe30760a8e211e2b3fc",
       "contributes": {
         "extractors": [
           "python"

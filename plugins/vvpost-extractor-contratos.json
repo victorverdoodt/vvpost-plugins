@@ -1,0 +1,31 @@
+{
+  "id": "vvpost-extractor-contratos",
+  "name": "Extrator de contratos",
+  "summary": "Lê o que não é de uma linguagem para a documentação do backend: as tabelas e migrations em SQL, o schema do Prisma e as variáveis do .env.example.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
+  "license": "Apache-2.0",
+  "categories": [
+    "documentacao"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "2.0.0",
+      "commit": "c74b6a7a5b2948e0e61e0b9752f2f37a465935c3",
+      "path": "official/vvpost-extractor-contratos",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "67b424ce054e705e360127b12cf20aa49f93e091d8aed99cab9a12cb66cb540e",
+      "contributes": {
+        "extractors": [
+          "contratos"
+        ]
+      }
+    }
+  ]
+}

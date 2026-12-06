@@ -1,0 +1,31 @@
+{
+  "id": "vvpost-extractor-php",
+  "name": "Extrator PHP",
+  "summary": "Lê o código PHP para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos de",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
+  "license": "Apache-2.0",
+  "categories": [
+    "documentacao"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "2.0.0",
+      "commit": "c74b6a7a5b2948e0e61e0b9752f2f37a465935c3",
+      "path": "official/vvpost-extractor-php",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "3e3730e73c8078448d61a2f8df942085c2bab201294874a36dd11cb25e5ed496",
+      "contributes": {
+        "extractors": [
+          "php"
+        ]
+      }
+    }
+  ]
+}
