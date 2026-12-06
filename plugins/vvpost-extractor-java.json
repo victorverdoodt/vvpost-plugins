@@ -39,6 +39,19 @@
           "java"
         ]
       }
+    },
+    {
+      "version": "2.1.0",
+      "commit": "baff1cb98542149ba7f12123006ab7952abeb516",
+      "path": "official/vvpost-extractor-java",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "4f4d13c3c0d7b100a9b25cae58d4d75f40f65a92f30410bff005fbc138148db5",
+      "contributes": {
+        "extractors": [
+          "java"
+        ]
+      }
     }
   ]
 }

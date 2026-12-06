@@ -39,6 +39,19 @@
           "dotnet"
         ]
       }
+    },
+    {
+      "version": "2.1.0",
+      "commit": "baff1cb98542149ba7f12123006ab7952abeb516",
+      "path": "official/vvpost-extractor-dotnet",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "d41570cb2d6afbbfcc293bcafac36586e26b389a00f2584c53c0bb1c2a9c3ce1",
+      "contributes": {
+        "extractors": [
+          "dotnet"
+        ]
+      }
     }
   ]
 }

@@ -39,6 +39,19 @@
           "iac"
         ]
       }
+    },
+    {
+      "version": "2.1.0",
+      "commit": "baff1cb98542149ba7f12123006ab7952abeb516",
+      "path": "official/vvpost-extractor-iac",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "63a8e7ee4bb514116ec6df6b3cb1356bbd660706c41adda7f6031bdca990eef2",
+      "contributes": {
+        "extractors": [
+          "iac"
+        ]
+      }
     }
   ]
 }

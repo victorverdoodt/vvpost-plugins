@@ -26,6 +26,19 @@
           "php"
         ]
       }
+    },
+    {
+      "version": "2.1.0",
+      "commit": "baff1cb98542149ba7f12123006ab7952abeb516",
+      "path": "official/vvpost-extractor-php",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "fb5760fdb6cbd241233cc00e5533f5132222945e1fc3c2bcd1906dbc87114aa5",
+      "contributes": {
+        "extractors": [
+          "php"
+        ]
+      }
     }
   ]
 }
