@@ -1,6 +1,6 @@
 // Gerado por scripts/build-official-extractors.mjs do victorverdoodt/vvpost-community (VVPost 0.5.2-beta) a partir de
 // packages/extractors (os arquivos de java). Não edite à mão.
-// ../vvpost-community/packages/core/src/docs/facts/shared.ts
+// packages/core/src/docs/facts/shared.ts
 /** A linha (a partir de 1) de um índice do texto. */
 let lastText = "";
 let breaks = [];
@@ -88,14 +88,14 @@ function withoutComments(text) {
 /** O nome do arquivo sem pasta e sem extensão. */
 const baseName = (file) => file.split("/").pop().replace(/\.[^.]+$/, "");
 
-// ../vvpost-community/packages/core/src/docs/code-http.ts
+// packages/core/src/docs/code-http.ts
 /** Caminho comparável: parâmetros como {}, sem barra no fim, sem query, minúsculas. */
 function normalizePath(path) {
 	const p = path.split("?")[0].replace(/\$\{[^}]*\}|\{[^}]*\}|<[^>]*>|:[A-Za-z_]\w*\??/g, "{}").replace(/\/{2,}/g, "/").replace(/\/$/, "").toLowerCase();
 	return p.startsWith("/") ? p || "/" : `/${p}`;
 }
 
-// ../vvpost-community/packages/core/src/docs/facts/access.ts
+// packages/core/src/docs/facts/access.ts
 function compileMarkers(markers, issues = []) {
 	const out = [];
 	for (const [i, marker] of (markers ?? []).entries()) try {
@@ -109,7 +109,7 @@ function compileMarkers(markers, issues = []) {
 	return out;
 }
 
-// ../vvpost-community/packages/extractors/src/http-frameworks.ts
+// packages/extractors/src/http-frameworks.ts
 const lineAt$1 = (text, index) => text.slice(0, index).split("\n").length;
 const join = (...parts) => `/${parts.map((p) => p.replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/")}`;
 /** O primeiro texto entre aspas de uma lista de argumentos: `'x'`, `"x"`, `{"x", "y"}` (o primeiro), `value = "x"`. */
@@ -144,9 +144,13 @@ function nestRoutes(text) {
 	}
 	return out;
 }
-/** Spring: `@RequestMapping("/owners")` na classe e `@GetMapping`, `@GetMapping("/{id}")`, `@PostMapping(value = {"/x"})` nos métodos. */
+/**
+* Spring: `@RequestMapping("/owners")` na classe e `@GetMapping`, `@GetMapping("/{id}")`, `@PostMapping(value = {"/x"})`
+* nos métodos; no método também `@RequestMapping(path = "/x", method = POST)` (ou `RequestMethod.DELETE`, ou a lista
+* `{GET, POST}`).
+*/
 function springRoutes(text) {
-	if (!/@(Get|Post|Put|Patch|Delete)Mapping\b/.test(text)) return [];
+	if (!/@(Get|Post|Put|Patch|Delete|Request)Mapping\b/.test(text)) return [];
 	const classes = classPrefixes(text, /@RequestMapping\(([^)]*)\)\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:public\s+|final\s+|abstract\s+)*$/g);
 	const out = [];
 	for (const m of text.matchAll(/@(Get|Post|Put|Patch|Delete)Mapping\b(?:\(([^)]*)\))?/g)) {
@@ -154,6 +158,19 @@ function springRoutes(text) {
 		out.push({
 			method: m[1].toUpperCase(),
 			path: join(cls?.prefix ?? "", firstString(m[2]) ?? ""),
+			line: lineAt$1(text, m.index ?? 0)
+		});
+	}
+	for (const m of text.matchAll(/@RequestMapping\(([^)]*)\)/g)) {
+		const after = text.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 400);
+		const decl = after.slice(0, Math.max(0, after.search(/[{;]/)) || after.length);
+		if (/\b(class|interface|enum|record)\s/.test(decl)) continue;
+		const methods = [...(/method\s*=\s*(\{[^}]*\}|[\w.]+)/.exec(m[1])?.[1] ?? "").matchAll(/\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g)].map((x) => x[1]);
+		const cls = classes.filter((c) => c.at < (m.index ?? 0)).pop();
+		const path = join(cls?.prefix ?? "", firstString(m[1]) ?? "");
+		for (const method of methods.length ? methods : ["*"]) out.push({
+			method,
+			path,
 			line: lineAt$1(text, m.index ?? 0)
 		});
 	}
@@ -181,6 +198,11 @@ const REST = [
 		"/:id"
 	],
 	[
+		"update",
+		"PUT",
+		"/:id"
+	],
+	[
 		"destroy",
 		"DELETE",
 		"/:id"
@@ -190,20 +212,31 @@ const REST = [
 function railsRoutes(text) {
 	const out = [];
 	const stack = [];
-	const prefix = () => join(...stack);
+	const COLLECTION = "\0collection";
+	const prefix = (collection = false) => {
+		const parts = [];
+		for (const s of collection ? [...stack, COLLECTION] : stack) if (s === COLLECTION) {
+			if (parts.length && /\/:id$/.test(parts.at(-1))) parts[parts.length - 1] = parts.at(-1).replace(/\/:id$/, "");
+		} else parts.push(s);
+		return join(...parts);
+	};
 	text.split("\n").forEach((raw, i) => {
 		const line = raw.replace(/#.*$/, "").trim();
 		if (!line) return;
 		const opens = /\bdo(\s*\|[^|]*\|)?\s*$/.test(line);
-		const verb = /^(get|post|put|patch|delete|match)\s+(?:(['"])([^'"]+)\2|:(\w+))/.exec(line);
+		const verb = /^(get|post|put|patch|delete|match)\s+(?:(['"])([^'"]*)\2|:(\w+))/.exec(line);
 		const res = /^(resources?)\s+:(\w+)(.*)$/.exec(line);
 		const scope = /^(namespace|scope)\s+(?:(['"])([^'"]*)\2|:(\w+))?(.*)$/.exec(line);
+		if (/^collection\s+do\b/.test(line)) {
+			stack.push(COLLECTION);
+			return;
+		}
 		if (verb) {
 			const path = verb[3] ?? verb[4];
 			const method = verb[1] === "match" ? /via:\s*\[?\s*:(\w+)/.exec(line)?.[1] ?? "*" : verb[1];
 			out.push({
 				method: method === "*" ? "*" : method.toUpperCase(),
-				path: join(prefix(), path),
+				path: join(prefix(/on:\s*:collection\b/.test(line)), path),
 				line: i + 1
 			});
 		} else if (res) {
@@ -225,7 +258,7 @@ function railsRoutes(text) {
 			if (opens) stack.push(`${res[2]}${res[1] === "resources" ? "/:id" : ""}`);
 			return;
 		} else if (scope && opens) {
-			const path = scope[1] === "namespace" ? scope[4] ?? scope[3] ?? "" : scope[3] ?? /path:\s*(['"])([^'"]*)\1/.exec(scope[5] ?? "")?.[2] ?? "";
+			const path = scope[1] === "namespace" ? scope[4] ?? scope[3] ?? "" : scope[3] ?? scope[4] ?? /path:\s*(['"])([^'"]*)\1/.exec(scope[5] ?? "")?.[2] ?? "";
 			stack.push(path);
 			return;
 		}
@@ -321,6 +354,171 @@ function mapGroupRoutes(text) {
 	}
 	return out;
 }
+/** O corpo de um bloco `{ ... }` a partir do `{` em `open`: o índice depois do `}` que o fecha. */
+function blockEnd(text, open) {
+	let depth = 0;
+	for (let i = open; i < text.length; i++) if (text[i] === "{") depth++;
+	else if (text[i] === "}" && --depth === 0) return i + 1;
+	return text.length;
+}
+const GO_ROUTER_TYPE = /\*?\s*(?:gin\.(?:RouterGroup|IRoutes|IRouter|Engine)|echo\.(?:Group|Echo)|chi\.Router|fiber\.Router|mux\.Router)\b/;
+const GO_VERBS = "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|Get|Post|Put|Patch|Delete|Head|Options";
+/**
+* Go (gin, echo, chi, fiber) com o roteador passado entre funções: `v1 := r.Group("/api")`, `x := v1.Group("/users")`
+* somam o prefixo no arquivo; a função que recebe o grupo (`func ArticlesRegister(router *gin.RouterGroup)`) declara
+* rotas relativas a ele (`scope` `go:<pacote>.<Funcao>`), e quem a chama com um grupo (`articles.ArticlesRegister(
+* v1.Group("/articles"))`) a monta com o prefixo (`RouteMount`). Rotas com caminho vazio (`router.POST("", h)`) são a raiz
+* do grupo.
+*/
+function goScopedRoutes(text) {
+	const routes = [];
+	const mounts = [];
+	if (!GO_ROUTER_TYPE.test(text) && !/\.Group\(\s*"/.test(text)) return {
+		routes,
+		mounts
+	};
+	const pkg = /^\s*package\s+(\w+)/m.exec(text)?.[1] ?? "";
+	const imports = /* @__PURE__ */ new Map();
+	for (const block of text.matchAll(/\bimport\s*(?:\(([^)]*)\)|([^\n]*))/g)) for (const m of (block[1] ?? block[2] ?? "").matchAll(/(?:^|\n)\s*(\w+\s+)?"([^"]+)"/g)) {
+		const name = m[2].split("/").filter((s) => !/^v\d+$/.test(s)).at(-1).replace(/[^\w].*$/, "");
+		imports.set(m[1]?.trim() || name, name);
+	}
+	const key = (fn) => `go:${pkg}.${fn}`;
+	for (const f of text.matchAll(/^func\s+(?:\([^)]*\)\s*)?(\w+)\s*\(([^)]*)\)[^{\n]*\{/gm)) {
+		const fnName = f[1];
+		const start = (f.index ?? 0) + f[0].length - 1;
+		const end = blockEnd(text, start);
+		const body = text.slice(start, end);
+		const offset = start;
+		const vars = /* @__PURE__ */ new Map();
+		for (const p of f[2].split(",")) {
+			const m = /^\s*(\w+)\s+(.+)$/.exec(p);
+			if (m && GO_ROUTER_TYPE.test(m[2])) vars.set(m[1], {
+				prefix: "",
+				scoped: true
+			});
+		}
+		const re = new RegExp(`\\b(\\w+)\\s*:?=\\s*(?:(\\w+)\\.Group\\(\\s*"([^"]*)"\\s*\\)|(?:gin|echo|fiber|chi)\\.(?:Default|New|NewRouter)\\(\\))|\\b(\\w+)\\.(${GO_VERBS})\\(\\s*"([^"]*)"|\\b(?:(\\w+)\\.)?([A-Z]\\w*)\\(\\s*(\\w+)(?:\\.Group\\(\\s*"([^"]*)"\\s*\\))?\\s*[,)]`, "g");
+		for (const m of body.matchAll(re)) {
+			const line = lineAt$1(text, offset + (m.index ?? 0));
+			if (m[1]) {
+				const base = m[2] ? vars.get(m[2]) : void 0;
+				if (m[2] && !base && !/^(r|router|e|app|engine|g)$/.test(m[2])) continue;
+				vars.set(m[1], {
+					prefix: m[2] ? join(base?.prefix ?? "", m[3]) : "",
+					scoped: base?.scoped ?? false
+				});
+			} else if (m[4]) {
+				const v = vars.get(m[4]);
+				if (!v) continue;
+				routes.push({
+					method: m[5] === "Any" ? "*" : m[5].toUpperCase(),
+					path: join(v.prefix, m[6]),
+					line,
+					...v.scoped && { scope: key(fnName) }
+				});
+			} else if (m[8]) {
+				const v = vars.get(m[9]);
+				if (!v && m[10] === void 0) continue;
+				if (m[7] && !imports.has(m[7])) continue;
+				mounts.push({
+					scope: `go:${m[7] ? imports.get(m[7]) : pkg}.${m[8]}`,
+					...v?.scoped && { parent: key(fnName) },
+					prefix: join(v?.prefix ?? "", m[10] ?? ""),
+					line
+				});
+			}
+		}
+	}
+	return {
+		routes,
+		mounts
+	};
+}
+const PY_VERBS = "get|post|put|patch|delete|head|options";
+/** O módulo Python do arquivo: `app/api/routes/users.py` → `app.api.routes.users` (o `__init__.py` é o pacote). */
+const pyModule = (file) => file.replace(/\.py$/i, "").replace(/\/__init__$/, "").split("/").join(".");
+/**
+* FastAPI (e Starlette) com roteadores montados: `router = APIRouter(prefix="/x")` e `@router.get("")` declaram rotas
+* relativas ao roteador (`scope` `py:<módulo>:<variável>`); `pai.include_router(modulo.router, prefix="/y")` o monta
+* dentro de outro roteador ou do app (`RouteMount`). O módulo vem dos imports do arquivo (absolutos e relativos). O
+* prefixo que não é texto (`prefix=settings.api_prefix`) não entra.
+*/
+function pyScopedRoutes(file, text) {
+	const routes = [];
+	const mounts = [];
+	for (const m of text.matchAll(/^\s*(\w*prefix\w*)\s*(?::\s*\w+\s*)?=\s*(['"])(\/[^'"]*)\2\s*$/gim)) mounts.push({
+		scope: "",
+		prefix: m[3],
+		prefixRef: m[1],
+		line: lineAt$1(text, m.index ?? 0)
+	});
+	if (!/\bAPIRouter\(|\binclude_router\(/.test(text)) return {
+		routes,
+		mounts
+	};
+	const mod = pyModule(file);
+	const pkgOf = (m, isInit) => isInit ? m : m.split(".").slice(0, -1).join(".");
+	const here = pkgOf(mod, /\/__init__\.py$/i.test(file));
+	const absolute = (from) => {
+		const dots = /^\.*/.exec(from)[0].length;
+		if (!dots) return from;
+		return [...here.split(".").slice(0, here.split(".").length - (dots - 1)), from.slice(dots)].filter(Boolean).join(".");
+	};
+	const imports = /* @__PURE__ */ new Map();
+	for (const m of text.matchAll(/^\s*from\s+([.\w]+)\s+import\s+\(?([^)\n]*(?:\n[^)\n]*)*?)\)?\s*$/gm)) for (const part of m[2].split(",")) {
+		const x = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(part);
+		if (x) imports.set(x[2] ?? x[1], `${absolute(m[1])}.${x[1]}`);
+	}
+	for (const m of text.matchAll(/^\s*import\s+([\w.]+)(?:\s+as\s+(\w+))?/gm)) imports.set(m[2] ?? m[1].split(".")[0], m[2] ? m[1] : m[1].split(".")[0]);
+	const routers = /* @__PURE__ */ new Map();
+	for (const m of text.matchAll(/^\s*(\w+)\s*(?::\s*\w+\s*)?=\s*APIRouter\(([^)]*)\)/gm)) routers.set(m[1], /prefix\s*=\s*(['"])([^'"]*)\1/.exec(m[2])?.[2] ?? "");
+	const apps = new Set([...text.matchAll(/\b(\w+)\s*(?::\s*\w+\s*)?=\s*(?:FastAPI|Starlette)\(/g)].map((m) => m[1]));
+	const key = (v) => `py:${mod}:${v}`;
+	for (const m of text.matchAll(new RegExp(`@(\\w+)\\.(${PY_VERBS}|api_route)\\(\\s*(['"])([^'"]*)\\3`, "g"))) {
+		const prefix = routers.get(m[1]);
+		if (prefix === void 0) continue;
+		routes.push({
+			method: m[2] === "api_route" ? "*" : m[2].toUpperCase(),
+			path: join(prefix, m[4]),
+			line: lineAt$1(text, m.index ?? 0),
+			scope: key(m[1])
+		});
+	}
+	for (const m of text.matchAll(/\b(\w+)\.include_router\(\s*([\w.]+)([^)]*)\)/g)) {
+		const parent = routers.has(m[1]) ? key(m[1]) : apps.has(m[1]) ? void 0 : null;
+		if (parent === null) continue;
+		const [head, ...rest] = m[2].split(".");
+		let child;
+		if (rest.length && imports.has(head)) child = `py:${imports.get(head)}:${rest.join(".")}`;
+		else if (!rest.length && imports.has(head)) {
+			const full = imports.get(head);
+			child = `py:${full.split(".").slice(0, -1).join(".")}:${full.split(".").at(-1)}`;
+		} else if (!rest.length && routers.has(head)) child = key(head);
+		if (!child) continue;
+		const ref = /prefix\s*=\s*(?:\w+\.)+(\w+)/.exec(m[3])?.[1];
+		mounts.push({
+			scope: child,
+			...parent && { parent },
+			prefix: /prefix\s*=\s*(['"])([^'"]*)\1/.exec(m[3])?.[2] ?? "",
+			...ref && { prefixRef: ref },
+			line: lineAt$1(text, m.index ?? 0)
+		});
+	}
+	return {
+		routes,
+		mounts
+	};
+}
+/** As rotas relativas a um roteador montado em outro arquivo e as montagens: Go e FastAPI. */
+function scopedRoutes(file, text) {
+	if (/\.go$/i.test(file)) return goScopedRoutes(text);
+	if (/\.py$/i.test(file)) return pyScopedRoutes(file, text);
+	return {
+		routes: [],
+		mounts: []
+	};
+}
 /** As rotas dos frameworks acima que o arquivo tem. */
 function frameworkRoutes(file, text) {
 	if (/\.proto$/i.test(file)) return protoRoutes(text);
@@ -332,7 +530,7 @@ function frameworkRoutes(file, text) {
 	return [];
 }
 
-// ../vvpost-community/packages/extractors/src/http.ts
+// packages/extractors/src/http.ts
 /**
 * As rotas HTTP que o código declara e as chamadas HTTP que ele faz para fora, lidas do texto, sem rodar nada: os fatos
 * `route` e `call`. Com eles, o lint diz onde o catálogo e o código divergiram (code-route-undocumented,
@@ -425,7 +623,21 @@ function httpInText(file, text) {
 	const calls = [];
 	if (/\.cs$/i.test(file)) routes.push(...mvcRoutes(file, text));
 	const prefixed = /* @__PURE__ */ new Set();
+	const scoped = scopedRoutes(file, text);
+	for (const r of scoped.routes) {
+		routes.push({
+			method: r.method,
+			path: normalizePath(r.path),
+			file,
+			line: r.line,
+			prefixed: true,
+			...r.scope && { scope: r.scope }
+		});
+		prefixed.add(r.line);
+	}
+	const scopedLines = new Set(prefixed);
 	for (const r of frameworkRoutes(file, text)) {
+		if (scopedLines.has(r.line)) continue;
 		routes.push({
 			method: r.method,
 			path: normalizePath(r.path),
@@ -463,7 +675,8 @@ function httpInText(file, text) {
 	}
 	return {
 		routes,
-		calls
+		calls,
+		mounts: scoped.mounts
 	};
 }
 /**
@@ -519,28 +732,50 @@ function routeCitation(name) {
 /** As rotas que o código declara e as chamadas HTTP que ele faz para fora (as mesmas do lint code-route-*). */
 const httpSource = {
 	id: "http",
-	kinds: ["route", "call"],
+	kinds: [
+		"route",
+		"call",
+		"route-mount"
+	],
 	matches: (file) => CODE.test(file),
 	facts(file, text) {
 		const http = httpInText(file, text);
 		const seen = /* @__PURE__ */ new Set();
-		return [...http.routes.map((r) => ({
-			kind: "route",
-			name: `${r.method} ${r.path}`,
-			file,
-			line: r.line
-		})), ...http.calls.map((c) => ({
-			kind: "call",
-			name: `${c.method} ${c.path}`,
-			file,
-			line: c.line
-		}))].filter((f) => !seen.has(`${f.kind} ${f.name}`) && !!seen.add(`${f.kind} ${f.name}`));
+		const out = [
+			...http.routes.map((r) => ({
+				kind: "route",
+				name: `${r.method} ${r.path}`,
+				file,
+				line: r.line,
+				...r.scope && { attributes: { routeScope: r.scope } }
+			})),
+			...http.mounts.map((m) => ({
+				kind: "route-mount",
+				name: `${m.scope} ${m.parent ?? ""} ${m.prefix} ${m.prefixRef ?? ""}`.trim(),
+				file,
+				line: m.line,
+				attributes: {
+					routeScope: m.scope,
+					...m.parent && { parent: m.parent },
+					prefix: m.prefix,
+					...m.prefixRef && { prefixRef: m.prefixRef }
+				}
+			})),
+			...http.calls.map((c) => ({
+				kind: "call",
+				name: `${c.method} ${c.path}`,
+				file,
+				line: c.line
+			}))
+		];
+		const id = (f) => `${f.kind} ${f.name} ${String(f.attributes?.["routeScope"] ?? "")}`;
+		return out.filter((f) => !seen.has(id(f)) && !!seen.add(id(f)));
 	},
 	renameable: ["route"],
 	citation: (f) => f.kind === "route" || f.kind === "call" ? routeCitation(f.name) : void 0
 };
 
-// ../vvpost-community/packages/extractors/src/access.ts
+// packages/extractors/src/access.ts
 /**
 * Autenticação e acesso por rota, lidos do código: o esquema de autenticação (`auth`), os papéis (`role`) e o que cada
 * rota exige (`route-access`, com os marcadores do projeto em `facts.access`, que chegam pela config do extrator).
@@ -974,7 +1209,7 @@ const routeAccessSource = {
 	}
 };
 
-// ../vvpost-community/packages/extractors/src/config.ts
+// packages/extractors/src/config.ts
 const SETTINGS = /(^|\/)(appsettings[^/]*\.json|application[^/]*\.(properties|ya?ml)|\.env\.example)$/i;
 /**
 * Chaves de configuração que o código lê: .NET (`cfg["Smtp:Host"]`, `GetValue<bool>("X:Y")`, `GetSection`,
@@ -1091,7 +1326,7 @@ function jsonKeys(file, text) {
 	return out;
 }
 
-// ../vvpost-community/packages/extractors/src/database.ts
+// packages/extractors/src/database.ts
 const ENGINES = [
 	[
 		/\bUseNpgsql\b|\bnew\s+Pool\(|require\(['"]pg['"]\)|from\s+['"]pg['"]|postgres(?:ql)?:\/\/|jdbc:postgresql|psycopg|sql\.Open\(\s*"postgres"|provider\s*=\s*"postgresql"/,
@@ -1144,7 +1379,7 @@ const databaseSource = {
 	citation: (f) => citeByName("database", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/errors.ts
+// packages/extractors/src/errors.ts
 /** Um código de erro próprio: maiúsculas com sublinhado (`HORARIO_OCUPADO`, `E_AUTH_01`). */
 const CODE_NAME = `[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`;
 /**
@@ -1189,7 +1424,7 @@ const errorsSource = {
 	citation: (f) => citeByName("error", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/graphql.ts
+// packages/extractors/src/graphql.ts
 /**
 * Operações GraphQL do schema em SDL (`schema.graphql`, `*.graphqls`, `*.gql`): cada campo de `type Query`,
 * `type Mutation` e `type Subscription` (e dos `extend type`) é uma operação `query produtos`, `mutation criarPedido`.
@@ -1240,7 +1475,7 @@ const graphqlSource = {
 	citation: (f) => citeByName("operation", f.name)
 };
 
-// ../vvpost-community/packages/core/src/docs/facts/infra.ts
+// packages/core/src/docs/facts/infra.ts
 const ROLES = [
 	[
 		/^(AWS::Serverless::Function|AWS::Lambda::Function|aws_lambda_function)$/,
@@ -1407,7 +1642,7 @@ function infraRole(type) {
 	} : null;
 }
 
-// ../vvpost-community/packages/extractors/src/infra.ts
+// packages/extractors/src/infra.ts
 /**
 * A infraestrutura como código: os recursos do Terraform (`resource "aws_sqs_queue" "pedidos"`, pelo endereço
 * `aws_sqs_queue.pedidos`) e dos templates do CloudFormation, do SAM e do `serverless.template` (o id lógico,
@@ -1577,7 +1812,7 @@ const infraSource = {
 	citation: (f) => citeByName("infra", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/integrations.ts
+// packages/extractors/src/integrations.ts
 const SDKS = [
 	{
 		name: "s3",
@@ -1818,7 +2053,7 @@ const integrationsSource = {
 	citation: (f) => citeByName("integration", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/jobs.ts
+// packages/extractors/src/jobs.ts
 /**
 * Jobs em segundo plano e agendados: .NET (`BackgroundService`, `IHostedService`, Quartz `IJob`, Hangfire
 * `RecurringJob.AddOrUpdate`), Spring (`@Scheduled`), Agenda (`agenda.define`), Bree (`{ name, cron }`), Sidekiq e ActiveJob, APScheduler (`add_job`,
@@ -1903,7 +2138,7 @@ const jobsSource = {
 	citation: (f) => citeByName("job", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/message-schemas.ts
+// packages/extractors/src/message-schemas.ts
 /**
 * A declaração dos tipos de mensagem que passam pelos canais (a classe, o record, a interface, o dataclass), lida do
 * código para o `{{> events}}` e o AsyncAPI. Os nomes pedidos chegam pela config do extrator (`config.messages`).
@@ -2021,7 +2256,7 @@ const messageSchemaSource = {
 	}
 };
 
-// ../vvpost-community/packages/extractors/src/messaging.ts
+// packages/extractors/src/messaging.ts
 const NOT_MESSAGE = /^(Uri|Url|URL|Dictionary|List|HashSet|Set|Map|Array|Object|TimeSpan|DateTime|DateTimeOffset|Date|Guid|Message|Message\w*Builder|ProducerRecord|Buffer|Promise|Error|Exception|CancellationToken\w*|JsonSerializerOptions|StringContent|MemoryStream|KeyValuePair|Headers?|MessageAttributeValue|PublishRequest|SendMessageRequest|PutEventsRequest\w*|\w*Command|\w*Options|\w*Request)$/;
 /** O primeiro `new Tipo(` (ou `new Tipo {`) da instrução, a partir de `from`: o tipo da mensagem publicada. */
 function newTypeAfter(text, from) {
@@ -2258,7 +2493,7 @@ const messagingSource = {
 	citation: (f) => citeByName(f.kind, f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/migrations.ts
+// packages/extractors/src/migrations.ts
 const MIGRATION_EXTENSIONS = [
 	"cs",
 	"sql",
@@ -2302,7 +2537,7 @@ const migrationsSource = {
 	citation: (f) => citeByName("migration", f.name, MIGRATION_EXTENSIONS.map((ext) => `${f.name}.${ext}`))
 };
 
-// ../vvpost-community/packages/extractors/src/paths.ts
+// packages/extractors/src/paths.ts
 /**
 * Caminhos de URL escritos no código como texto, em qualquer linguagem e sem framework: `"/pedidos/{id}"`,
 * `r"^/pedidos/([\w-]+)/cancelamento$"`, `'/v1/frete'`. É o que um roteador caseiro (uma lista de regex, um switch)
@@ -2344,7 +2579,7 @@ function pathOf(raw) {
 	return /^\/(?:[\w.-]+|\{\})(?:\/(?:[\w.-]+|\{\}))*$/.test(n) ? n : null;
 }
 
-// ../vvpost-community/packages/extractors/src/permissions.ts
+// packages/extractors/src/permissions.ts
 const PERMISSION_CLASS = /\b(?:class|object|enum)\s+(\w*(?:Permiss|Permission|Polic|Scope|Escopo)\w*)\b[^{]*\{/g;
 /**
 * Permissões e políticas de acesso: as constantes de texto de uma classe de permissões (`Permissoes.EquipeGerir =
@@ -2393,7 +2628,7 @@ const permissionsSource = {
 	citation: (f) => citeByName("permission", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/queues.ts
+// packages/extractors/src/queues.ts
 /** Um consumidor .NET: a classe que implementa ITrabalho, IConsumer, IHandler... e o nome do que ela consome. */
 const CONSUMER_CLASS = /\bclass\s+(\w+)[^{;]{0,300}?:\s*[^{;]{0,300}?\bI\w*(?:Trabalho|Consumer|Handler|Worker|Processor)\w*\b[^{]*\{/g;
 const CONSUMER_NAME = /\b(?:const\s+string|static\s+readonly\s+string|string)\s+(?:Nome|Name|Tipo|Type|Fila|Queue|Topico|Topic)\s*(?:=>|=)\s*"([^"]+)"|\b(?:Nome|Name|Tipo|Type|Fila|Queue|Topico|Topic)\s*=>\s*"([^"]+)"/;
@@ -2469,11 +2704,11 @@ const queuesSource = {
 	citation: (f) => citeByName("queue", f.name)
 };
 
-// ../vvpost-community/packages/core/src/docs/facts/schedules.ts
+// packages/core/src/docs/facts/schedules.ts
 /** O detalhe do fato: `expr · tz → alvo`. */
 const scheduleDetail = (s) => `${s.expr}${s.tz ? ` · ${s.tz}` : ""}${s.target ? ` → ${s.target}` : ""}`;
 
-// ../vvpost-community/packages/extractors/src/schedules.ts
+// packages/extractors/src/schedules.ts
 /**
 * Agendamento: quando cada job roda. Um fato `schedule` por agenda, com a expressão, o fuso e o alvo no detalhe
 * (`rate(5 minutes) · UTC → aws_lambda_function.limpeza`), lido de onde ela está:
@@ -2690,7 +2925,7 @@ const schedulesSource = {
 	citation: (f) => citeByName("schedule", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/tables.ts
+// packages/extractors/src/tables.ts
 /**
 * Tabelas que o modelo do código declara: EF Core (`ToTable("x")`, `[Table("x")]`), JPA (`@Table(name = "x")`),
 * TypeORM (`@Entity('x')`), SQLAlchemy e Django (`__tablename__`, `db_table`), Sequelize (`tableName`), Prisma
@@ -2826,7 +3061,7 @@ function xormModels(file, text) {
 	return out;
 }
 
-// ../vvpost-community/packages/extractors/src/index.ts
+// packages/extractors/src/index.ts
 /**
 * Os extratores de fatos do VVPost: leem o código (rotas, tabelas, filas, configuração...) e ficam fora do núcleo. Os
 * plugins oficiais por linguagem (official/<id> do vvpost-plugins) são montados daqui por
@@ -2853,7 +3088,7 @@ const EXTRACTOR_SOURCES = [
 	messageSchemaSource
 ];
 
-// ../vvpost-community/packages/extractors/src/ecosystems.ts
+// packages/extractors/src/ecosystems.ts
 /**
 * O extrator oficial que lê um arquivo: cada arquivo cai em um só, para que a união dos oficiais dê os mesmos fatos que
 * todas as fontes juntas (test/official-extractors.test.ts). A configuração vai com a linguagem que a lê (appsettings
@@ -2872,7 +3107,7 @@ function ecosystemOf(file) {
 	if (/\.(sql|prisma|proto|graphqls?|gql)$/.test(f) || /(^|\/)\.env\.example$/.test(f)) return "contratos";
 }
 
-// ../../../tmp/vvpost-extractors-nTgzZK/vvpost-extractor-java.ts
+// vvpost-extractor-java.ts
 const ECOSYSTEM = "java";
 const MAX = 2e4;
 module.exports = { extractors: { [ECOSYSTEM]: { extract(ctx) {
