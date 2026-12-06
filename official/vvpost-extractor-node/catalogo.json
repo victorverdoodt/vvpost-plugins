@@ -1,5 +1,5 @@
 {
-  "summary": "Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: axios.create com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (node-cron).",
+  "summary": "Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por ",
   "categories": [
     "documentacao"
   ],

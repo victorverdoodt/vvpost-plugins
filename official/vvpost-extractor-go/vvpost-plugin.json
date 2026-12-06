@@ -1,0 +1,49 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-extractor-go",
+  "name": "Extrator Go",
+  "version": "2.0.0",
+  "description": "Lê o código Go para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos de erro (net/http, Gin, Echo, Chi).",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
+  "main": "index.js",
+  "apiVersion": 1,
+  "contributes": {
+    "extractors": [
+      {
+        "id": "go",
+        "title": "Go: o backend lido do código",
+        "kinds": [
+          "route",
+          "call",
+          "path",
+          "table",
+          "migration",
+          "config",
+          "queue",
+          "publish",
+          "message",
+          "webhook",
+          "job",
+          "permission",
+          "role",
+          "auth",
+          "database",
+          "error",
+          "integration",
+          "schedule",
+          "route-access",
+          "message-schema"
+        ],
+        "files": [
+          "**/*.go"
+        ],
+        "detect": {
+          "files": [
+            "go.mod"
+          ]
+        }
+      }
+    ]
+  }
+}
