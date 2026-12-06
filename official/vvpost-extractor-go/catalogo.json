@@ -1,0 +1,8 @@
+{
+  "summary": "Lê o código Go para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos de ",
+  "categories": [
+    "documentacao"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors"
+}

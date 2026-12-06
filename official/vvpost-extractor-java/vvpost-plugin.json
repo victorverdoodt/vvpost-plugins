@@ -2,8 +2,8 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-extractor-java",
   "name": "Extrator Java",
-  "version": "1.0.0",
-  "description": "Lê o código Java e Kotlin para a documentação do backend: @FeignClient com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (Quartz).",
+  "version": "2.0.0",
+  "description": "Lê o código Java e Kotlin e o application.yml para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos de erro (Spring, JPA, Feign, Quartz).",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
   "main": "index.js",
@@ -12,13 +12,32 @@
     "extractors": [
       {
         "id": "java",
-        "title": "Java: integrações e agendamento",
+        "title": "Java: o backend lido do código",
         "kinds": [
+          "route",
+          "call",
+          "path",
+          "table",
+          "migration",
+          "config",
+          "queue",
+          "publish",
+          "message",
+          "webhook",
+          "job",
+          "permission",
+          "role",
+          "auth",
+          "database",
+          "error",
           "integration",
-          "schedule"
+          "schedule",
+          "route-access",
+          "message-schema"
         ],
         "files": [
-          "**/*.{java,kt}"
+          "**/*.{java,kt,kts,scala}",
+          "**/application*.{properties,yml,yaml}"
         ],
         "detect": {
           "files": [

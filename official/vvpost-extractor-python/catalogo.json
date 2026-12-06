@@ -1,5 +1,5 @@
 {
-  "summary": "Lê o código Python para a documentação do backend: httpx.Client com a base, SDKs (S3, e-mail, push, pagamento, IA) e o agendamento (Celery beat, timer_trigger do Azure Functions).",
+  "summary": "Lê o código Python para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos",
   "categories": [
     "documentacao"
   ],

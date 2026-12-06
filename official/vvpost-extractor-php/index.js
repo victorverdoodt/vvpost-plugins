@@ -1,0 +1,2580 @@
+// Gerado por scripts/build-official-extractors.mjs do victorverdoodt/vvpost-community (VVPost 0.5.2-beta) a partir de
+// packages/extractors (os arquivos de php). Não edite à mão.
+// ../vvpost-community/packages/core/src/docs/facts/shared.ts
+/** A linha (a partir de 1) de um índice do texto. */
+let lastText = "";
+let breaks = [];
+/** A linha (de 1) de uma posição do texto. */
+function lineOf(text, index) {
+	if (text !== lastText) {
+		lastText = text;
+		breaks = [];
+		for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) breaks.push(i);
+	}
+	let lo = 0;
+	let hi = breaks.length;
+	while (lo < hi) {
+		const mid = lo + hi >> 1;
+		if (breaks[mid] < index) lo = mid + 1;
+		else hi = mid;
+	}
+	return lo + 1;
+}
+const esc$1 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+* A citação de um fato: o nome com o tipo na frente (`table:fila`, a forma que o validate confere) ou sozinho, como
+* palavra inteira. `alt` são outras grafias do mesmo nome (a chave `Smtp:Host` como variável `Smtp__Host`).
+*/
+function citeByName(kind, name, alt = []) {
+	const names = [name, ...alt].map(esc$1).join("|");
+	return new RegExp(`(?<![\\w.:-])(?:${esc$1(kind)}:)?(?:${names})(?![\\w-]|[.:]\\w)`);
+}
+/** Arquivos de código que as fontes embutidas leem. */
+/** Os arquivos do .NET, onde os padrões de classe (`class X : BackgroundService`) fazem sentido. */
+const DOTNET = /\.(cs|vb|fs)$/i;
+const CODE$1 = /\.(cs|fs|vb|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|rb|php|scala)$/i;
+/** Pasta de migrations (EF, Alembic, Knex, Rails, Flyway, golang-migrate). */
+const MIGRATIONS_DIR = /(^|\/)(migrations?|db\/migrate|alembic\/versions|db\/migration)\//i;
+const EF_GENERATED = /(\.Designer\.cs|ModelSnapshot\.cs)$/i;
+/** Um fato por casamento de cada padrão; `name` null pula. */
+function scan(file, text, kind, patterns) {
+	const out = [];
+	for (const p of patterns) {
+		if (p.files && !p.files.test(file)) continue;
+		if (p.when && !p.when.some((w) => text.includes(w))) continue;
+		for (const m of text.matchAll(p.re)) {
+			const name = p.name(m)?.trim();
+			if (!name) continue;
+			const detail = p.detail?.(m);
+			out.push({
+				kind,
+				name,
+				file,
+				line: lineOf(text, m.index ?? 0),
+				...detail && { detail }
+			});
+		}
+	}
+	return out;
+}
+/** Linguagens com comentário de linha (barra dupla) e de bloco (barra e asterisco). */
+const C_LIKE = /\.(cs|fs|ts|tsx|js|jsx|mjs|cjs|go|java|kt|kts|scala|php)$/i;
+/**
+* O texto com os comentários de linha e de bloco trocados por espaços, do mesmo tamanho (as linhas e as posições ficam):
+* código comentado não é fato. Não mexe no que está dentro de uma string (`"http://x"`).
+*/
+function withoutComments(text) {
+	if (!text.includes("//") && !text.includes("/*")) return text;
+	const out = text.split("");
+	let quote = "";
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i];
+		if (quote) {
+			if (c === "\\") i++;
+			else if (c === quote || c === "\n" && quote !== "`") quote = "";
+			continue;
+		}
+		if (c === "\"" || c === "'" || c === "`") quote = c;
+		else if (c === "/" && text[i + 1] === "/") while (i < text.length && text[i] !== "\n") out[i++] = " ";
+		else if (c === "/" && text[i + 1] === "*") {
+			const end = text.indexOf("*/", i + 2);
+			const stop = end < 0 ? text.length : end + 2;
+			for (; i < stop; i++) if (text[i] !== "\n") out[i] = " ";
+			i--;
+		}
+	}
+	return out.join("");
+}
+/** O nome do arquivo sem pasta e sem extensão. */
+const baseName = (file) => file.split("/").pop().replace(/\.[^.]+$/, "");
+
+// ../vvpost-community/packages/core/src/docs/code-http.ts
+/** Caminho comparável: parâmetros como {}, sem barra no fim, sem query, minúsculas. */
+function normalizePath(path) {
+	const p = path.split("?")[0].replace(/\$\{[^}]*\}|\{[^}]*\}|<[^>]*>|:[A-Za-z_]\w*\??/g, "{}").replace(/\/{2,}/g, "/").replace(/\/$/, "").toLowerCase();
+	return p.startsWith("/") ? p || "/" : `/${p}`;
+}
+
+// ../vvpost-community/packages/core/src/docs/facts/access.ts
+function compileMarkers(markers, issues = []) {
+	const out = [];
+	for (const [i, marker] of (markers ?? []).entries()) try {
+		out.push({
+			re: new RegExp(marker.regex, `g${(marker.flags ?? "").replace(/[^imsu]/g, "")}`),
+			marker
+		});
+	} catch (err) {
+		issues.push(`facts.access[${i}]: expressão inválida (${err.message})`);
+	}
+	return out;
+}
+
+// ../vvpost-community/packages/extractors/src/http.ts
+/**
+* As rotas HTTP que o código declara e as chamadas HTTP que ele faz para fora, lidas do texto, sem rodar nada: os fatos
+* `route` e `call`. Com eles, o lint diz onde o catálogo e o código divergiram (code-route-undocumented,
+* code-route-missing, code-call-undocumented).
+*
+* Os padrões cobrem o comum: Express, Fastify, Koa e Hono (`app.get('/x')`), tabelas de rota
+* (`['GET', '/x']` ou `['GET', /^\/x$/]`), ASP.NET Minimal API (`MapGet("/x")`) e atributos
+* (`[HttpGet("x")]`), Spring (`@GetMapping("/x")`), FastAPI e Flask (`@app.get("/x")`,
+* `@app.route("/x", methods=["POST"])`), Go (`HandleFunc("GET /x")`). Chamadas: `fetch`, `axios`,
+* `got`, `HttpClient` (`GetAsync`, `PostAsJsonAsync`), `requests`, `http.Get`.
+*/
+const CODE = /\.(cs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|rb|php)$/i;
+const METHODS = "get|post|put|patch|delete|head|options";
+const ROUTE_PATTERNS = [
+	{
+		re: new RegExp(`\\b(app|router|server|api|fastify|routes?|r|hono|v\\d)\\.(${METHODS})\\(\\s*(['"\`])(/[^'"\`]*)\\3`, "gi"),
+		method: (m) => m[2],
+		path: (m) => m[4],
+		skip: (m) => m[1] === "api" && m[2] === m[2].toUpperCase()
+	},
+	{
+		re: /\[\s*['"](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)['"]\s*,\s*(?:(['"`])(\/[^'"`]*)\2|\/(\^?\\\/(?:[^/\n]|\\\/)*?)\/[gimsuy]*\s*[,\]])/g,
+		method: (m) => m[1],
+		path: (m) => m[3] ?? regexPath(m[4])
+	},
+	{
+		re: /\bMap(Get|Post|Put|Patch|Delete)\s*\(\s*@?"([^"]*)"/g,
+		method: (m) => m[1],
+		path: (m) => m[2]
+	},
+	{
+		re: /@(Get|Post|Put|Patch|Delete)Mapping\s*\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"/g,
+		method: (m) => m[1],
+		path: (m) => m[2]
+	},
+	{
+		re: new RegExp(`@\\w+\\.(${METHODS})\\(\\s*(['"])(/[^'"]*)\\2`, "g"),
+		method: (m) => m[1],
+		path: (m) => m[3]
+	},
+	{
+		re: /@\w+\.route\(\s*(['"])(\/[^'"]*)\1(?:[^)]*methods\s*=\s*\[\s*['"](\w+)['"])?/g,
+		method: (m) => m[3] ?? "GET",
+		path: (m) => m[2]
+	},
+	{
+		re: /\bHandle(?:Func)?\(\s*"(GET|POST|PUT|PATCH|DELETE) (\/[^"]*)"/g,
+		method: (m) => m[1],
+		path: (m) => m[2]
+	}
+];
+const CALL_PATTERNS = [
+	{
+		re: /\bfetch\(\s*(?:(['"`])([^'"`]*)\1|([^,)]*?['"`]([^'"`]*)['"`]))/g,
+		method: () => "*",
+		url: (m) => m[2] ?? m[4] ?? ""
+	},
+	{
+		re: /\b(?:api|client|\w+Client)\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\(\s*(['"`])([^'"`]*)\2/g,
+		method: (m) => m[1],
+		url: (m) => m[3]
+	},
+	{
+		re: new RegExp(`\\b(?:axios|got|http|https|client|api|ky|superagent)\\.(${METHODS})\\(\\s*(['"\`])([^'"\`]*)\\2`, "g"),
+		method: (m) => m[1],
+		url: (m) => m[3]
+	},
+	{
+		re: /\.(Get|Post|Put|Patch|Delete)(?:FromJson|AsJson)?Async\s*(?:<[^>]*>)?\(\s*\$?@?"([^"]*)"/g,
+		method: (m) => m[1],
+		url: (m) => m[2]
+	},
+	{
+		re: new RegExp(`\\b(?:requests|httpx|session)\\.(${METHODS})\\(\\s*f?(['"])([^'"]*)\\2`, "g"),
+		method: (m) => m[1],
+		url: (m) => m[3]
+	}
+];
+/** /^\/pedidos\/([\w-]+)\/cancelamento$/ → /pedidos/{}/cancelamento */
+function regexPath(source) {
+	return source.replace(/^\^/, "").replace(/\$$/, "").replace(/\((?!\?:)[^()]*\)/g, "{}").replace(/\\\//g, "/").replace(/\\(.)/g, "$1");
+}
+/** O caminho de uma URL de chamada: tira a base (`${BASE}`, `{base}`, http://host) e fica do primeiro / em diante. */
+function callPath(url) {
+	let rest = url.trim();
+	rest = rest.replace(/^https?:\/\/[^/]+/, "");
+	rest = rest.replace(/^(\$\{[^}]*\}|\{[^}]*\})+/, "");
+	if (!rest.startsWith("/")) return null;
+	return rest.length > 1 ? rest : null;
+}
+const lineAt = (text, index) => text.slice(0, index).split("\n").length;
+/** As rotas e as chamadas HTTP de um arquivo de código já lido (o sync pelo diff compara o antes e o depois). */
+function httpInText(file, text) {
+	const routes = [];
+	const calls = [];
+	if (/\.cs$/i.test(file)) routes.push(...mvcRoutes(file, text));
+	for (const p of ROUTE_PATTERNS) for (const m of text.matchAll(p.re)) {
+		if (p.skip?.(m)) continue;
+		const raw = p.path(m);
+		routes.push({
+			method: p.method(m).toUpperCase(),
+			path: normalizePath(raw),
+			file,
+			line: lineAt(text, m.index ?? 0)
+		});
+	}
+	for (const p of CALL_PATTERNS) for (const m of text.matchAll(p.re)) {
+		const at = callPath(p.url(m));
+		if (!at) continue;
+		let method = p.method(m).toUpperCase();
+		if (method === "*") {
+			const near = /method\s*:\s*['"](\w+)['"]/i.exec(text.slice(m.index ?? 0, (m.index ?? 0) + 300));
+			method = near ? near[1].toUpperCase() : "GET";
+		}
+		calls.push({
+			method,
+			path: normalizePath(at),
+			file,
+			line: lineAt(text, m.index ?? 0)
+		});
+	}
+	return {
+		routes,
+		calls
+	};
+}
+/**
+* ASP.NET MVC: `[HttpGet("x")]`, `[HttpGet]` (com ou sem `[Route("x")]` na ação), prefixados pelo `[Route]` do
+* controller (`[controller]` vira o nome da classe sem "Controller", `[action]` o do método). Template que começa
+* com `/` ou `~/` ignora o prefixo.
+*/
+function mvcRoutes(file, text) {
+	const out = [];
+	const lines = text.split("\n");
+	const attrs = (index) => {
+		let a = index;
+		while (a > 0 && /^\s*\[/.test(lines[a - 1])) a--;
+		let b = index;
+		while (b + 1 < lines.length && /^\s*\[/.test(lines[b + 1])) b++;
+		return {
+			block: lines.slice(a, b + 1).join("\n"),
+			after: b + 1
+		};
+	};
+	const classes = [...text.matchAll(/^[^\n]*\bclass\s+(\w+)/gm)].map((m) => {
+		const line = lineAt(text, m.index ?? 0) - 1;
+		const route = /\[(?:Route|RoutePrefix)\(\s*@?"([^"]*)"/.exec(attrs(line).block)?.[1] ?? "";
+		return {
+			at: m.index ?? 0,
+			prefix: route.replace(/\[controller\]/gi, m[1].replace(/Controller$/, ""))
+		};
+	});
+	for (const m of text.matchAll(/\[Http(Get|Post|Put|Patch|Delete)\b(?:\s*\(\s*(?:(?:template\s*:\s*)?@?"([^"]*)")?[^)]*\))?(?=\s*[,\]])/g)) {
+		const line = lineAt(text, m.index ?? 0);
+		const { block, after } = attrs(line - 1);
+		let template = m[2] ?? /[[,]\s*Route\(\s*@?"([^"]*)"/.exec(block)?.[1] ?? "";
+		const cls = classes.filter((c) => c.at < (m.index ?? 0)).pop();
+		const method = /\b(\w+)\s*(?:<[^>]*>)?\s*\(/.exec(lines.slice(after, after + 3).join(" "))?.[1] ?? "";
+		if (!template && !cls?.prefix) continue;
+		if (/^~?\//.test(template)) template = template.replace(/^~/, "");
+		else template = [cls?.prefix ?? "", template].filter(Boolean).join("/");
+		out.push({
+			method: m[1].toUpperCase(),
+			path: normalizePath(template.replace(/\[action\]/gi, method)),
+			file,
+			line
+		});
+	}
+	return out;
+}
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A rota casa com qualquer nome de parâmetro: `/pedidos/{}` acha `/pedidos/{id}` e `/pedidos/:id`. */
+function routeCitation(name) {
+	const parts = (name.includes(" ") ? name.slice(name.indexOf(" ") + 1) : name).split("{}").map(esc);
+	return new RegExp(`(?<![\\w/{}:-])${parts.join("(?:\\{[^}/\\s]*\\}|:[A-Za-z_]\\w*|<[^>/\\s]*>)")}(?![\\w/-])`, "i");
+}
+/** As rotas que o código declara e as chamadas HTTP que ele faz para fora (as mesmas do lint code-route-*). */
+const httpSource = {
+	id: "http",
+	kinds: ["route", "call"],
+	matches: (file) => CODE.test(file),
+	facts(file, text) {
+		const http = httpInText(file, text);
+		const seen = /* @__PURE__ */ new Set();
+		return [...http.routes.map((r) => ({
+			kind: "route",
+			name: `${r.method} ${r.path}`,
+			file,
+			line: r.line
+		})), ...http.calls.map((c) => ({
+			kind: "call",
+			name: `${c.method} ${c.path}`,
+			file,
+			line: c.line
+		}))].filter((f) => !seen.has(`${f.kind} ${f.name}`) && !!seen.add(`${f.kind} ${f.name}`));
+	},
+	renameable: ["route"],
+	citation: (f) => f.kind === "route" || f.kind === "call" ? routeCitation(f.name) : void 0
+};
+
+// ../vvpost-community/packages/extractors/src/access.ts
+/**
+* Autenticação e acesso por rota, lidos do código: o esquema de autenticação (`auth`), os papéis (`role`) e o que cada
+* rota exige (`route-access`, com os marcadores do projeto em `facts.access`, que chegam pela config do extrator).
+* O modelo, a matriz e o lint ficam no núcleo (packages/core/src/docs/facts/access.ts).
+*/
+/** Um tempo do código em texto curto: `TimeSpan.FromMinutes(15)` → 15 min, `'1h'` → 1h, `timedelta(minutes=5)` → 5 min. */
+function duration(text) {
+	const ts = /TimeSpan\.From(Seconds|Minutes|Hours|Days)\(\s*([\d.]+)\s*\)/.exec(text);
+	if (ts) return `${ts[2]} ${{
+		Seconds: "s",
+		Minutes: "min",
+		Hours: "h",
+		Days: "d"
+	}[ts[1]]}`;
+	const py = /timedelta\(\s*(seconds|minutes|hours|days)\s*=\s*([\d.]+)/.exec(text);
+	if (py) return `${py[2]} ${{
+		seconds: "s",
+		minutes: "min",
+		hours: "h",
+		days: "d"
+	}[py[1]]}`;
+	return /expiresIn\s*:\s*['"]?(\d+\s*[smhd]?)['"]?/.exec(text)?.[1]?.replace(/\s/g, "");
+}
+/** O emissor: um texto fixo ou a chave de configuração que o código lê. */
+function issuer(text) {
+	const m = /\b(?:Authority|ValidIssuer|MetadataAddress|issuer|issuerUri|issuer-uri)\s*[=:]\s*(?:"([^"]+)"|'([^']+)'|(?:[\w.]+\.)?\w*[cC]onfig\w*\[\s*"([^"]+)"\s*\]|[\w.]+\.GetValue<string>\(\s*"([^"]+)"\s*\)|process\.env\.(\w+))/.exec(text);
+	if (!m) return void 0;
+	return m[1] ?? m[2] ?? (m[3] ?? m[4] ? `config:${m[3] ?? m[4]}` : `env:${m[5]}`);
+}
+const AUTH = [
+	{
+		re: /\.AddIdentity(?:Core|ApiEndpoints)?\s*<\s*(\w+)/g,
+		name: () => "Identity",
+		label: "ASP.NET Identity",
+		files: DOTNET
+	},
+	{
+		re: /\.AddDefaultIdentity\s*<\s*(\w+)/g,
+		name: () => "Identity",
+		label: "ASP.NET Identity",
+		files: DOTNET
+	},
+	{
+		re: /\.AddBearerToken\(/g,
+		name: () => "BearerToken",
+		label: "token de portador do Identity",
+		files: DOTNET
+	},
+	{
+		re: /\.AddJwtBearer\(\s*(?:"([^"]+)")?/g,
+		name: (m) => m[1] ?? "JwtBearer",
+		label: "JWT",
+		files: DOTNET
+	},
+	{
+		re: /\.AddOpenIdConnect\(\s*(?:"([^"]+)")?/g,
+		name: (m) => m[1] ?? "OpenIdConnect",
+		label: "OIDC",
+		files: DOTNET
+	},
+	{
+		re: /\.AddCookie\(\s*(?:"([^"]+)")?/g,
+		name: (m) => m[1] ?? "Cookie",
+		label: "cookie",
+		files: DOTNET
+	},
+	{
+		re: /\.AddMicrosoftIdentityWebApi\(/g,
+		name: () => "MicrosoftIdentityWebApi",
+		label: "Microsoft Entra ID",
+		files: DOTNET
+	},
+	{
+		re: /\.Add(Keycloak\w*)\(/g,
+		name: (m) => m[1],
+		label: "Keycloak",
+		files: DOTNET
+	},
+	{
+		re: /\b(?:FallbackPolicy\s*=|SetFallbackPolicy\()/g,
+		name: () => "FallbackPolicy",
+		label: "toda rota exige login, menos as anônimas",
+		files: DOTNET
+	},
+	{
+		re: /\.oauth2ResourceServer\(/g,
+		name: () => "OAuth2ResourceServer",
+		label: "OAuth2 (Spring)"
+	},
+	{
+		re: /\.oauth2Login\(/g,
+		name: () => "OAuth2Login",
+		label: "OAuth2 login (Spring)"
+	},
+	{
+		re: /\.httpBasic\(/g,
+		name: () => "HttpBasic",
+		label: "HTTP Basic (Spring)"
+	},
+	{
+		re: /\.anyRequest\(\)\s*\.authenticated\(\)/g,
+		name: () => "FallbackPolicy",
+		label: "toda rota exige login, menos as liberadas"
+	},
+	{
+		re: /\bpassport\.use\(\s*(?:['"]([\w-]+)['"]\s*,\s*)?new\s+(\w+)Strategy\b/g,
+		name: (m) => `passport-${(m[1] ?? m[2]).toLowerCase()}`,
+		label: "Passport"
+	},
+	{
+		re: /\bJwtModule\.register(?:Async)?\(/g,
+		name: () => "JwtModule",
+		label: "JWT (NestJS)"
+	},
+	{
+		re: /\bregister\(\s*(?:require\(\s*['"]@fastify\/jwt['"]\s*\)|fastifyJwt|jwt)\s*,/g,
+		name: () => "fastify-jwt",
+		label: "JWT (Fastify)"
+	},
+	{
+		re: /\bjwt\.sign\(/g,
+		name: () => "jsonwebtoken",
+		label: "JWT"
+	},
+	{
+		re: /\bNextAuth\(/g,
+		name: () => "NextAuth",
+		label: "NextAuth"
+	},
+	{
+		re: /\bOAuth2PasswordBearer\(/g,
+		name: () => "OAuth2PasswordBearer",
+		label: "OAuth2 (FastAPI)"
+	},
+	{
+		re: /['"]rest_framework(?:_simplejwt)?\.authentication\.(\w+)['"]/g,
+		name: (m) => m[1],
+		label: "Django REST framework"
+	},
+	{
+		re: /\bdevise\s+:database_authenticatable/g,
+		name: () => "Devise",
+		label: "Devise"
+	}
+];
+const ROLE_PATTERNS = [
+	{
+		re: /\[Authorize\([^\]]*?\bRoles\s*=\s*"([^"]+)"/g,
+		names: (m) => m[1].split(",")
+	},
+	{
+		re: /\b(?:RequireRole|IsInRole)\(\s*((?:"[^"]+"\s*,?\s*)+)\)/g,
+		names: (m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1])
+	},
+	{
+		re: /\bhas(?:Any)?Role\(\s*((?:'[^']+'\s*,?\s*)+)\)/g,
+		names: (m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1])
+	},
+	{
+		re: /@(?:Secured|RolesAllowed)\(\s*\{?\s*((?:"[^"]+"\s*,?\s*)+)\}?\s*\)/g,
+		names: (m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1].replace(/^ROLE_/, ""))
+	},
+	{
+		re: /@Roles\(\s*((?:['"][^'"]+['"]\s*,?\s*)+)\)/g,
+		names: (m) => [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1])
+	},
+	{
+		re: /\b(?:has_role|require_role|roles_required|role_required)\(\s*((?:['"][^'"]+['"]\s*,?\s*)+)\)/g,
+		names: (m) => [...m[1].matchAll(/['"]([^'"]+)['"]/g)].map((x) => x[1])
+	}
+];
+/** A política que pede um papel (`AddPolicy("Admin", p => p.RequireRole("Administrador"))`): a matriz liga a política ao papel. */
+const POLICY_ROLE = /\.AddPolicy\(\s*"([^"]+)"\s*,\s*\w+\s*=>\s*\w+\s*\.RequireRole\(\s*((?:"[^"]+"\s*,?\s*)+)\)/g;
+const accessSource = {
+	id: "access",
+	kinds: ["auth", "role"],
+	matches: (file) => CODE$1.test(file),
+	facts(file, raw) {
+		if (!/[aA]uth|[rR]ole|[sS]ecured|[pP]assport|[jJ]wt|[iI]dentity|[pP]olicy|[cC]ookie|devise/.test(raw)) return [];
+		const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+		const out = [];
+		const seen = /* @__PURE__ */ new Set();
+		const add = (f) => {
+			const k = `${f.kind}\u0000${f.name}`;
+			if (seen.has(k)) return;
+			seen.add(k);
+			out.push(f);
+		};
+		for (const p of AUTH) {
+			if (p.files && !p.files.test(file)) continue;
+			for (const m of text.matchAll(p.re)) {
+				const at = m.index ?? 0;
+				const opts = statementAt(text, at).slice(0, 1500);
+				const extra = [issuer(opts) && `emissor ${issuer(opts)}`, duration(opts) && `validade ${duration(opts)}`].filter(Boolean);
+				add({
+					kind: "auth",
+					name: p.name(m),
+					file,
+					line: lineOf(text, at),
+					detail: [p.label, ...extra].join(", ")
+				});
+			}
+		}
+		const policyRoles = /* @__PURE__ */ new Map();
+		for (const m of text.matchAll(POLICY_ROLE)) policyRoles.set(m[1], [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1]));
+		for (const p of ROLE_PATTERNS) for (const m of text.matchAll(p.re)) for (const name of p.names(m).map((n) => n.trim()).filter(Boolean)) {
+			const policies = [...policyRoles].filter(([, roles]) => roles.includes(name)).map(([policy]) => policy);
+			add({
+				kind: "role",
+				name,
+				file,
+				line: lineOf(text, m.index ?? 0),
+				detail: policies.length ? `papel, pela política ${policies.join(", ")}` : "papel"
+			});
+		}
+		return out;
+	},
+	renameable: ["role"],
+	citation: (f) => citeByName(f.kind, f.name)
+};
+const list = (s, quote = "\"") => [...s.matchAll(new RegExp(`${quote}([^${quote}]+)${quote}`, "g"))].map((m) => m[1]);
+/** O que um trecho de código (a cadeia da rota, os atributos, os decoradores, o middleware) exige. */
+function requirementsIn(text, markers) {
+	const found = { requires: [] };
+	const req = (kind, names) => {
+		const clean = names.map((n) => n.trim()).filter(Boolean);
+		if (clean.length && !found.requires.some((r) => r.kind === kind && r.names.join() === clean.join())) found.requires.push({
+			kind,
+			names: clean
+		});
+	};
+	for (const m of text.matchAll(/\.RequireAuthorization\(\s*([^)]*)\)/g)) {
+		const args = m[1].trim();
+		if (!args) found.authenticated = true;
+		else if (/=>/.test(args)) {
+			const roles = /RequireRole\(([^)]*)\)/.exec(args);
+			if (roles) req("role", list(roles[1]));
+			else found.authenticated = true;
+		} else for (const a of args.split(",")) req("policy", [a.trim().replace(/^"|"$/g, "")]);
+	}
+	if (/\.AllowAnonymous\(\)|\[AllowAnonymous\]/.test(text)) found.anonymous = true;
+	for (const m of text.matchAll(/\[Authorize(?:\(([^\]]*)\))?\]/g)) {
+		const args = m[1] ?? "";
+		const rest = args.replace(/Roles\s*=\s*(?:"[^"]*"|[\w.]+)/, "").replace(/AuthenticationSchemes\s*=\s*(?:"[^"]*"|[\w.]+)/, "");
+		const policy = /(?:Policy\s*=\s*)?(?:"([^"]+)"|\b((?:\w+\.)*\w+)\b)/.exec(rest.trim());
+		const roles = /Roles\s*=\s*(?:"([^"]+)"|((?:\w+\.)*\w+))/.exec(args);
+		if (roles) req("role", (roles[1] ?? roles[2].split(".").pop()).split(","));
+		if (policy) req("policy", [policy[1] ?? policy[2]]);
+		if (!roles && !policy) found.authenticated = true;
+	}
+	for (const m of text.matchAll(/@PreAuthorize\(\s*"([^"]+)"\s*\)/g)) {
+		const expr = m[1];
+		for (const r of expr.matchAll(/has(?:Any)?Role\(([^)]*)\)/g)) req("role", list(r[1], "'"));
+		for (const r of expr.matchAll(/has(?:Any)?Authority\(([^)]*)\)/g)) req("permission", list(r[1], "'"));
+		if (/isAuthenticated\(\)/.test(expr)) found.authenticated = true;
+		if (/permitAll\(\)/.test(expr)) found.anonymous = true;
+	}
+	for (const m of text.matchAll(/@(?:Secured|RolesAllowed)\(\s*\{?\s*((?:"[^"]+"\s*,?\s*)+)\}?\s*\)/g)) req("role", list(m[1]).map((r) => r.replace(/^ROLE_/, "")));
+	if (/@PermitAll\b/.test(text)) found.anonymous = true;
+	for (const m of text.matchAll(/@Roles\(\s*((?:['"][^'"]+['"]\s*,?\s*)+)\)/g)) req("role", list(m[1].replace(/"/g, "'"), "'"));
+	if (/@Public\(\)|@IsPublic\(\)|@SkipAuth\(\)/.test(text)) found.anonymous = true;
+	if (/@UseGuards\(|@login_required\b|@jwt_required\b|IsAuthenticated\b/.test(text)) found.authenticated = true;
+	for (const m of text.matchAll(/@(?:roles_required|roles_accepted|role_required)\(\s*((?:['"][^'"]+['"]\s*,?\s*)+)\)/g)) req("role", list(m[1].replace(/"/g, "'"), "'"));
+	for (const m of text.matchAll(/@permission_required\(\s*['"]([^'"]+)['"]/g)) req("permission", [m[1]]);
+	for (const m of text.matchAll(/\b(?:Depends|Security)\(\s*([\w.]+)(?:\(\s*([^)]*)\))?/g)) {
+		const [fn, args] = [m[1], m[2] ?? ""];
+		if (/role/i.test(fn) && args) req("role", list(args.replace(/"/g, "'"), "'"));
+		else if (/perm|scope/i.test(fn) && args) req("permission", list(args.replace(/"/g, "'"), "'"));
+		else if (/auth|user|token|login|current/i.test(fn)) found.authenticated = true;
+	}
+	for (const m of text.matchAll(/\b(\w*(?:[rR]ole|[pP]ermiss\w*|[pP]erm|[aA]uthorize|[cC]an))\(\s*((?:['"][^'"]+['"]\s*,?\s*)+)\)/g)) {
+		if (/^(hasRole|hasAnyRole|RequireRole|IsInRole|has_role|require_role|roles_required|role_required)$/.test(m[1])) continue;
+		req(/role/i.test(m[1]) ? "role" : "permission", list(m[2].replace(/"/g, "'"), "'"));
+	}
+	if (/\b(?:requireAuth|ensureAuth\w*|isAuthenticated|authenticate(?:d|Token|Jwt|User)?|verifyToken|verifyJwt|checkJwt|requireLogin|ensureLoggedIn|authMiddleware|jwtAuth|passport\.authenticate)\b/.test(text)) found.authenticated = true;
+	for (const { re, marker } of markers) {
+		re.lastIndex = 0;
+		for (const m of text.matchAll(re)) {
+			if (marker.anonymous) found.anonymous = true;
+			if (marker.authenticated) found.authenticated = true;
+			if (!marker.requires) continue;
+			const value = marker.requires.replace(/\$(\d+)|\$<(\w+)>/g, (_, n, g) => n !== void 0 ? m[Number(n)] ?? "" : m.groups?.[g] ?? "").trim();
+			const at = value.indexOf(":");
+			if (at > 0 && value.slice(at + 1)) req(value.slice(0, at), [value.slice(at + 1)]);
+			else if (value) req("custom", [value]);
+		}
+	}
+	return found;
+}
+/** A instrução a partir de `from`, até o `;` fora de parênteses, chaves e textos (a cadeia `.MapGet(...).RequireAuthorization()`). */
+function statementAt(text, from) {
+	let depth = 0;
+	let quote = "";
+	for (let i = from; i < text.length && i < from + 6e3; i++) {
+		const c = text[i];
+		if (quote) {
+			if (c === "\\") i++;
+			else if (c === quote) quote = "";
+			continue;
+		}
+		if (c === "\"" || c === "'" || c === "`") quote = c;
+		else if (c === "(" || c === "{" || c === "[") depth++;
+		else if (c === ")" || c === "}" || c === "]") {
+			if (--depth < 0) return text.slice(from, i);
+		} else if (c === ";" && depth === 0) return text.slice(from, i);
+	}
+	return text.slice(from, from + 6e3);
+}
+/** A cadeia depois da chamada da rota (sem os argumentos, onde o handler pode ter de tudo). */
+function chainAfterCall(stmt, open) {
+	let depth = 0;
+	for (let i = open; i < stmt.length; i++) if (stmt[i] === "(") depth++;
+	else if (stmt[i] === ")" && --depth === 0) return stmt.slice(i + 1);
+	return "";
+}
+/** As linhas de anotações (`[...]` ou `@...`) coladas a uma linha, acima e abaixo. */
+function annotationBlock(lines, index, below = true) {
+	const isAnn = (l) => /^\s*(\[|@)/.test(l) || /^\s*$/.test(l);
+	let a = index;
+	while (a > 0 && isAnn(lines[a - 1]) && index - a < 15) a--;
+	let b = index;
+	while (below && b + 1 < lines.length && /^\s*(\[|@)/.test(lines[b + 1]) && b - index < 15) b++;
+	return lines.slice(a, b + 1).join("\n");
+}
+const merge = (a, b) => ({
+	requires: [...a.requires, ...b.requires.filter((r) => !a.requires.some((x) => x.kind === r.kind && x.names.join() === r.names.join()))],
+	...(a.anonymous || b.anonymous) && { anonymous: true },
+	...(a.authenticated || b.authenticated) && { authenticated: true }
+});
+const joinPath = (a, b) => `/${[a, b].map((p) => p.replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/")}`;
+/** O que cada rota de um arquivo exige. As rotas são as mesmas da fonte de rotas (code-http). */
+function routeAccessInText(file, raw, markers = []) {
+	const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+	const routes = httpInText(file, raw).routes;
+	if (!routes.length) return [];
+	const lines = text.split("\n");
+	const out = [];
+	const groups = /* @__PURE__ */ new Map();
+	if (DOTNET.test(file)) {
+		const params = new Set([...text.matchAll(/\(\s*this\s+(?:IEndpointRouteBuilder|RouteGroupBuilder|WebApplication|IApplicationBuilder)\s+(\w+)|\bRouteGroupBuilder\s+(\w+)\s*[,)]/g)].map((m) => m[1] ?? m[2]));
+		for (const m of text.matchAll(/\b(?:var|RouteGroupBuilder)\s+(\w+)\s*=\s*(\w+)\s*\.\s*MapGroup\(\s*@?(?:"([^"]*)"|(\w+))\s*\)/g)) {
+			const stmt = statementAt(text, m.index ?? 0);
+			const parent = groups.get(m[2]);
+			const own = requirementsIn(chainAfterCall(stmt, stmt.indexOf("MapGroup(") + 8), markers);
+			const fromParam = !parent && params.has(m[2]) && !/^(app|builder|endpoints|routes)$/.test(m[2]);
+			groups.set(m[1], {
+				prefix: joinPath(parent?.prefix ?? "", (m[3] ?? (m[4] ? `{${m[4]}}` : "")).replace(/\{(\w+):[^}]*\}/g, "{$1}")),
+				found: parent ? merge(parent.found, own) : own,
+				...(parent?.inherited || fromParam) && { inherited: true }
+			});
+		}
+		for (const p of params) if (!groups.has(p) && !/^(app|builder|endpoints|routes)$/.test(p)) groups.set(p, {
+			prefix: "",
+			found: { requires: [] },
+			inherited: true
+		});
+	}
+	const uses = [...text.matchAll(/\b(?:app|router|server|api|r)\.use\(([^)]*(?:\([^)]*\))?[^)]*)\)/g)].map((m) => ({
+		at: m.index ?? 0,
+		found: requirementsIn(m[1], markers)
+	}));
+	const classAt = (index) => {
+		let last;
+		for (const m of text.slice(0, index).matchAll(/^[^\n]*\bclass\s+\w+/gm)) last = m;
+		if (!last) return "";
+		return annotationBlock(lines, lineOf(text, last.index ?? 0) - 1, false);
+	};
+	for (const r of routes) {
+		const lineText = lines[r.line - 1] ?? "";
+		const offset = lines.slice(0, r.line - 1).reduce((n, l) => n + l.length + 1, 0);
+		let found = { requires: [] };
+		let full = r.path;
+		let inherited = false;
+		const minimal = /\b(\w+)\s*\.\s*Map(?:Get|Post|Put|Patch|Delete|Methods)\s*\(/.exec(lineText);
+		if (DOTNET.test(file) && minimal) {
+			const stmt = statementAt(text, offset + (minimal.index ?? 0));
+			const group = groups.get(minimal[1]);
+			found = requirementsIn(chainAfterCall(stmt, stmt.indexOf("(")), markers);
+			if (group) {
+				found = merge(group.found, found);
+				full = joinPath(group.prefix, r.path);
+				inherited = !!group.inherited;
+			}
+		} else if (/^\s*(\[|@)/.test(lineText)) {
+			const own = annotationBlock(lines, r.line - 1);
+			const signature = lines.slice(r.line - 1, r.line + 6).join("\n");
+			found = merge(requirementsIn(own, markers), requirementsIn(/\.py$/i.test(file) ? signature : "", markers));
+			if (!found.anonymous) found = merge(requirementsIn(classAt(offset), markers), found);
+		} else {
+			const start = offset + Math.max(0, lineText.search(/\.\w+\(/));
+			const stmt = text.slice(start, start + 6e3);
+			found = requirementsIn(stmt.slice(0, stmt.length - chainAfterCall(stmt, stmt.indexOf("(")).length).replace(/(?:async\s*)?\([^()]*\)\s*=>[\s\S]*$|function\s*\([\s\S]*$/, ""), markers);
+			for (const u of uses) if (u.at < offset) found = merge(u.found, found);
+		}
+		out.push({
+			method: r.method,
+			path: r.path,
+			full,
+			file,
+			line: r.line,
+			requires: found.requires,
+			...found.anonymous && { anonymous: true },
+			...found.authenticated && { authenticated: true },
+			...inherited && { inherited: true }
+		});
+	}
+	return out;
+}
+const compiledCache = /* @__PURE__ */ new Map();
+/**
+* As rotas com o que exigem: um fato `route-access` por rota, com o JSON no detalhe. Sob demanda: só quando a leitura
+* pede o tipo, com os marcadores do projeto (`facts.access`) em `config.access`.
+*/
+const routeAccessSource = {
+	id: "route-access",
+	kinds: ["route-access"],
+	onDemand: true,
+	matches: (file) => CODE$1.test(file),
+	facts(file, text, config) {
+		const markers = config?.access ?? [];
+		const key = JSON.stringify(markers);
+		let compiled = compiledCache.get(key);
+		if (!compiled) compiledCache.set(key, compiled = compileMarkers(markers));
+		return routeAccessInText(file, text, compiled).map((r) => ({
+			kind: "route-access",
+			name: `${r.method} ${r.full}`,
+			file,
+			line: r.line,
+			detail: JSON.stringify(r)
+		}));
+	}
+};
+
+// ../vvpost-community/packages/extractors/src/config.ts
+const SETTINGS = /(^|\/)(appsettings[^/]*\.json|application[^/]*\.(properties|ya?ml)|\.env\.example)$/i;
+/**
+* Chaves de configuração que o código lê: .NET (`cfg["Smtp:Host"]`, `GetValue<bool>("X:Y")`, `GetSection`,
+* `GetConnectionString`), Node (`process.env.X`, `env.X`), Ruby (`ENV['X']`, `ENV.fetch`), Python (`os.environ`, `os.getenv`), Go (`os.Getenv`), Java
+* (`@Value("${x}")`, `System.getenv`) e as chaves dos arquivos de configuração (appsettings.json, application.properties,
+* .env.example). Só o nome: o valor nunca é lido para cá.
+*/
+const configSource = {
+	id: "config",
+	kinds: ["config"],
+	matches: (file) => CODE$1.test(file) || SETTINGS.test(file),
+	facts(file, text) {
+		if (/appsettings[^/]*\.json$/i.test(file)) return jsonKeys(file, text);
+		if (/\.properties$/i.test(file)) return scan(file, text, "config", [{
+			re: /^\s*([A-Za-z][\w.-]*)\s*[=:]/gm,
+			name: (m) => m[1]
+		}]);
+		if (/\.ya?ml$/i.test(file)) return [];
+		if (/\.env\.example$/i.test(file)) return scan(file, text, "config", [{
+			re: /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/gm,
+			name: (m) => m[1]
+		}]);
+		const found = scan(file, C_LIKE.test(file) ? withoutComments(text) : text, "config", [
+			{
+				re: /\b(?:cfg|config|configuration|_config|_configuration|Configuration|builder\.Configuration|ctx\.Configuration)\s*\[\s*"([^"]+)"\s*\]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\.GetValue(?:<([\w?.<>]+)>)?\(\s*"([^"]+)"/g,
+				name: (m) => m[2],
+				detail: (m) => m[1]
+			},
+			{
+				re: /\.GetSection\(\s*"([^"]+)"\s*\)/g,
+				name: (m) => m[1],
+				detail: () => "seção"
+			},
+			{
+				re: /\.GetConnectionString\(\s*"([^"]+)"/g,
+				name: (m) => `ConnectionStrings:${m[1]}`
+			},
+			{
+				re: /\bprocess\.env\.([A-Za-z_]\w*)/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bprocess\.env\[\s*['"]([^'"]+)['"]\s*\]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /(?<![.\w])env\.([A-Z][A-Z0-9_]{2,})\b/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bENV\[\s*['"]([A-Za-z_]\w*)['"]\s*\]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bENV\.fetch\(\s*['"]([A-Za-z_]\w*)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bos\.environ(?:\.get)?[[(]\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bos\.getenv\(\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bos\.Getenv\(\s*"([^"]+)"/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bSystem\.getenv\(\s*"([^"]+)"/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /@Value\(\s*"\$\{([^}:]+)(?::[^}]*)?\}"/g,
+				name: (m) => m[1]
+			}
+		]);
+		const seen = /* @__PURE__ */ new Set();
+		return found.filter((f) => !seen.has(f.name) && seen.add(f.name));
+	},
+	renameable: ["config"],
+	citation: (f) => citeByName("config", f.name, f.name.includes(":") ? [f.name.replace(/:/g, "__")] : [])
+};
+/** As chaves-folha de um appsettings.json, como `Seção:Chave`, com a linha de cada uma. */
+function jsonKeys(file, text) {
+	let json;
+	try {
+		json = JSON.parse(text.replace(/^﻿/, "").replace(/^\s*\/\/.*$/gm, ""));
+	} catch {
+		return [];
+	}
+	const out = [];
+	const walk = (node, path) => {
+		if (node && typeof node === "object" && !Array.isArray(node)) {
+			for (const [k, v] of Object.entries(node)) walk(v, [...path, k]);
+			return;
+		}
+		if (!path.length) return;
+		const key = path.at(-1);
+		const at = text.indexOf(`"${key}"`);
+		out.push({
+			kind: "config",
+			name: path.join(":"),
+			file,
+			line: at >= 0 ? lineOf(text, at) : 1
+		});
+	};
+	walk(json, []);
+	return out;
+}
+
+// ../vvpost-community/packages/extractors/src/database.ts
+const ENGINES = [
+	[
+		/\bUseNpgsql\b|\bnew\s+Pool\(|require\(['"]pg['"]\)|from\s+['"]pg['"]|postgres(?:ql)?:\/\/|jdbc:postgresql|psycopg|sql\.Open\(\s*"postgres"|provider\s*=\s*"postgresql"/,
+		"postgres",
+		"PostgreSQL"
+	],
+	[
+		/\bUseSqlServer\b|jdbc:sqlserver|mssql\+|provider\s*=\s*"sqlserver"/,
+		"sqlserver",
+		"SQL Server"
+	],
+	[
+		/\bUseMySql\b|\bUseMySQL\b|jdbc:mysql|mysql2?['"]|provider\s*=\s*"mysql"/,
+		"mysql",
+		"MySQL"
+	],
+	[
+		/\bUseSqlite\b|sqlite3|provider\s*=\s*"sqlite"/,
+		"sqlite",
+		"SQLite"
+	],
+	[
+		/\bUseOracle\b|jdbc:oracle/,
+		"oracle",
+		"Oracle"
+	],
+	[
+		/\bmongoose\.connect\(|MongoClient|mongodb(?:\+srv)?:\/\/|provider\s*=\s*"mongodb"/,
+		"mongodb",
+		"MongoDB"
+	],
+	[
+		/\bAddStackExchangeRedisCache\b|ConnectionMultiplexer\.Connect|\bnew\s+Redis\(|createClient\(\s*\{\s*url:\s*['"]redis|redis\.Redis\(/,
+		"redis",
+		"Redis"
+	]
+];
+/** Os bancos que o código usa, pelo driver ou pelo provedor (`UseNpgsql`, `provider = "postgresql"`, `pg`, `psycopg`). */
+const databaseSource = {
+	id: "database",
+	kinds: ["database"],
+	matches: (file) => CODE$1.test(file) || /\.prisma$/i.test(file),
+	facts(file, text) {
+		return ENGINES.flatMap(([re, name, label]) => scan(file, text, "database", [{
+			re: new RegExp(re.source, "g"),
+			name: () => name,
+			detail: () => label
+		}]).slice(0, 1));
+	},
+	citation: (f) => citeByName("database", f.name)
+};
+
+// ../vvpost-community/packages/extractors/src/errors.ts
+/** Um código de erro próprio: maiúsculas com sublinhado (`HORARIO_OCUPADO`, `E_AUTH_01`). */
+const CODE_NAME = `[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`;
+/**
+* Códigos de erro que a API devolve: o código passado a uma classe de erro (`new ErroApi(409, 'HORARIO_OCUPADO', ...)`,
+* `raise ApiError("PEDIDO_INVALIDO")`), o campo de código num objeto de erro (`{ codigo: 'ERRO_INTERNO' }`,
+* `error_code = "X"`) e o `type` de um ProblemDetails do ASP.NET (`Results.Problem(type: "...")`,
+* `new ProblemDetails { Type = "..." }`). O nome é o código, que a documentação e os exemplos do catálogo repetem.
+*/
+const errorsSource = {
+	id: "errors",
+	kinds: ["error"],
+	matches: (file) => CODE$1.test(file),
+	facts(file, text) {
+		if (!/[A-Z]_[A-Z0-9]|Problem/.test(text)) return [];
+		const body = C_LIKE.test(file) ? withoutComments(text) : text;
+		const seen = /* @__PURE__ */ new Set();
+		return scan(file, body, "error", [
+			{
+				re: new RegExp(`\\b(?:new|raise|throw)\\s+(?:[\\w.]+\\.)?(\\w*(?:Error|Erro|Exception|Excecao|Problem|Falha)\\w*)\\s*\\([^;\\n]{0,200}?['"](${CODE_NAME})['"]`, "g"),
+				name: (m) => m[2],
+				detail: (m) => m[1]
+			},
+			{
+				re: new RegExp(`\\b(?:code|codigo|código|errorCode|error_code|codigoErro|codigo_erro)['"]?\\s*[:=]\\s*['"](${CODE_NAME})['"]`, "g"),
+				name: (m) => m[1]
+			},
+			{
+				re: /\bResults\.Problem\([^;]{0,400}?\btype:\s*"([^"]+)"/g,
+				name: (m) => m[1],
+				detail: () => "ProblemDetails",
+				when: ["Results.Problem"]
+			},
+			{
+				re: /\bnew\s+(?:Validation)?ProblemDetails\s*(?:\(\s*\))?\s*\{[^}]{0,400}?\bType\s*=\s*"([^"]+)"/g,
+				name: (m) => m[1],
+				detail: () => "ProblemDetails",
+				when: ["ProblemDetails"]
+			}
+		]).filter((f) => !seen.has(f.name) && seen.add(f.name));
+	},
+	renameable: ["error"],
+	citation: (f) => citeByName("error", f.name)
+};
+
+// ../vvpost-community/packages/core/src/docs/facts/infra.ts
+const ROLES = [
+	[
+		/^(AWS::Serverless::Function|AWS::Lambda::Function|aws_lambda_function)$/,
+		"app",
+		"AWS Lambda"
+	],
+	[
+		/^(AWS::ECS::Service|aws_ecs_service)$/,
+		"app",
+		"Amazon ECS"
+	],
+	[
+		/^(AWS::AppRunner::Service|aws_apprunner_service)$/,
+		"app",
+		"AWS App Runner"
+	],
+	[
+		/^(AWS::ElasticBeanstalk::Environment|aws_elastic_beanstalk_environment)$/,
+		"app",
+		"Elastic Beanstalk"
+	],
+	[
+		/^(AWS::EC2::Instance|aws_instance)$/,
+		"app",
+		"Amazon EC2"
+	],
+	[
+		/^azurerm_(linux|windows)_web_app$|^azurerm_app_service$/,
+		"app",
+		"Azure App Service"
+	],
+	[
+		/^azurerm_(linux_|windows_)?function_app$/,
+		"app",
+		"Azure Functions"
+	],
+	[
+		/^azurerm_container_app$/,
+		"app",
+		"Azure Container Apps"
+	],
+	[
+		/^google_cloud_run_(v2_)?service$/,
+		"app",
+		"Cloud Run"
+	],
+	[
+		/^google_cloudfunctions2?_function$/,
+		"app",
+		"Cloud Functions"
+	],
+	[
+		/^(AWS::Serverless::Api|AWS::Serverless::HttpApi|AWS::ApiGateway::RestApi|AWS::ApiGatewayV2::Api|aws_api_gateway_rest_api|aws_apigatewayv2_api)$/,
+		"api",
+		"API Gateway"
+	],
+	[
+		/^azurerm_api_management$/,
+		"api",
+		"API Management"
+	],
+	[
+		/^(AWS::DynamoDB::Table|AWS::Serverless::SimpleTable|aws_dynamodb_table)$/,
+		"database",
+		"DynamoDB"
+	],
+	[
+		/^(AWS::RDS::DBInstance|AWS::RDS::DBCluster|aws_db_instance|aws_rds_cluster)$/,
+		"database",
+		"Amazon RDS"
+	],
+	[
+		/^(AWS::ElastiCache::\w+|aws_elasticache_\w+)$/,
+		"database",
+		"ElastiCache"
+	],
+	[
+		/^azurerm_postgresql(_flexible)?_server$/,
+		"database",
+		"Azure PostgreSQL"
+	],
+	[
+		/^azurerm_mssql_server$|^azurerm_sql_server$/,
+		"database",
+		"Azure SQL"
+	],
+	[
+		/^azurerm_mysql(_flexible)?_server$/,
+		"database",
+		"Azure MySQL"
+	],
+	[
+		/^azurerm_cosmosdb_account$/,
+		"database",
+		"Cosmos DB"
+	],
+	[
+		/^azurerm_redis_cache$/,
+		"database",
+		"Azure Cache for Redis"
+	],
+	[
+		/^google_sql_database_instance$/,
+		"database",
+		"Cloud SQL"
+	],
+	[
+		/^(AWS::S3::Bucket|aws_s3_bucket)$/,
+		"storage",
+		"Amazon S3"
+	],
+	[
+		/^azurerm_storage_account$/,
+		"storage",
+		"Azure Storage"
+	],
+	[
+		/^google_storage_bucket$/,
+		"storage",
+		"Cloud Storage"
+	],
+	[
+		/^(AWS::SQS::Queue|aws_sqs_queue)$/,
+		"queue",
+		"Amazon SQS"
+	],
+	[
+		/^(AWS::SNS::Topic|aws_sns_topic)$/,
+		"queue",
+		"Amazon SNS"
+	],
+	[
+		/^(AWS::Kinesis::Stream|aws_kinesis_stream)$/,
+		"queue",
+		"Kinesis"
+	],
+	[
+		/^(AWS::Events::EventBus|aws_cloudwatch_event_bus)$/,
+		"queue",
+		"EventBridge"
+	],
+	[
+		/^azurerm_servicebus_(queue|topic|namespace)$/,
+		"queue",
+		"Azure Service Bus"
+	],
+	[
+		/^azurerm_eventhub(_namespace)?$/,
+		"queue",
+		"Event Hubs"
+	],
+	[
+		/^google_pubsub_topic$/,
+		"queue",
+		"Pub/Sub"
+	]
+];
+/** O papel do recurso no C4 (o que roda código, a porta da API, o banco, o armazenamento, a fila) e o rótulo do serviço. */
+function infraRole(type) {
+	const hit = ROLES.find(([re]) => re.test(type));
+	return hit ? {
+		role: hit[1],
+		tech: hit[2]
+	} : null;
+}
+
+// ../vvpost-community/packages/extractors/src/infra.ts
+/**
+* A infraestrutura como código: os recursos do Terraform (`resource "aws_sqs_queue" "pedidos"`, pelo endereço
+* `aws_sqs_queue.pedidos`) e dos templates do CloudFormation, do SAM e do `serverless.template` (o id lógico,
+* `StoriesTable`, com o tipo `AWS::DynamoDB::Table`). Cada recurso vira um fato `infra` citável
+* (`infra:aws_sqs_queue.pedidos`), e o {{> c4 containers}} desenha os que rodam código, guardam dados ou enfileiram,
+* com as referências entre eles (`!Ref`, `!GetAtt`, `aws_db_instance.banco.endpoint`).
+*/
+/** O nome na nuvem de uma fila ou tópico, do corpo do recurso: o código publica e consome por ele. */
+function physicalName(body) {
+	const m = /^[ \t]*(?:name|queue_name|topic_name)\s*=\s*"([^"$]+)"|^\s*(?:QueueName|TopicName|Name|EventBusName)\s*:\s*['"]?([\w.-]+)['"]?\s*$|"(?:QueueName|TopicName|EventBusName)"\s*:\s*"([\w.-]+)"/m.exec(body);
+	return m?.[1] ?? m?.[2] ?? m?.[3];
+}
+const TF = /\.tf$/i;
+const CFN_FILE = /(^|\/)(template|serverless|samtemplate|stack|infra)[\w.-]*\.(ya?ml|json|template)$|\.template$|(^|\/)(cloudformation|cfn|cdk\.out)\/[^/]+\.(ya?ml|json)$|\.cfn\.(ya?ml|json)$/i;
+const CFN_MARK = /AWS::|AWSTemplateFormatVersion/;
+/** Os blocos `resource "tipo" "nome" { ... }` de um arquivo do Terraform, com as referências a outros recursos. */
+function terraform(text) {
+	return terraformBlocks(text).map(({ body: _body, ...r }) => r);
+}
+/** Os blocos do Terraform com o corpo de cada um. */
+function terraformBlocks(text) {
+	const blocks = [];
+	for (const m of text.matchAll(/^[ \t]*resource\s+"([\w-]+)"\s+"([\w-]+)"\s*\{/gm)) {
+		const start = (m.index ?? 0) + m[0].length;
+		let depth = 1;
+		let i = start;
+		for (; i < text.length && depth > 0; i++) {
+			const ch = text[i];
+			if (ch === "{") depth++;
+			else if (ch === "}") depth--;
+			else if (ch === "#" || ch === "/" && text[i + 1] === "/") i = text.indexOf("\n", i) < 0 ? text.length : text.indexOf("\n", i);
+			else if (ch === "\"") {
+				for (i++; i < text.length && text[i] !== "\""; i++) if (text[i] === "\\") i++;
+			}
+		}
+		blocks.push({
+			name: `${m[1]}.${m[2]}`,
+			type: m[1],
+			line: lineOf(text, m.index ?? 0),
+			body: text.slice(start, i)
+		});
+	}
+	const names = new Set(blocks.map((r) => r.name));
+	return blocks.map(({ body, ...r }) => {
+		const refs = /* @__PURE__ */ new Set();
+		for (const m of body.matchAll(/\b([a-z][\w-]*\.[\w-]+)\b/g)) if (m[1] !== r.name && names.has(m[1])) refs.add(m[1]);
+		const physical = infraRole(r.type)?.role === "queue" ? physicalName(body) : void 0;
+		return {
+			...r,
+			body,
+			refs: [...refs],
+			...physical && { physical }
+		};
+	});
+}
+/** Os recursos de um template do CloudFormation, SAM ou serverless.template, em YAML ou JSON. */
+function cloudformation(text) {
+	return cloudformationBlocks(text).map(({ body: _body, ...r }) => r);
+}
+/** Os recursos do template com o corpo de cada um (o YAML de dentro, ou o JSON do recurso). */
+function cloudformationBlocks(text) {
+	const out = [];
+	if (text.trimStart().startsWith("{")) {
+		let json;
+		try {
+			json = JSON.parse(text);
+		} catch {
+			return [];
+		}
+		for (const [name, res] of Object.entries(json.Resources ?? {})) {
+			if (typeof res?.Type !== "string") continue;
+			const at = text.indexOf(`"${name}"`);
+			const codeUri = typeof res.Properties?.CodeUri === "string" ? res.Properties.CodeUri : void 0;
+			out.push({
+				name,
+				type: res.Type,
+				line: lineOf(text, Math.max(0, at)),
+				refs: [],
+				body: JSON.stringify(res),
+				...codeUri && { codeUri }
+			});
+		}
+	} else {
+		const lines = text.replace(/\r\n?/g, "\n").split("\n");
+		const start = lines.findIndex((l) => /^\s*Resources\s*:\s*$/.test(l));
+		if (start < 0) return [];
+		const indent = (l) => l.length - l.trimStart().length;
+		const base = indent(lines[start]);
+		let key = -1;
+		let child = -1;
+		let current;
+		let offset = lines.slice(0, start + 1).reduce((n, l) => n + l.length + 1, 0);
+		for (let i = start + 1; i < lines.length; i++) {
+			const l = lines[i];
+			const at = offset;
+			offset += l.length + 1;
+			if (!l.trim() || l.trimStart().startsWith("#")) continue;
+			const n = indent(l);
+			if (n <= base) break;
+			if (key < 0) key = n;
+			if (n === key) {
+				const m = /^\s*([\w-]+)\s*:\s*$/.exec(l);
+				current = m ? {
+					name: m[1],
+					type: "",
+					line: lineOf(text, at),
+					refs: [],
+					body: ""
+				} : void 0;
+				if (current) out.push(current);
+				child = -1;
+				continue;
+			}
+			if (!current) continue;
+			current.body += `${l}\n`;
+			if (child < 0) child = n;
+			const type = /^\s*Type\s*:\s*['"]?([\w:.-]+)['"]?\s*$/.exec(l);
+			if (type && !current.type && n === child) current.type = type[1];
+			const code = /^\s*CodeUri\s*:\s*['"]?([^'"#\s]+)['"]?\s*$/.exec(l);
+			if (code && !current.codeUri) current.codeUri = code[1];
+		}
+	}
+	const names = new Set(out.map((r) => r.name));
+	return out.filter((r) => r.type).map(({ body, ...r }) => {
+		const refs = /* @__PURE__ */ new Set();
+		for (const m of body.matchAll(/!Ref\s+([\w-]+)|!GetAtt\s+([\w-]+)\.|!Sub\s[^\n]*?\$\{([\w-]+)[}.]|"Ref"\s*:\s*"([\w-]+)"|"Fn::GetAtt"\s*:\s*\[\s*"([\w-]+)"|Fn::GetAtt\s*:\s*\[\s*([\w-]+)|\bRef\s*:\s*([\w-]+)/g)) {
+			const ref = m.slice(1).find(Boolean);
+			if (ref && ref !== r.name && names.has(ref)) refs.add(ref);
+		}
+		const physical = infraRole(r.type)?.role === "queue" ? physicalName(body) : void 0;
+		return {
+			...r,
+			body,
+			refs: [...refs],
+			...physical && { physical }
+		};
+	});
+}
+/** Os arquivos de infraestrutura como código: Terraform e templates da AWS (o conteúdo confirma o template). */
+const isTerraform = (file) => TF.test(file);
+const isInfraFile = (file) => TF.test(file) || CFN_FILE.test(file);
+const isCloudFormation = (file, text) => CFN_FILE.test(file) && CFN_MARK.test(text);
+/** Os recursos de infraestrutura de um arquivo (Terraform ou template da AWS); [] para os outros. */
+function infraResources(file, text) {
+	if (TF.test(file)) return terraform(text);
+	if (CFN_FILE.test(file) && CFN_MARK.test(text)) return cloudformation(text);
+	return [];
+}
+const infraSource = {
+	id: "infra",
+	kinds: ["infra"],
+	matches: (file) => TF.test(file) || CFN_FILE.test(file),
+	facts: (file, text) => infraResources(file, text).map((r) => ({
+		kind: "infra",
+		name: r.name,
+		file,
+		line: r.line,
+		detail: r.physical ? `${r.type} · ${r.physical}` : r.type,
+		attributes: {
+			type: r.type,
+			refs: r.refs,
+			...r.codeUri && { codeUri: r.codeUri },
+			...r.physical && { physical: r.physical }
+		}
+	})),
+	renameable: ["infra"],
+	citation: (f) => citeByName("infra", f.name)
+};
+
+// ../vvpost-community/packages/extractors/src/integrations.ts
+const SDKS = [
+	{
+		name: "s3",
+		tech: "AWS S3",
+		re: /\bnew\s+AmazonS3Client\b|\bIAmazonS3\b|\bnew\s+S3Client\s*\(|\bboto3\.(?:client|resource)\(\s*['"]s3['"]|\bnew\s+MinioClient\b|\bMinio\(|\bservices\.s3\.S3Client\b/g,
+		when: [
+			"S3",
+			"s3",
+			"Minio"
+		]
+	},
+	{
+		name: "smtp",
+		tech: "SMTP",
+		re: /\bnew\s+(?:MailKit\.Net\.Smtp\.|System\.Net\.Mail\.)?SmtpClient\s*\(|\bnodemailer\.createTransport\(|\bsmtplib\.SMTP(?:_SSL)?\(|\bJavaMailSender\b/g,
+		when: [
+			"SmtpClient",
+			"nodemailer",
+			"smtplib",
+			"JavaMailSender"
+		]
+	},
+	{
+		name: "ses",
+		tech: "AWS SES",
+		re: /\bAmazonSimpleEmailService(?:V2)?Client\b|\bnew\s+SES(?:v2)?Client\s*\(|\bboto3\.client\(\s*['"]ses(?:v2)?['"]/g,
+		when: [
+			"SimpleEmail",
+			"SES",
+			"ses"
+		]
+	},
+	{
+		name: "sendgrid",
+		tech: "SendGrid",
+		re: /\bnew\s+SendGridClient\s*\(|@sendgrid\/mail|\bSendGridAPIClient\(/g,
+		when: ["SendGrid", "sendgrid"]
+	},
+	{
+		name: "fcm",
+		tech: "Firebase Cloud Messaging",
+		re: /\bFirebaseMessaging\b|firebase-admin\/messaging|\bmessaging\(\)\.send/g,
+		when: [
+			"FirebaseMessaging",
+			"firebase-admin",
+			"messaging()"
+		]
+	},
+	{
+		name: "fcm",
+		tech: "Firebase Cloud Messaging",
+		re: /fcm\.googleapis\.com/g,
+		when: ["fcm.googleapis.com"],
+		host: true
+	},
+	{
+		name: "expo-push",
+		tech: "Expo Push",
+		re: /\bnew\s+Expo\s*\(|expo-server-sdk/g,
+		when: ["Expo(", "expo-server-sdk"]
+	},
+	{
+		name: "expo-push",
+		tech: "Expo Push",
+		re: /exp\.host\/--\/api\/v2\/push/g,
+		when: ["exp.host"],
+		host: true
+	},
+	{
+		name: "apns",
+		tech: "Apple Push (APNs)",
+		re: /\bApnsClient\b|\bnew\s+apn\.Provider\(/g,
+		when: ["Apns", "apn.Provider"]
+	},
+	{
+		name: "apns",
+		tech: "Apple Push (APNs)",
+		re: /api(?:\.sandbox)?\.push\.apple\.com/g,
+		when: ["push.apple.com"],
+		host: true
+	},
+	{
+		name: "web-push",
+		tech: "Web Push",
+		re: /\bwebpush\.sendNotification\(|\bWebPushClient\b|\bpywebpush\b/g,
+		when: ["webpush", "WebPush"]
+	},
+	{
+		name: "twilio",
+		tech: "Twilio",
+		re: /\bTwilioClient\.Init\(|\bnew\s+Twilio\s*\(|\btwilio\.rest\b|require\(['"]twilio['"]\)/g,
+		when: ["Twilio", "twilio"]
+	},
+	{
+		name: "stripe",
+		tech: "Stripe",
+		re: /\bnew\s+StripeClient\s*\(|\bStripeConfiguration\.ApiKey\b|\bnew\s+Stripe\s*\(|\bstripe\.api_key\s*=/g,
+		when: ["Stripe", "stripe"]
+	},
+	{
+		name: "mercadopago",
+		tech: "Mercado Pago",
+		re: /\bMercadoPagoConfig\b|\bmercadopago\.SDK\(/g,
+		when: ["MercadoPago", "mercadopago"]
+	},
+	{
+		name: "anthropic",
+		tech: "Anthropic (IA)",
+		re: /\bnew\s+AnthropicClient\b|\bnew\s+Anthropic\s*\(|\banthropic\.(?:Async)?Anthropic\(/g,
+		when: ["Anthropic"]
+	},
+	{
+		name: "anthropic",
+		tech: "Anthropic (IA)",
+		re: /api\.anthropic\.com/g,
+		when: ["api.anthropic.com"],
+		host: true
+	},
+	{
+		name: "openai",
+		tech: "OpenAI (IA)",
+		re: /\bnew\s+(?:OpenAIClient|AzureOpenAIClient)\s*\(|\bnew\s+OpenAI\s*\(|\bopenai\.(?:Async)?OpenAI\(/g,
+		when: ["OpenAI"]
+	},
+	{
+		name: "openai",
+		tech: "OpenAI (IA)",
+		re: /api\.openai\.com/g,
+		when: ["api.openai.com"],
+		host: true
+	},
+	{
+		name: "gemini",
+		tech: "Google Gemini (IA)",
+		re: /\bnew\s+GoogleGenerativeAI\s*\(|\bgenai\.Client\(|generativelanguage\.googleapis\.com/g,
+		when: [
+			"GoogleGenerativeAI",
+			"genai",
+			"generativelanguage"
+		]
+	},
+	{
+		name: "bedrock",
+		tech: "AWS Bedrock (IA)",
+		re: /\bAmazonBedrockRuntimeClient\b|\bnew\s+BedrockRuntimeClient\s*\(|\bboto3\.client\(\s*['"]bedrock-runtime['"]/g,
+		when: ["Bedrock", "bedrock"]
+	}
+];
+/** O host que não é uma API chamada: o próprio, os de exemplo e de schema, o escopo do OAuth, as lojas de app. */
+const NOT_API = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|example\.(com|org)|[\w.-]*\.example|www\.w3\.org|schemas\.[\w.-]+|json-schema\.org|play\.google\.com|apps\.apple\.com|github\.com|tools\.ietf\.org)$/i;
+const URL_LITERAL = /["'`]\$?(https?):\/\/([A-Za-z0-9.-]+\.[A-Za-z]{2,}|localhost)(?::\d+)?(\/[^"'`\s]*)?/g;
+/** O nome da chave (o último trecho) com cara de endereço. */
+const ADDRESS_KEY = /(^|[:._-])(url|uri|endpoint|host|baseaddress|base_url|baseurl|address|server|servidor|endereco)$/i;
+/** A chave lida de configuração, de variável de ambiente ou de placeholder do Spring. */
+const CONFIG_READ = /\b(?:cfg|config|configuration|_config|_configuration|Configuration|settings)\s*\[\s*"([^"]+)"\s*\]|\bGetValue(?:<[^>]+>)?\(\s*"([^"]+)"|\bprocess\.env\.([A-Z][A-Z0-9_]*)|\bprocess\.env\[\s*['"]([^'"]+)['"]\s*\]|\bos\.(?:environ\.get|getenv)\(\s*['"]([^'"]+)['"]|\bos\.environ\[\s*['"]([^'"]+)['"]\s*\]|\$\{([\w.-]+)(?::[^}]*)?\}|\bEnvironment\.GetEnvironmentVariable\(\s*"([^"]+)"/g;
+/** A chave lida direto para uma variável de endereço: `var url = cfg["Pdf:Gotenberg"]`. */
+const ADDRESS_VAR = /\b(?:url|uri|endpoint|host|baseUrl|baseAddress|base_url|serviceUrl|server)\s*(?:=>|=)\s*(?:\(?\s*)?(?:cfg|config|configuration|_config|_configuration|Configuration|settings)\s*\[\s*"([^"]+)"/gi;
+/** As bases de um trecho de código: as chaves com cara de endereço e os hosts escritos. */
+function integrationBases(code) {
+	const keys = [];
+	for (const m of code.matchAll(CONFIG_READ)) {
+		const key = m.slice(1).find(Boolean);
+		if (ADDRESS_KEY.test(key) || /_(URL|URI|HOST|ENDPOINT)$/.test(key)) keys.push(key);
+	}
+	for (const m of code.matchAll(ADDRESS_VAR)) keys.push(m[1]);
+	const hosts = [];
+	for (const m of code.matchAll(URL_LITERAL)) {
+		const host = m[2].toLowerCase();
+		if (NOT_API.test(host) || host.endsWith("googleapis.com") && m[3]?.startsWith("/auth/")) continue;
+		hosts.push(host);
+	}
+	return [.../* @__PURE__ */ new Set([...keys, ...hosts])];
+}
+const detailOf = (tech, bases) => bases.length ? `${tech} · ${bases.join(", ")}` : tech;
+/** O trecho entre o parêntese aberto em `open` e o que fecha (ou até `max` caracteres). */
+function balanced(text, open, max = 1500) {
+	let depth = 0;
+	for (let i = open; i < Math.min(text.length, open + max); i++) if (text[i] === "(") depth++;
+	else if (text[i] === ")" && --depth === 0) return text.slice(open, i + 1);
+	return text.slice(open, open + max);
+}
+const DOTNET_PRIMARY = /\b(?:class|record)\s+(\w+)\s*\(([^)]*)\)/g;
+const DOTNET_CTOR = /\bpublic\s+(\w+)\s*\(([^)]*)\)/g;
+const HTTP_PARAM = /(?:^|[,(\s])HttpClient\s+\w+/;
+const integrationsSource = {
+	id: "integrations",
+	kinds: ["integration"],
+	matches: (file) => CODE$1.test(file),
+	facts(file, raw) {
+		const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+		const out = /* @__PURE__ */ new Map();
+		const add = (name, tech, index, bases) => {
+			const hit = out.get(name);
+			if (hit) {
+				for (const b of bases) if (!hit.bases.includes(b)) hit.bases.push(b);
+				return;
+			}
+			out.set(name, {
+				kind: "integration",
+				name,
+				file,
+				line: lineOf(text, index),
+				tech,
+				bases: [...bases]
+			});
+		};
+		const fileBases = () => integrationBases(text);
+		if (DOTNET.test(file) && text.includes("HttpClient")) {
+			for (const re of [DOTNET_PRIMARY, DOTNET_CTOR]) for (const m of text.matchAll(re)) {
+				if (!HTTP_PARAM.test(m[2])) continue;
+				if (re === DOTNET_CTOR && !new RegExp(`\\bclass\\s+${m[1]}\\b`).test(text)) continue;
+				add(m[1], "HttpClient", m.index ?? 0, fileBases());
+			}
+			for (const m of text.matchAll(/\bAdd(HttpClient|RefitClient)(?:<\s*(?:\w+\s*,\s*)?(\w+)\s*>)?\s*\(/g)) {
+				const args = balanced(text, (m.index ?? 0) + m[0].length - 1);
+				const chain = text.slice((m.index ?? 0) + m[0].length - 1, (m.index ?? 0) + m[0].length - 1 + args.length + 600).split(";")[0];
+				const named = /^\(\s*"([^"]+)"/.exec(args)?.[1];
+				const name = named ?? m[2];
+				if (!name || !named && !/BaseAddress/.test(chain)) continue;
+				add(name, m[1] === "RefitClient" ? "Refit" : "HttpClient", m.index ?? 0, integrationBases(chain));
+			}
+		}
+		for (const m of text.matchAll(/@FeignClient\s*\(([^)]*)\)[\s\S]{0,200}?\binterface\s+(\w+)/g)) add(/\b(?:name|value)\s*=\s*"([^"]+)"/.exec(m[1])?.[1] ?? m[2], "Feign", m.index ?? 0, integrationBases(m[1]));
+		for (const m of text.matchAll(/\b(?:const|let|var|export\s+const)\s+(\w+)\s*=\s*axios\.create\(\s*\{([^}]*)\}/g)) if (/baseURL/.test(m[2])) add(m[1], "axios", m.index ?? 0, integrationBases(m[2]));
+		for (const m of text.matchAll(/^\s*(?:self\.)?(\w+)\s*=\s*httpx\.(?:Async)?Client\(([^)]*base_url[^)]*)\)/gm)) add(m[1], "httpx", m.index ?? 0, integrationBases(m[2]));
+		const typed = out.size > 0;
+		for (const sdk of SDKS) {
+			if (sdk.host && typed || !sdk.when.some((w) => text.includes(w))) continue;
+			sdk.re.lastIndex = 0;
+			const m = sdk.re.exec(text);
+			if (m) add(sdk.name, sdk.tech, m.index, sdk.host ? [] : fileBases());
+		}
+		return [...out.values()].map(({ bases, tech, ...f }) => ({
+			...f,
+			detail: detailOf(tech, bases)
+		}));
+	},
+	citation: (f) => citeByName("integration", f.name)
+};
+
+// ../vvpost-community/packages/extractors/src/jobs.ts
+/**
+* Jobs em segundo plano e agendados: .NET (`BackgroundService`, `IHostedService`, Quartz `IJob`, Hangfire
+* `RecurringJob.AddOrUpdate`), Spring (`@Scheduled`), Agenda (`agenda.define`), Bree (`{ name, cron }`), Sidekiq e ActiveJob, APScheduler (`add_job`,
+* `@scheduled_job`) e Celery (`@shared_task`, `@app.task`). O nome é a classe ou a função, que é o id.
+*/
+const jobsSource = {
+	id: "jobs",
+	kinds: ["job"],
+	matches: (file) => CODE$1.test(file),
+	facts(file, text) {
+		const seen = /* @__PURE__ */ new Set();
+		return scan(file, text, "job", [
+			{
+				re: /\bclass\s+(\w+)[^{;]{0,300}?:\s*[^{;]{0,300}?\bBackgroundService\b/g,
+				name: (m) => m[1],
+				detail: () => "BackgroundService",
+				files: DOTNET,
+				when: ["BackgroundService"]
+			},
+			{
+				re: /\bclass\s+(\w+)[^{;]{0,300}?:\s*[^{;]{0,300}?\bIHostedService\b/g,
+				name: (m) => m[1],
+				detail: () => "IHostedService",
+				files: DOTNET,
+				when: ["IHostedService"]
+			},
+			{
+				re: /\bclass\s+(\w+)[^{;]{0,300}?:\s*[^{;]{0,300}?\bIJob\b/g,
+				name: (m) => m[1],
+				detail: () => "Quartz",
+				files: DOTNET,
+				when: ["IJobExecutionContext"]
+			},
+			{
+				re: /\bRecurringJob\.AddOrUpdate(?:<(\w+)>)?\(\s*(?:"([^"]+)")?/g,
+				name: (m) => m[2] ?? m[1],
+				detail: () => "Hangfire"
+			},
+			{
+				re: /@Scheduled\(([^)]*)\)\s*(?:public\s+|protected\s+|private\s+)?(?:\w+\s+)*?void\s+(\w+)/g,
+				name: (m) => m[2],
+				detail: (m) => /(?:cron|fixedRate|fixedDelay)\s*=\s*"?([^",)]+)/.exec(m[1])?.[1]
+			},
+			{
+				re: /\{\s*(?:name|nome)\s*:\s*['"]([^'"]+)['"]\s*,\s*(?:cron|schedule)\s*:\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1],
+				detail: (m) => m[2]
+			},
+			{
+				re: /\bclass\s+(\w+)[^\n]*\n(?:[^\n]*\n){0,20}?\s*include\s+(?:ApplicationWorker|Sidekiq::(?:Worker|Job))\b/g,
+				name: (m) => m[1],
+				detail: () => "Sidekiq",
+				when: ["ApplicationWorker", "Sidekiq::"]
+			},
+			{
+				re: /\bclass\s+(\w+)\s*<\s*(?:ApplicationJob|ActiveJob::Base)\b/g,
+				name: (m) => m[1],
+				detail: () => "ActiveJob",
+				when: ["ApplicationJob", "ActiveJob::Base"]
+			},
+			{
+				re: /\bagenda\.define\(\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\.add_job\(\s*(\w+)/g,
+				name: (m) => m[1],
+				detail: () => "APScheduler"
+			},
+			{
+				re: /@\w+\.scheduled_job\([^)]*\)\s*(?:async\s+)?def\s+(\w+)/g,
+				name: (m) => m[1],
+				detail: () => "APScheduler"
+			},
+			{
+				re: /@(?:shared_task|\w+\.task)\b[^\n]*\n\s*(?:async\s+)?def\s+(\w+)/g,
+				name: (m) => m[1],
+				detail: () => "Celery"
+			}
+		]).filter((f) => !seen.has(f.name) && seen.add(f.name));
+	},
+	citation: (f) => citeByName("job", f.name)
+};
+
+// ../vvpost-community/packages/extractors/src/message-schemas.ts
+/**
+* A declaração dos tipos de mensagem que passam pelos canais (a classe, o record, a interface, o dataclass), lida do
+* código para o `{{> events}}` e o AsyncAPI. Os nomes pedidos chegam pela config do extrator (`config.messages`).
+*/
+const CS_PROP = /\bpublic\s+(?:required\s+)?([\w<>?,[\]. ]+?)\s+(\w+)\s*\{\s*(?:get|init)/g;
+const TS_PROP = /^\s*(?:readonly\s+|public\s+)?(\w+)(\?)?\s*:\s*([^;,\n]+?)\s*[;,]?\s*$/gm;
+const PY_PROP = /^\s+(\w+)\s*:\s*([^=\n]+?)\s*(?:=.*)?$/gm;
+/** O corpo entre chaves (ou parênteses) a partir da posição do abre, com o aninhamento. */
+function block(text, open) {
+	const [o, c] = text[open] === "(" ? ["(", ")"] : ["{", "}"];
+	let depth = 0;
+	for (let i = open; i < text.length && i < open + 2e4; i++) if (text[i] === o) depth++;
+	else if (text[i] === c && --depth === 0) return text.slice(open + 1, i);
+	return "";
+}
+/** Os parâmetros de um record posicional (`record X(Guid Id, string? Nome)`, `record X(String id, int n)`). */
+function positional(params) {
+	const out = [];
+	let depth = 0;
+	let cur = "";
+	for (const ch of `${params},`) {
+		if (ch === "<" || ch === "(" || ch === "[") depth++;
+		if (ch === ">" || ch === ")" || ch === "]") depth--;
+		if (ch === "," && depth === 0) {
+			const m = /(?:\[[^\]]*\]\s*)*([\w<>?,[\]. ]+?)\s+(\w+)\s*(?:=.*)?$/.exec(cur.trim());
+			if (m) out.push({
+				name: m[2],
+				type: m[1].replace(/\?$/, ""),
+				...m[1].endsWith("?") && { optional: true }
+			});
+			cur = "";
+		} else cur += ch;
+	}
+	return out;
+}
+/** A declaração de um tipo de mensagem num arquivo: record, classe, interface ou tipo com os campos. */
+function messageSchemaInText(file, raw, name) {
+	if (!raw.includes(name)) return void 0;
+	const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+	const re = new RegExp(String.raw`\b(?:record(?:\s+class|\s+struct)?|class|struct|interface|type)\s+${name}\b(?:\s*<[^>]*>)?`, "g");
+	for (const m of text.matchAll(re)) {
+		const after = (m.index ?? 0) + m[0].length;
+		const rest = text.slice(after, after + 2e3);
+		const line = lineOf(text, m.index ?? 0);
+		if (/^\s*\(/.test(rest) && !/\.py$/i.test(file)) return {
+			name,
+			file,
+			line,
+			fields: positional(block(text, after + rest.indexOf("(")))
+		};
+		if (/\.py$/i.test(file)) return {
+			name,
+			file,
+			line,
+			fields: [...(/^[^\n]*:\s*\n((?:[ \t]+[^\n]*\n?)*)/.exec(rest)?.[1] ?? "").matchAll(PY_PROP)].filter((p) => !/^(def|class|return)$/.test(p[1])).map((p) => ({
+				name: p[1],
+				type: p[2].trim()
+			}))
+		};
+		const open = rest.search(/[{=]/);
+		if (open < 0) continue;
+		const brace = rest.indexOf("{", open);
+		if (brace < 0) continue;
+		const body = block(text, after + brace);
+		if (/\.(cs|vb|fs)$/i.test(file)) return {
+			name,
+			file,
+			line,
+			fields: [...body.matchAll(CS_PROP)].map((p) => ({
+				name: p[2],
+				type: p[1].trim().replace(/\?$/, ""),
+				...p[1].trim().endsWith("?") && { optional: true }
+			}))
+		};
+		if (/\.(java|kt)$/i.test(file)) return {
+			name,
+			file,
+			line,
+			fields: [...body.matchAll(/\b(?:private|protected|public)\s+(?:final\s+)?([\w<>?,[\]. ]+?)\s+(\w+)\s*[;=]/g)].map((p) => ({
+				name: p[2],
+				type: p[1].trim()
+			}))
+		};
+		return {
+			name,
+			file,
+			line,
+			fields: [...body.replace(/\{[^{}]*\}/g, "{}").matchAll(TS_PROP)].filter((p) => !p[3].includes("=>")).map((p) => ({
+				name: p[1],
+				type: p[3].trim(),
+				...p[2] && { optional: true }
+			}))
+		};
+	}
+}
+/** A declaração dos tipos de mensagem pedidos em `config.messages` (sob demanda: só quando a leitura pede o tipo). */
+const messageSchemaSource = {
+	id: "message-schemas",
+	kinds: ["message-schema"],
+	onDemand: true,
+	matches: (file) => CODE$1.test(file),
+	facts(file, text, config) {
+		const out = [];
+		for (const name of [...new Set(config?.messages ?? [])].sort()) {
+			const s = messageSchemaInText(file, text, name);
+			if (s) out.push({
+				kind: "message-schema",
+				name,
+				file,
+				line: s.line,
+				detail: JSON.stringify(s.fields)
+			});
+		}
+		return out;
+	}
+};
+
+// ../vvpost-community/packages/extractors/src/messaging.ts
+const NOT_MESSAGE = /^(Uri|Url|URL|Dictionary|List|HashSet|Set|Map|Array|Object|TimeSpan|DateTime|DateTimeOffset|Date|Guid|Message|Message\w*Builder|ProducerRecord|Buffer|Promise|Error|Exception|CancellationToken\w*|JsonSerializerOptions|StringContent|MemoryStream|KeyValuePair|Headers?|MessageAttributeValue|PublishRequest|SendMessageRequest|PutEventsRequest\w*|\w*Command|\w*Options|\w*Request)$/;
+/** O primeiro `new Tipo(` (ou `new Tipo {`) da instrução, a partir de `from`: o tipo da mensagem publicada. */
+function newTypeAfter(text, from) {
+	const end = text.indexOf(";", from);
+	const stmt = text.slice(from, end < 0 ? from + 400 : Math.min(end, from + 400));
+	for (const m of stmt.matchAll(/\bnew\s+([A-Z]\w*)\s*(?:<[^>()]*>)?\s*[({]/g)) if (!NOT_MESSAGE.test(m[1])) return m[1];
+}
+/** O último trecho de uma URL de fila (`https://sqs.../123/pedidos` → pedidos) ou o nome como está. */
+const lastSegment = (s) => s.replace(/[?#].*$/, "").split(/[/:]/).filter(Boolean).pop() ?? s;
+/** O destino de um `QueueUrl:`/`TopicArn:` (literal, variável de ambiente, chave de configuração ou identificador). */
+const TARGET = String.raw`(?:process\.env\.(\w+)|os\.environ(?:\.get\(|\[)\s*['"](\w+)['"]|['"\`]([^'"\`]+)['"\`]|\w*[cC]onfig\w*\[\s*"([^"]+)"\s*\]|(?:this\.|_)?([A-Za-z]\w*))`;
+const target = (m, at) => {
+	const raw = m[at] ?? m[at + 1] ?? m[at + 2] ?? m[at + 3] ?? m[at + 4];
+	return raw && (m[at + 2] ? lastSegment(raw) : raw);
+};
+const PRODUCERS = [
+	{
+		re: /\b(\w*(?:Enfileir|Enqueue|Publi|Send|Envi|Produc|Dispatch|Emit|Agend|Schedule)\w*)\s*(?:<[^>()]*>)?\(\s*([A-Z]\w*)\.(?:Nome|Name|Fila|Queue|Topico|Topic|Tipo|Type)\b/g,
+		dest: (m) => m[2],
+		tech: "fila"
+	},
+	{
+		re: /\b(?:_?\w*[pP]ublish(?:Endpoint|er)|_?[bB]us|_?\w+Bus|context|_endpoint|endpoint|_session|session)\.(?:Publish|Send)(?:Async)?\s*(?:<\s*([A-Z]\w*)\s*>)?\(\s*(?:new\s+([A-Z]\w*))?/g,
+		dest: (m) => m[1] ?? m[2],
+		type: (m) => m[1] ?? m[2],
+		tech: "barramento",
+		files: DOTNET
+	},
+	{
+		re: /\bGetSendEndpoint\(\s*new\s+Uri\(\s*\$?"(?:queue|exchange|topic|rabbitmq:\/\/[^"/]*\/)?:?([^"?]+)"/g,
+		dest: (m) => lastSegment(m[1]),
+		tech: "MassTransit"
+	},
+	{
+		re: /\bBasicPublish(?:Async)?\(\s*(?:exchange:\s*)?"([^"]*)"\s*,\s*(?:routingKey:\s*)?"([^"]*)"/g,
+		dest: (m) => m[1] || m[2],
+		tech: "RabbitMQ"
+	},
+	{
+		re: /\bbasic_publish\(\s*exchange\s*=\s*['"]([^'"]*)['"]\s*,\s*routing_key\s*=\s*['"]([^'"]+)['"]/g,
+		dest: (m) => m[1] || m[2],
+		tech: "RabbitMQ"
+	},
+	{
+		re: /\.publish\(\s*['"]([^'"]*)['"]\s*,\s*['"]([^'"]+)['"]\s*,\s*Buffer\b/g,
+		dest: (m) => m[1] || m[2],
+		tech: "RabbitMQ"
+	},
+	{
+		re: /\.sendToQueue\(\s*['"]([^'"]+)['"]/g,
+		dest: (m) => m[1],
+		tech: "RabbitMQ"
+	},
+	{
+		re: /\b(?:\w*[rR]abbitTemplate|\w*[aA]mqpTemplate|\w*[jJ]msTemplate)\.(?:convertAndSend|send)\(\s*"([^"]+)"/g,
+		dest: (m) => m[1],
+		tech: "Spring"
+	},
+	{
+		re: /\b\w*[sS]treamBridge\.send\(\s*"([^"]+)"/g,
+		dest: (m) => m[1],
+		tech: "Spring Cloud Stream"
+	},
+	{
+		re: /\bProduce(?:Async)?\(\s*"([^"]+)"/g,
+		dest: (m) => m[1],
+		tech: "Kafka",
+		files: DOTNET
+	},
+	{
+		re: /\.send\(\s*\{\s*topic\s*:\s*['"]([^'"]+)['"]/g,
+		dest: (m) => m[1],
+		tech: "Kafka"
+	},
+	{
+		re: /\b\w*[kK]afkaTemplate\.send\(\s*"([^"]+)"/g,
+		dest: (m) => m[1],
+		tech: "Kafka"
+	},
+	{
+		re: /\bnew\s+ProducerRecord\s*(?:<[^>]*>)?\(\s*"([^"]+)"/g,
+		dest: (m) => m[1],
+		tech: "Kafka"
+	},
+	{
+		re: /\bproducer\.(?:send|produce)\(\s*['"]([^'"]+)['"]/g,
+		dest: (m) => m[1],
+		tech: "Kafka"
+	},
+	{
+		re: new RegExp(String.raw`\b(?:SendMessage(?:Batch)?(?:Async|Command)?|send_message(?:_batch)?)\b[\s\S]{0,300}?\b(?:QueueUrl|queue_url)\s*[:=]\s*${TARGET}`, "g"),
+		dest: (m) => target(m, 1),
+		tech: "SQS",
+		when: ["QueueUrl", "queue_url"]
+	},
+	{
+		re: new RegExp(String.raw`\b(?:PublishCommand|PublishRequest|PublishAsync|publish)\b[\s\S]{0,300}?\b(?:TopicArn|topic_arn)\s*[:=]\s*${TARGET}`, "g"),
+		dest: (m) => target(m, 1),
+		tech: "SNS",
+		when: ["TopicArn", "topic_arn"]
+	},
+	{
+		re: /\b(?:PutEvents\w*|put_events)\b[\s\S]{0,500}?\b(?:DetailType|detailType|detail_type)\s*[:=]\s*['"]([^'"]+)['"]/g,
+		dest: (m) => m[1],
+		tech: "EventBridge",
+		when: [
+			"DetailType",
+			"detailType",
+			"detail_type"
+		]
+	},
+	{
+		re: /\b[cC]reateSender\(\s*['"]([^'"]+)['"]/g,
+		dest: (m) => m[1],
+		tech: "Azure Service Bus"
+	},
+	{
+		re: /\.topic\(\s*['"]([^'"]+)['"]\s*\)\s*\.publish/g,
+		dest: (m) => m[1],
+		tech: "Pub/Sub"
+	},
+	{
+		re: /\bsend_task\(\s*['"]([^'"]+)['"]/g,
+		dest: (m) => m[1],
+		tech: "Celery"
+	},
+	{
+		re: /\b(?:redis|nats|nc|js|pubsub|publisher|_?redis\w*|_?nats\w*)\.[pP]ublish(?:Async)?\(\s*['"]([\w.:*>-]+)['"]/g,
+		dest: (m) => m[1],
+		tech: "pub/sub"
+	}
+];
+/** Eventos de domínio: levantados (`AddDomainEvent(new X(...))`, `publishEvent(new X(...))`, `mediator.Publish(new X())`). */
+const DOMAIN_RAISE = /\b(?:AddDomainEvent|RaiseDomainEvent|AddEvent|RegisterEvent|Raise|publishEvent|_?mediator\.Publish|_?[mM]ediator\.Publish|DomainEvents\.Raise)\s*\(\s*new\s+([A-Z]\w*)/g;
+/** O consumidor de uma mensagem pelo tipo: `class X : IConsumer<PedidoCriado>`, `INotificationHandler<T>` (evento de domínio). */
+const TYPED_HANDLER = /\bclass\s+(\w+)[^{;]{0,300}?\b(IConsumer|IHandleMessages|IMessageHandler|IIntegrationEventHandler|IEventHandler|INotificationHandler|IDomainEventHandler)\s*<\s*([A-Z]\w*)\s*>/g;
+/** Spring: `@EventListener void on(PedidoCriado e)`. */
+const SPRING_LISTENER = /@(?:Transactional)?EventListener\b[^\n]*\n\s*(?:public\s+|protected\s+|private\s+)?(?:\w+\s+)*?void\s+\w+\s*\(\s*(?:final\s+)?([A-Z]\w*)\s+\w+\s*\)/g;
+/** Webhooks emitidos: o nome do evento (`EnviarWebhook("pedido.criado", ...)`, `webhooks.send('pedido.pago', x)`). */
+const WEBHOOKS = [
+	/\b\w*(?:Disparar|Enviar|Emitir|Notificar|Send|Dispatch|Trigger|Emit|Publish|Fire|Deliver|Enqueue)\w*Webhooks?\w*\s*(?:<[^>()]*>)?\(\s*(?:[^,;()]{0,80},\s*)?['"]([a-z][\w-]*(?:[.:/_][\w-]+)+)['"]/g,
+	/\bwebhooks?\w*\.(?:send|dispatch|trigger|emit|publish|enqueue|deliver|notify|post|fire|enviar|disparar)\w*\(\s*(?:[^,;()]{0,80},\s*)?['"]([a-z][\w-]*(?:[.:/_][\w-]+)+)['"]/gi,
+	/\bnew\s+\w*Webhook\w*\s*\(\s*['"]([a-z][\w-]*(?:[.:/_][\w-]+)+)['"]/g
+];
+function push(out, seen, fact) {
+	const k = `${fact.kind}\u0000${fact.name}`;
+	if (seen.has(k)) return;
+	seen.add(k);
+	out.push(fact);
+}
+const messagingSource = {
+	id: "messaging",
+	kinds: [
+		"publish",
+		"message",
+		"webhook"
+	],
+	matches: (file) => CODE$1.test(file),
+	facts(file, raw) {
+		if (!/[pP]ubli|[sS]end|[pP]roduc|[eE]nfileir|[eE]nqueue|[wW]ebhook|[eE]vent|[cC]onsumer|[hH]andler|_task|[dD]ispatch|[eE]mit/.test(raw)) return [];
+		const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+		const out = [];
+		const seen = /* @__PURE__ */ new Set();
+		for (const p of PRODUCERS) {
+			if (p.files && !p.files.test(file)) continue;
+			if (p.when && !p.when.some((w) => text.includes(w))) continue;
+			for (const m of text.matchAll(p.re)) {
+				const dest = p.dest(m)?.trim();
+				if (!dest || /[\s{}$]/.test(dest)) continue;
+				const at = (m.index ?? 0) + m[0].length;
+				const type = p.type?.(m) ?? (DOTNET.test(file) || /\.(java|kt|ts|js|php)$/i.test(file) ? newTypeAfter(text, at) : void 0);
+				const line = lineOf(text, m.index ?? 0);
+				push(out, seen, {
+					kind: "publish",
+					name: dest,
+					file,
+					line,
+					detail: type ? `${p.tech}, mensagem ${type}` : p.tech
+				});
+				if (type) push(out, seen, {
+					kind: "message",
+					name: type,
+					file,
+					line,
+					detail: `publicada em ${dest}`
+				});
+			}
+		}
+		for (const m of text.matchAll(/(?:\bnew\s+Queue|@InjectQueue)\(\s*['"]([^'"]+)['"]/g)) if (/\.add(?:Bulk)?\(/.test(text)) push(out, seen, {
+			kind: "publish",
+			name: m[1],
+			file,
+			line: lineOf(text, m.index ?? 0),
+			detail: "BullMQ"
+		});
+		for (const m of text.matchAll(DOMAIN_RAISE)) if (!NOT_MESSAGE.test(m[1])) push(out, seen, {
+			kind: "message",
+			name: m[1],
+			file,
+			line: lineOf(text, m.index ?? 0),
+			detail: "evento de domínio"
+		});
+		for (const m of text.matchAll(TYPED_HANDLER)) {
+			const domain = /Notification|Domain/.test(m[2]);
+			push(out, seen, {
+				kind: "message",
+				name: m[3],
+				file,
+				line: lineOf(text, m.index ?? 0),
+				detail: domain ? `evento de domínio, tratado por ${m[1]}` : `consumida por ${m[1]}`
+			});
+		}
+		for (const m of text.matchAll(SPRING_LISTENER)) push(out, seen, {
+			kind: "message",
+			name: m[1],
+			file,
+			line: lineOf(text, m.index ?? 0),
+			detail: "evento de domínio"
+		});
+		if (/webhook/i.test(text)) for (const re of WEBHOOKS) for (const m of text.matchAll(re)) push(out, seen, {
+			kind: "webhook",
+			name: m[1],
+			file,
+			line: lineOf(text, m.index ?? 0),
+			detail: "emitido"
+		});
+		return out;
+	},
+	renameable: [
+		"publish",
+		"message",
+		"webhook"
+	],
+	citation: (f) => citeByName(f.kind, f.name)
+};
+
+// ../vvpost-community/packages/extractors/src/migrations.ts
+const MIGRATION_EXTENSIONS = [
+	"cs",
+	"sql",
+	"js",
+	"ts",
+	"mjs",
+	"cjs",
+	"py",
+	"rb",
+	"go",
+	"java",
+	"kt"
+];
+const MIGRATION_FILE = new RegExp(`\\.(${MIGRATION_EXTENSIONS.join("|")})$`, "i");
+/**
+* Migrations: um fato por arquivo de migration (EF Core, Alembic, Knex, Rails, Flyway, golang-migrate), com as
+* tabelas que ela cria no detalhe. O nome é o do arquivo (`20261027141841_Inicial`), que não muda.
+*/
+const migrationsSource = {
+	id: "migrations",
+	kinds: ["migration"],
+	matches: (file) => MIGRATIONS_DIR.test(file) && MIGRATION_FILE.test(file) && !EF_GENERATED.test(file) && !/(^|\/)(__init__|index|env)\.\w+$/.test(file),
+	facts(file, text) {
+		if (file.endsWith(".cs") && !/:\s*Migration\b/.test(text)) return [];
+		const created = [
+			...text.matchAll(/\bCreateTable\(\s*(?:name:\s*)?"([^"]+)"/g),
+			...text.matchAll(/\bcreate_table\(\s*['"]([\w.]+)['"]/g),
+			...text.matchAll(/\bcreateTable\(\s*['"]([\w.]+)['"]/g),
+			...text.matchAll(/\bcreate_table\s+[:"']([\w.]+)/g),
+			...text.matchAll(/\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"[]?([\w.]+)/gi)
+		].map((m) => m[1]);
+		const at = /:\s*Migration\b|def\s+upgrade|exports\.up|\bup\s*\(|def\s+change|CREATE\s/i.exec(text);
+		return [{
+			kind: "migration",
+			name: baseName(file),
+			file,
+			line: at ? lineOf(text, at.index) : 1,
+			...created.length && { detail: `cria ${[...new Set(created)].join(", ")}` }
+		}];
+	},
+	citation: (f) => citeByName("migration", f.name, MIGRATION_EXTENSIONS.map((ext) => `${f.name}.${ext}`))
+};
+
+// ../vvpost-community/packages/extractors/src/paths.ts
+/**
+* Caminhos de URL escritos no código como texto, em qualquer linguagem e sem framework: `"/pedidos/{id}"`,
+* `r"^/pedidos/([\w-]+)/cancelamento$"`, `'/v1/frete'`. É o que um roteador caseiro (uma lista de regex, um switch)
+* declara e o que as rotas de framework (code-http) não veem. O sync confere cada um contra o catálogo: o caminho novo
+* que nenhum endpoint tem, o que saiu e segue no catálogo, o que trocou de nome.
+*/
+const pathsSource = {
+	id: "paths",
+	kinds: ["path"],
+	matches: (file) => CODE$1.test(file) && !/\.d\.ts$|\.gen\.\w+$/i.test(file),
+	facts(file, text) {
+		if (/@generated|auto-generated|autogenerated|code generated|do not edit|não edite/i.test(text.split("\n", 8).join("\n"))) return [];
+		const out = [];
+		const seen = /* @__PURE__ */ new Set();
+		for (const m of text.matchAll(/(['"`])\^?(\/[^'"`\s]*)\1/g)) {
+			const path = pathOf(m[2]);
+			if (!path || seen.has(path)) continue;
+			seen.add(path);
+			out.push({
+				kind: "path",
+				name: path,
+				file,
+				line: lineOf(text, m.index ?? 0)
+			});
+		}
+		return out;
+	},
+	renameable: ["path"],
+	citation: (f) => {
+		const parts = f.name.split("/").filter(Boolean).map((s) => s === "{}" ? "(?:\\{[^}/\\s]*\\}|:[A-Za-z_]\\w*|<[^>/\\s]*>)" : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+		return new RegExp(`(?<![\\w/])/${parts.join("/")}(?![\\w/-])`, "i");
+	}
+};
+/** O caminho normalizado (`/pedidos/{}`), ou null quando o texto não é um caminho de API. */
+function pathOf(raw) {
+	const p = raw.replace(/^\^/, "").replace(/\$$/, "").replace(/\/\?$/, "").replace(/\((?:[^()]|\([^()]*\))*\)/g, "{}");
+	if (/[\\[\]*+?|^$]/.test(p) || /\.[a-z0-9]{1,5}$/i.test(p) || !/[A-Za-z]/.test(p)) return null;
+	const n = normalizePath(p);
+	return /^\/(?:[\w.-]+|\{\})(?:\/(?:[\w.-]+|\{\}))*$/.test(n) ? n : null;
+}
+
+// ../vvpost-community/packages/extractors/src/permissions.ts
+const PERMISSION_CLASS = /\b(?:class|object|enum)\s+(\w*(?:Permiss|Permission|Polic|Scope|Escopo)\w*)\b[^{]*\{/g;
+/**
+* Permissões e políticas de acesso: as constantes de texto de uma classe de permissões (`Permissoes.EquipeGerir =
+* "equipe.gerir"`, com o rótulo do catálogo quando a mesma classe tem `new(EquipeGerir, "Gerir equipe")`), as
+* políticas do ASP.NET (`AddPolicy("x")`) e as permissões do Django (`permissions = [("x", "...")]`). O id é a
+* constante, que fica quando o código da permissão muda.
+*/
+const permissionsSource = {
+	id: "permissions",
+	kinds: ["permission"],
+	matches: (file) => CODE$1.test(file),
+	facts(file, text) {
+		const out = [];
+		for (const c of text.matchAll(PERMISSION_CLASS)) {
+			if (/claim/i.test(c[1])) continue;
+			const start = (c.index ?? 0) + c[0].length;
+			const rest = text.slice(start, start + 2e4);
+			const next = /\b(?:class|object|enum)\s+\w+/.exec(rest);
+			const body = next ? rest.slice(0, next.index) : rest;
+			for (const m of body.matchAll(/\b(?:public\s+)?(?:const|static\s+readonly|static\s+final|val)\s+(?:string\s+|String\s+)?(\w+)\s*(?::\s*String\s*)?=\s*"([\w.:/-]+)"/g)) {
+				if (/prefix/i.test(m[1]) || /[.:/_-]$/.test(m[2])) continue;
+				const label = new RegExp(`\\bnew\\w*\\(\\s*${esc$1(m[1])}\\s*,\\s*"([^"]+)"`).exec(body)?.[1];
+				out.push({
+					kind: "permission",
+					id: `${c[1]}.${m[1]}`,
+					name: m[2],
+					file,
+					line: lineOf(text, start + (m.index ?? 0)),
+					...label && { detail: label }
+				});
+			}
+		}
+		out.push(...scan(file, text, "permission", [{
+			re: /\.AddPolicy\(\s*"([^"]+)"/g,
+			name: (m) => m[1],
+			detail: () => "política"
+		}, {
+			re: /\bpermissions\s*=\s*[[(]\s*\(\s*['"](\w+)['"]\s*,\s*['"]([^'"]+)['"]/g,
+			name: (m) => m[1],
+			detail: (m) => m[2]
+		}]));
+		const seen = /* @__PURE__ */ new Set();
+		return out.filter((f) => !seen.has(f.name) && seen.add(f.name));
+	},
+	renameable: ["permission"],
+	citation: (f) => citeByName("permission", f.name)
+};
+
+// ../vvpost-community/packages/extractors/src/queues.ts
+/** Um consumidor .NET: a classe que implementa ITrabalho, IConsumer, IHandler... e o nome do que ela consome. */
+const CONSUMER_CLASS = /\bclass\s+(\w+)[^{;]{0,300}?:\s*[^{;]{0,300}?\bI\w*(?:Trabalho|Consumer|Handler|Worker|Processor)\w*\b[^{]*\{/g;
+const CONSUMER_NAME = /\b(?:const\s+string|static\s+readonly\s+string|string)\s+(?:Nome|Name|Tipo|Type|Fila|Queue|Topico|Topic)\s*(?:=>|=)\s*"([^"]+)"|\b(?:Nome|Name|Tipo|Type|Fila|Queue|Topico|Topic)\s*=>\s*"([^"]+)"/;
+const TYPED_CONSUMER = /\b(?:IConsumer|IHandleMessages|IMessageHandler|IIntegrationEventHandler)\s*<\s*([A-Z]\w*)\s*>/;
+/**
+* Filas e tópicos com quem os consome: consumidores .NET com o nome da fila (`class TrabalhoEmail : ITrabalho` com
+* `Nome = "email"`), RabbitMQ (`QueueDeclare`, `@RabbitListener`, `assertQueue`), Kafka (`@KafkaListener`,
+* `subscribe`), BullMQ (`new Worker('x')`), MassTransit (`ReceiveEndpoint`) e Azure Service Bus (`CreateProcessor`).
+* O id é a classe consumidora, quando há uma: ela fica quando a fila muda de nome.
+*/
+const queuesSource = {
+	id: "queues",
+	kinds: ["queue"],
+	matches: (file) => CODE$1.test(file),
+	facts(file, text) {
+		const out = [];
+		for (const m of DOTNET.test(file) ? text.matchAll(CONSUMER_CLASS) : []) {
+			const body = text.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 3e3);
+			const name = CONSUMER_NAME.exec(body);
+			const typed = name ? void 0 : TYPED_CONSUMER.exec(m[0]);
+			if (!name && !typed) continue;
+			out.push({
+				kind: "queue",
+				id: m[1],
+				name: name ? name[1] ?? name[2] : typed[1],
+				file,
+				line: lineOf(text, m.index ?? 0),
+				detail: `consumida por ${m[1]}`
+			});
+		}
+		out.push(...scan(file, text, "queue", [
+			{
+				re: /\bQueueDeclare\(\s*(?:queue:\s*)?"([^"]+)"/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /@RabbitListener\(\s*queues\s*=\s*\{?\s*"([^"]+)"/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /@KafkaListener\(\s*topics\s*=\s*\{?\s*"([^"]+)"/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\.assertQueue\(\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\.consume\(\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\.subscribe\(\s*\{\s*topics?\s*:\s*\[?\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bnew\s+(?:Queue|Worker)\(\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bReceiveEndpoint\(\s*"([^"]+)"/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bCreateProcessor\(\s*"([^"]+)"/g,
+				name: (m) => m[1]
+			}
+		]));
+		const seen = /* @__PURE__ */ new Set();
+		return out.filter((f) => !seen.has(f.name) && seen.add(f.name));
+	},
+	renameable: ["queue"],
+	citation: (f) => citeByName("queue", f.name)
+};
+
+// ../vvpost-community/packages/core/src/docs/facts/schedules.ts
+/** O detalhe do fato: `expr · tz → alvo`. */
+const scheduleDetail = (s) => `${s.expr}${s.tz ? ` · ${s.tz}` : ""}${s.target ? ` → ${s.target}` : ""}`;
+
+// ../vvpost-community/packages/extractors/src/schedules.ts
+/**
+* Agendamento: quando cada job roda. Um fato `schedule` por agenda, com a expressão, o fuso e o alvo no detalhe
+* (`rate(5 minutes) · UTC → aws_lambda_function.limpeza`), lido de onde ela está:
+*
+* - IaC: EventBridge Scheduler (`aws_scheduler_schedule`, `AWS::Scheduler::Schedule`), regras do EventBridge
+*   (`aws_cloudwatch_event_rule` com o `aws_cloudwatch_event_target`, `AWS::Events::Rule`), o evento `Schedule` de uma
+*   função do SAM, o Cloud Scheduler (`google_cloud_scheduler_job`) e o CronJob do Kubernetes;
+* - código: o `PeriodicTimer` e o `Timer` com período num `BackgroundService` (o alvo é a classe), o `[TimerTrigger]` do
+*   Azure Functions, o `RecurringJob.AddOrUpdate` do Hangfire com o cron, o `WithCronSchedule` do Quartz, o
+*   `cron.schedule` do node-cron e o `beat_schedule` do Celery.
+*
+* O intervalo do código vira duração ISO 8601 (`PT15M`). O `{{> jobs}}` junta cada agenda ao job que ela dispara (o
+* mesmo nome, ou o alvo da IaC com uma palavra do nome do job) e mostra o horário legível no fuso.
+*/
+const UNITS = {
+	Milliseconds: "MS",
+	Seconds: "S",
+	Minutes: "M",
+	Hours: "H",
+	Days: "D"
+};
+/** `TimeSpan.FromMinutes(15)` → `PT15M`; `FromDays(1)` → `P1D`. */
+function isoDuration(unit, value) {
+	const u = UNITS[unit];
+	if (!u || !/^\d+(\.\d+)?$/.test(value)) return void 0;
+	if (u === "D") return `P${value}D`;
+	if (u === "MS") return `PT${Number(value) / 1e3}S`;
+	return `PT${value}${u}`;
+}
+const attr = (body, name) => new RegExp(`^\\s*${name}\\s*=\\s*"([^"]*)"`, "m").exec(body)?.[1] ?? new RegExp(`"?${name}"?\\s*:\\s*['"]?([^'"\\n,}]+?)['"]?\\s*(?:,|$|\\n|})`, "m").exec(body)?.[1];
+/** O alvo de um bloco do Terraform: o recurso citado no `arn` (a função, o serviço). */
+const tfTarget = (body) => /\barn\s*=\s*([a-z][\w-]*\.[\w-]+)\./.exec(body)?.[1] ?? /\buri\s*=\s*"([^"]+)"/.exec(body)?.[1] ?? /\btopic_name\s*=\s*([a-z][\w-]*\.[\w-]+)/.exec(body)?.[1];
+function terraformSchedules(file, text) {
+	const blocks = terraformBlocks(text);
+	const out = [];
+	const fact = (b, s) => out.push({
+		kind: "schedule",
+		name: b.name,
+		file,
+		line: b.line,
+		detail: scheduleDetail(s)
+	});
+	for (const b of blocks) if (b.type === "aws_scheduler_schedule") {
+		const expr = attr(b.body, "schedule_expression");
+		if (expr) fact(b, {
+			expr,
+			...attr(b.body, "schedule_expression_timezone") && { tz: attr(b.body, "schedule_expression_timezone") },
+			...tfTarget(b.body) && { target: tfTarget(b.body) }
+		});
+	} else if (b.type === "aws_cloudwatch_event_rule") {
+		const expr = attr(b.body, "schedule_expression");
+		if (!expr) continue;
+		const target = blocks.find((t) => t.type === "aws_cloudwatch_event_target" && t.body.includes(`${b.name}.`));
+		const to = target && tfTarget(target.body);
+		fact(b, {
+			expr,
+			tz: "UTC",
+			...to && { target: to }
+		});
+	} else if (b.type === "google_cloud_scheduler_job") {
+		const expr = attr(b.body, "schedule");
+		if (expr) fact(b, {
+			expr,
+			...attr(b.body, "time_zone") && { tz: attr(b.body, "time_zone") },
+			...tfTarget(b.body) && { target: tfTarget(b.body) }
+		});
+	}
+	return out;
+}
+/** O recurso citado por `!GetAtt X.Arn`, `!Ref X` ou o JSON equivalente. */
+const cfnRef = (body) => /!GetAtt\s+([\w-]+)\.Arn|!Ref\s+([\w-]+)|"Fn::GetAtt"\s*:\s*\[\s*"([\w-]+)"|"Ref"\s*:\s*"([\w-]+)"/.exec(body)?.slice(1).find(Boolean);
+function cloudformationSchedules(file, text) {
+	const out = [];
+	for (const r of cloudformationBlocks(text)) {
+		const fact = (name, line, s) => out.push({
+			kind: "schedule",
+			name,
+			file,
+			line,
+			detail: scheduleDetail(s)
+		});
+		if (r.type === "AWS::Events::Rule" || r.type === "AWS::Scheduler::Schedule") {
+			const expr = attr(r.body, "ScheduleExpression");
+			if (!expr) continue;
+			const tz = r.type === "AWS::Events::Rule" ? "UTC" : attr(r.body, "ScheduleExpressionTimezone");
+			const to = cfnRef(r.body);
+			fact(r.name, r.line, {
+				expr,
+				...tz && { tz },
+				...to && { target: to }
+			});
+		} else if (/^(AWS::Serverless::Function|AWS::Lambda::Function)$/.test(r.type)) for (const m of r.body.matchAll(/^(\s*)([\w-]+)\s*:\s*\n\s*Type\s*:\s*['"]?(Schedule|ScheduleV2)['"]?\s*\n([\s\S]*?)(?=^\1[\w-]+\s*:|(?![\s\S]))/gm)) {
+			const expr = attr(m[4], "ScheduleExpression") ?? attr(m[4], "Schedule");
+			if (!expr) continue;
+			const tz = m[3] === "ScheduleV2" ? attr(m[4], "ScheduleExpressionTimezone") : "UTC";
+			fact(`${r.name}.${m[2]}`, r.line, {
+				expr,
+				...tz && { tz },
+				target: r.name
+			});
+		}
+	}
+	return out;
+}
+/** Os CronJob do Kubernetes de um YAML (um ou mais documentos separados por `---`). */
+function kubernetesSchedules(file, text) {
+	const out = [];
+	let offset = 0;
+	for (const doc of text.split(/^---\s*$/m)) {
+		const at = offset;
+		offset += doc.length + 4;
+		if (!/^kind\s*:\s*CronJob\s*$/m.test(doc)) continue;
+		const name = /^metadata\s*:\s*\n(?:\s+.*\n)*?\s+name\s*:\s*['"]?([\w.{}\s-]+?)['"]?\s*$/m.exec(doc)?.[1]?.trim();
+		const expr = /^\s+schedule\s*:\s*['"]?([^'"\n#]+?)['"]?\s*$/m.exec(doc)?.[1];
+		if (!name || !expr) continue;
+		const tz = /^\s+timeZone\s*:\s*['"]?([\w/+-]+)['"]?\s*$/m.exec(doc)?.[1];
+		const image = /^\s+image\s*:\s*['"]?([^'"\s]+)/m.exec(doc)?.[1];
+		out.push({
+			kind: "schedule",
+			name,
+			file,
+			line: lineOf(text, at + doc.search(/^kind\s*:/m)),
+			detail: scheduleDetail({
+				expr,
+				...tz && { tz },
+				target: image ? `${name} (${image})` : name
+			})
+		});
+	}
+	return out;
+}
+/** A classe que contém a posição (a última declarada antes dela). */
+function enclosingClass(text, index) {
+	let name;
+	for (const m of text.slice(0, index).matchAll(/\b(?:class|record)\s+(\w+)/g)) name = m[1];
+	return name;
+}
+function codeSchedules(file, raw) {
+	const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+	const out = [];
+	const fact = (name, index, s) => {
+		if (name) out.push({
+			kind: "schedule",
+			name,
+			file,
+			line: lineOf(text, index),
+			detail: scheduleDetail(s)
+		});
+	};
+	if (text.includes("PeriodicTimer") || text.includes("Timer(")) {
+		for (const m of text.matchAll(/\bnew\s+PeriodicTimer\(\s*TimeSpan\.From(\w+)\(\s*([\d.]+)\s*\)/g)) {
+			const cls = enclosingClass(text, m.index ?? 0);
+			const expr = isoDuration(m[1], m[2]);
+			if (expr) fact(cls, m.index ?? 0, {
+				expr,
+				...cls && { target: cls }
+			});
+		}
+		for (const m of text.matchAll(/\bnew\s+(?:System\.Threading\.)?Timer\([^;]*?,[^;]*?,[^;]*?,\s*TimeSpan\.From(\w+)\(\s*([\d.]+)\s*\)\s*\)/g)) {
+			const cls = enclosingClass(text, m.index ?? 0);
+			const expr = isoDuration(m[1], m[2]);
+			if (expr) fact(cls, m.index ?? 0, {
+				expr,
+				...cls && { target: cls }
+			});
+		}
+	}
+	for (const m of text.matchAll(/\[(?:Function|FunctionName)\(\s*(?:nameof\((\w+)\)|"([^"]+)")\s*\)\][\s\S]{0,300}?\[TimerTrigger\(\s*"([^"]+)"/g)) fact(m[2] ?? m[1], m.index ?? 0, { expr: m[3] });
+	for (const m of text.matchAll(/@\w+\.timer_trigger\(\s*schedule\s*=\s*['"]([^'"]+)['"][^)]*\)\s*(?:@[^\n]*\n\s*)*(?:async\s+)?def\s+(\w+)/g)) fact(m[2], m.index ?? 0, { expr: m[1] });
+	for (const m of text.matchAll(/\bRecurringJob\.AddOrUpdate(?:<(\w+)>)?\(\s*(?:"([^"]+)"\s*,)?([^;]*?),\s*(?:"([^"]+)"|Cron\.(\w+)\(([^)]*)\))([^;]*)\)\s*;/g)) {
+		const expr = m[4] ?? `Cron.${m[5]}(${m[6]})`;
+		const tz = /FindSystemTimeZoneById\(\s*"([^"]+)"/.exec(m[7])?.[1] ?? (/TimeZoneInfo\.Local/.test(m[7]) ? "local" : void 0);
+		fact(m[2] ?? m[1], m.index ?? 0, {
+			expr,
+			...tz && { tz },
+			...m[1] && { target: m[1] }
+		});
+	}
+	for (const m of text.matchAll(/\.ForJob(?:<(\w+)>\(\)|\(\s*(?:"([^"]+)"|(\w+))\s*\))[\s\S]{0,400}?\.WithCronSchedule\(\s*"([^"]+)"/g)) {
+		const job = m[1] ?? m[2] ?? m[3];
+		fact(job, m.index ?? 0, {
+			expr: m[4],
+			...job && { target: job }
+		});
+	}
+	for (const m of text.matchAll(/\bcron\.schedule\(\s*['"]([^'"]+)['"]\s*,\s*([\w.]+)?([^;\n]*)/g)) {
+		const tz = /timezone\s*:\s*['"]([^'"]+)['"]/.exec(m[3])?.[1];
+		const fn = m[2] && !/^(async|function)$/.test(m[2]) ? m[2].split(".").pop() : void 0;
+		fact(fn ?? `cron ${m[1]}`, m.index ?? 0, {
+			expr: m[1],
+			...tz && { tz },
+			...fn && { target: fn }
+		});
+	}
+	for (const m of text.matchAll(/['"]([\w.:-]+)['"]\s*:\s*\{\s*['"]task['"]\s*:\s*['"]([\w.]+)['"]\s*,\s*['"]schedule['"]\s*:\s*(crontab\([^)]*\)|timedelta\([^)]*\)|[\d.]+)/g)) fact(m[1], m.index ?? 0, {
+		expr: m[3],
+		target: m[2].split(".").pop()
+	});
+	return out;
+}
+const K8S = /\.ya?ml$/i;
+const schedulesSource = {
+	id: "schedules",
+	kinds: ["schedule"],
+	matches: (file) => CODE$1.test(file) || isInfraFile(file) || K8S.test(file),
+	facts(file, text) {
+		if (isTerraform(file)) return terraformSchedules(file, text);
+		const out = [];
+		if (isCloudFormation(file, text)) out.push(...cloudformationSchedules(file, text));
+		if (K8S.test(file) && text.includes("CronJob")) out.push(...kubernetesSchedules(file, text));
+		if (CODE$1.test(file)) out.push(...codeSchedules(file, text));
+		return out;
+	},
+	citation: (f) => citeByName("schedule", f.name)
+};
+
+// ../vvpost-community/packages/extractors/src/tables.ts
+/**
+* Tabelas que o modelo do código declara: EF Core (`ToTable("x")`, `[Table("x")]`), JPA (`@Table(name = "x")`),
+* TypeORM (`@Entity('x')`), SQLAlchemy e Django (`__tablename__`, `db_table`), Sequelize (`tableName`), Prisma
+* (`model X` e `@@map`), Rails (`create_table` no schema.rb, `self.table_name`) e SQL (`CREATE TABLE`). No EF, o snapshot do modelo
+* (`*ModelSnapshot.cs`) é o estado atual do banco e pega as tabelas que o código nomeia por um método próprio; as
+* migrations não contam, porque a tabela que saiu do modelo deixa de ser fato.
+*/
+const tablesSource = {
+	id: "orm-tables",
+	kinds: ["table"],
+	matches: (file) => /ModelSnapshot\.cs$/i.test(file) || CODE$1.test(file) && !EF_GENERATED.test(file) && !(file.endsWith(".cs") && MIGRATIONS_DIR.test(file)) || /\.(prisma|sql)$/i.test(file),
+	facts(file, text) {
+		if (file.endsWith(".prisma")) return prisma(file, text);
+		const entityBefore = (index) => {
+			const last = [...text.slice(Math.max(0, index - 12e3), index).matchAll(/EntityTypeBuilder<(\w+)>|IEntityTypeConfiguration<(\w+)>|Entity<(\w+)(?:<[^>]*>)?>\(|Entity\(\s*"(?:[\w.]+\.)?(\w+)"/g)].at(-1);
+			return last ? last[1] ?? last[2] ?? last[3] ?? last[4] : void 0;
+		};
+		const classAfter = (index) => /class\s+(\w+)/.exec(text.slice(index, index + 600))?.[1];
+		const found = scan(file, text, "table", [
+			{
+				re: /\bToTable\(\s*"([^"]+)"/g,
+				name: (m) => m[1],
+				detail: (m) => entityBefore(m.index)
+			},
+			{
+				re: /\[Table\(\s*"([^"]+)"/g,
+				name: (m) => m[1],
+				detail: (m) => classAfter(m.index)
+			},
+			{
+				re: /@Table\(\s*(?:name\s*=\s*)?"([^"]+)"/g,
+				name: (m) => m[1],
+				detail: (m) => classAfter(m.index)
+			},
+			{
+				re: /@Entity\(\s*(?:\{\s*name\s*:\s*)?['"]([^'"]+)['"]/g,
+				name: (m) => m[1],
+				detail: (m) => classAfter(m.index)
+			},
+			{
+				re: /__tablename__\s*=\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bdb_table\s*=\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bself\.table_name\s*=\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\btableName\s*:\s*['"]([^'"]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bcreate_table\s+[:"']([\w.]+)["']?/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bcreateTable\(\s*['"]([\w.]+)['"]/g,
+				name: (m) => m[1]
+			},
+			{
+				re: /\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"[]?([\w.]+)[`"\]]?/gi,
+				name: (m) => m[1]
+			}
+		]);
+		const count = /* @__PURE__ */ new Map();
+		for (const f of found) if (f.detail) count.set(f.detail, (count.get(f.detail) ?? 0) + 1);
+		return found.map((f) => f.detail && count.get(f.detail) === 1 ? {
+			...f,
+			id: f.detail
+		} : f);
+	},
+	renameable: ["table"],
+	citation: (f) => citeByName("table", f.name)
+};
+function prisma(file, text) {
+	const out = [];
+	for (const m of text.matchAll(/^model\s+(\w+)\s*\{([\s\S]*?)^\}/gm)) {
+		const mapped = /@@map\(\s*"([^"]+)"/.exec(m[2])?.[1];
+		const line = text.slice(0, m.index ?? 0).split("\n").length;
+		out.push({
+			kind: "table",
+			id: m[1],
+			name: mapped ?? m[1],
+			file,
+			line,
+			detail: m[1]
+		});
+	}
+	return out;
+}
+
+// ../vvpost-community/packages/extractors/src/index.ts
+/**
+* Os extratores de fatos do VVPost: leem o código (rotas, tabelas, filas, configuração...) e ficam fora do núcleo. Os
+* plugins oficiais por linguagem (official/<id> do vvpost-plugins) são montados daqui por
+* scripts/build-official-extractors.mjs; a suíte os registra todos (test/setup-extractors.ts).
+*/
+const EXTRACTOR_SOURCES = [
+	httpSource,
+	tablesSource,
+	migrationsSource,
+	configSource,
+	queuesSource,
+	messagingSource,
+	jobsSource,
+	permissionsSource,
+	accessSource,
+	databaseSource,
+	pathsSource,
+	infraSource,
+	errorsSource,
+	integrationsSource,
+	schedulesSource,
+	routeAccessSource,
+	messageSchemaSource
+];
+
+// ../vvpost-community/packages/extractors/src/ecosystems.ts
+/**
+* O extrator oficial que lê um arquivo: cada arquivo cai em um só, para que a união dos oficiais dê os mesmos fatos que
+* todas as fontes juntas (test/official-extractors.test.ts). A configuração vai com a linguagem que a lê (appsettings
+* com o .NET, application.yml com o Java); o que é de nenhuma linguagem (SQL, Prisma, .env.example) vai com os contratos.
+*/
+function ecosystemOf(file) {
+	const f = file.toLowerCase();
+	if (/\.(cs|fs|vb)$/.test(f) || /(^|\/)appsettings[^/]*\.json$/.test(f)) return "dotnet";
+	if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(f)) return "node";
+	if (/\.py$/.test(f)) return "python";
+	if (/\.(java|kt|kts|scala)$/.test(f) || /(^|\/)application[^/]*\.(properties|ya?ml)$/.test(f)) return "java";
+	if (/\.go$/.test(f)) return "go";
+	if (/\.rb$/.test(f)) return "ruby";
+	if (/\.php$/.test(f)) return "php";
+	if (/\.(tf|template|ya?ml)$/.test(f) || CFN_FILE.test(f)) return "iac";
+	if (/\.(sql|prisma)$/.test(f) || /(^|\/)\.env\.example$/.test(f)) return "contratos";
+}
+
+// ../../../tmp/vvpost-extractors-G6Po1t/vvpost-extractor-php.ts
+const ECOSYSTEM = "php";
+const MAX = 2e4;
+module.exports = { extractors: { [ECOSYSTEM]: { extract(ctx) {
+	const config = ctx.config || {};
+	const kinds = Array.isArray(config.kinds) && config.kinds.length ? config.kinds : void 0;
+	const sources = EXTRACTOR_SOURCES.filter((s) => kinds ? s.kinds.some((k) => kinds.includes(k)) : !s.onDemand);
+	const objects = [];
+	for (const f of ctx.files) {
+		if (ecosystemOf(f.path) !== ECOSYSTEM || !f.text || f.text.includes("\0")) continue;
+		for (const s of sources) {
+			if (!s.matches(f.path)) continue;
+			for (const fact of s.facts(f.path, f.text, config)) {
+				if (objects.length >= MAX) break;
+				objects.push({
+					kind: fact.kind,
+					name: fact.name,
+					file: fact.file,
+					line: fact.line,
+					...fact.detail && { detail: fact.detail },
+					...fact.attributes && { attributes: fact.attributes },
+					...fact.links && { links: fact.links }
+				});
+			}
+		}
+	}
+	return { objects };
+} } } };
