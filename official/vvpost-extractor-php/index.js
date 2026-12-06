@@ -5,7 +5,7 @@
 let lastText = "";
 let breaks = [];
 /** A linha (de 1) de uma posição do texto. */
-function lineOf(text, index) {
+function lineOf$1(text, index) {
 	if (text !== lastText) {
 		lastText = text;
 		breaks = [];
@@ -50,7 +50,7 @@ function scan(file, text, kind, patterns) {
 				kind,
 				name,
 				file,
-				line: lineOf(text, m.index ?? 0),
+				line: lineOf$1(text, m.index ?? 0),
 				...detail && { detail }
 			});
 		}
@@ -109,6 +109,229 @@ function compileMarkers(markers, issues = []) {
 	return out;
 }
 
+// ../vvpost-community/packages/extractors/src/http-frameworks.ts
+const lineAt$1 = (text, index) => text.slice(0, index).split("\n").length;
+const join = (...parts) => `/${parts.map((p) => p.replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/")}`;
+/** O primeiro texto entre aspas de uma lista de argumentos: `'x'`, `"x"`, `{"x", "y"}` (o primeiro), `value = "x"`. */
+const firstString = (args) => args ? /(['"`])([^'"`]*)\1/.exec(args)?.[2] : void 0;
+/** As classes do arquivo com o prefixo que a anotação da classe dá (o texto entre aspas dela). */
+function classPrefixes(text, annotation) {
+	const out = [];
+	for (const m of text.matchAll(/\bclass\s+\w+/g)) {
+		const before = text.slice(Math.max(0, (m.index ?? 0) - 400), m.index);
+		const last = [...before.matchAll(annotation)].pop();
+		const tail = last ? before.slice((last.index ?? 0) + last[0].length) : "";
+		out.push({
+			at: m.index ?? 0,
+			prefix: last && !/\bclass\s/.test(tail) ? firstString(last[1]) ?? "" : ""
+		});
+	}
+	return out;
+}
+/** NestJS: `@Controller('artigos')` na classe e `@Get(':slug')`, `@Post()` nos métodos. */
+function nestRoutes(text) {
+	if (!/@Controller\(/.test(text)) return [];
+	const classes = classPrefixes(text, /@Controller\(([^)]*)\)/g);
+	const out = [];
+	for (const m of text.matchAll(/@(Get|Post|Put|Patch|Delete|Head|Options|All)\(([^)]*)\)/g)) {
+		const cls = classes.filter((c) => c.at < (m.index ?? 0)).pop();
+		if (!cls) continue;
+		out.push({
+			method: m[1] === "All" ? "*" : m[1].toUpperCase(),
+			path: join(cls.prefix, firstString(m[2]) ?? ""),
+			line: lineAt$1(text, m.index ?? 0)
+		});
+	}
+	return out;
+}
+/** Spring: `@RequestMapping("/owners")` na classe e `@GetMapping`, `@GetMapping("/{id}")`, `@PostMapping(value = {"/x"})` nos métodos. */
+function springRoutes(text) {
+	if (!/@(Get|Post|Put|Patch|Delete)Mapping\b/.test(text)) return [];
+	const classes = classPrefixes(text, /@RequestMapping\(([^)]*)\)\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:public\s+|final\s+|abstract\s+)*$/g);
+	const out = [];
+	for (const m of text.matchAll(/@(Get|Post|Put|Patch|Delete)Mapping\b(?:\(([^)]*)\))?/g)) {
+		const cls = classes.filter((c) => c.at < (m.index ?? 0)).pop();
+		out.push({
+			method: m[1].toUpperCase(),
+			path: join(cls?.prefix ?? "", firstString(m[2]) ?? ""),
+			line: lineAt$1(text, m.index ?? 0)
+		});
+	}
+	return out;
+}
+const REST = [
+	[
+		"index",
+		"GET",
+		""
+	],
+	[
+		"create",
+		"POST",
+		""
+	],
+	[
+		"show",
+		"GET",
+		"/:id"
+	],
+	[
+		"update",
+		"PATCH",
+		"/:id"
+	],
+	[
+		"destroy",
+		"DELETE",
+		"/:id"
+	]
+];
+/** Rails: `config/routes.rb` com `get "x"`, `post "x" => "c#a"`, `resources :x` (as cinco ações REST, com only/except) e o prefixo de `namespace`/`scope`. */
+function railsRoutes(text) {
+	const out = [];
+	const stack = [];
+	const prefix = () => join(...stack);
+	text.split("\n").forEach((raw, i) => {
+		const line = raw.replace(/#.*$/, "").trim();
+		if (!line) return;
+		const opens = /\bdo(\s*\|[^|]*\|)?\s*$/.test(line);
+		const verb = /^(get|post|put|patch|delete|match)\s+(?:(['"])([^'"]+)\2|:(\w+))/.exec(line);
+		const res = /^(resources?)\s+:(\w+)(.*)$/.exec(line);
+		const scope = /^(namespace|scope)\s+(?:(['"])([^'"]*)\2|:(\w+))?(.*)$/.exec(line);
+		if (verb) {
+			const path = verb[3] ?? verb[4];
+			const method = verb[1] === "match" ? /via:\s*\[?\s*:(\w+)/.exec(line)?.[1] ?? "*" : verb[1];
+			out.push({
+				method: method === "*" ? "*" : method.toUpperCase(),
+				path: join(prefix(), path),
+				line: i + 1
+			});
+		} else if (res) {
+			const base = join(prefix(), res[2]);
+			const only = /only:\s*(?:\[([^\]]*)\]|:(\w+))/.exec(res[3]);
+			const except = /except:\s*(?:\[([^\]]*)\]|:(\w+))/.exec(res[3]);
+			const list = (m) => m ? (m[1] ?? m[2]).split(",").map((s) => s.trim().replace(/^:/, "")) : void 0;
+			const keep = list(only);
+			const drop = list(except) ?? [];
+			for (const [action, method, tail] of REST) {
+				if (res[1] === "resource" && tail) continue;
+				if (keep && !keep.includes(action) || drop.includes(action)) continue;
+				out.push({
+					method,
+					path: `${base}${tail}`,
+					line: i + 1
+				});
+			}
+			if (opens) stack.push(`${res[2]}${res[1] === "resources" ? "/:id" : ""}`);
+			return;
+		} else if (scope && opens) {
+			const path = scope[1] === "namespace" ? scope[4] ?? scope[3] ?? "" : scope[3] ?? /path:\s*(['"])([^'"]*)\1/.exec(scope[5] ?? "")?.[2] ?? "";
+			stack.push(path);
+			return;
+		}
+		if (opens) stack.push("");
+		else if (/^end\b/.test(line)) stack.pop();
+	});
+	return out;
+}
+/** Rota pelo arquivo (Next.js App Router, Medusa): `.../app/x/[id]/route.ts` ou `.../api/x/[id]/route.ts` com os métodos exportados. */
+function fileRoutes(file, text) {
+	if (!/(?:^|\/)(?:app|api)\/(.*?)\/?route\.(?:ts|js|mjs)$/.exec(file)) return [];
+	const underApi = /(?:^|\/)src\/api\//.test(file) || !/(?:^|\/)app\//.test(file);
+	const dir = (/(?:^|\/)app\//.test(file) && !underApi ? file.slice(file.lastIndexOf("app/") + 4) : file.slice(file.lastIndexOf("api/") + 4)).replace(/\/?route\.\w+$/, "");
+	const path = join(...dir.split("/").filter((s) => !/^\(.*\)$/.test(s)).map((s) => s.replace(/^\[\.{0,3}(\w+)\]$/, ":$1")));
+	const out = [];
+	for (const x of text.matchAll(/^export\s+(?:const|(?:async\s+)?function)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/gm)) out.push({
+		method: x[1],
+		path,
+		line: lineAt$1(text, x.index ?? 0)
+	});
+	return out;
+}
+/** gRPC: `rpc Metodo(Pedido) returns (Resposta)` dentro de `service X` vira `POST /<pacote>.X/Metodo`. */
+function protoRoutes(text) {
+	const pkg = /^\s*package\s+([\w.]+)\s*;/m.exec(text)?.[1];
+	const out = [];
+	for (const s of text.matchAll(/\bservice\s+(\w+)\s*\{/g)) {
+		const start = (s.index ?? 0) + s[0].length;
+		let depth = 1;
+		let end = start;
+		while (end < text.length && depth > 0) {
+			if (text[end] === "{") depth++;
+			else if (text[end] === "}") depth--;
+			end++;
+		}
+		const body = text.slice(start, end);
+		for (const r of body.matchAll(/\brpc\s+(\w+)\s*\(/g)) out.push({
+			method: "POST",
+			path: `/${pkg ? `${pkg}.` : ""}${s[1]}/${r[1]}`,
+			line: lineAt$1(text, start + (r.index ?? 0))
+		});
+	}
+	return out;
+}
+/**
+* Go com grupos (Gitea/macaron, chi): `m.Group("/repos", func() { m.Get("/x") })` e `r.Route("/x", func(r chi.Router) {...})`
+* prefixam as rotas de dentro; `m.Combo("/x").Get(h).Post(h)` é uma rota por método.
+*/
+function goRoutes(text) {
+	if (!/\.(Group|Route|Combo)\(\s*"/.test(text)) return [];
+	const out = [];
+	const stack = [];
+	let depth = 0;
+	const prefix = () => join(...stack.map((g) => g.prefix));
+	for (const m of text.matchAll(/\b\w+\.(Group|Route)\(\s*"([^"]*)"\s*,\s*func\b[^{]*\{|\b\w+\.Combo\(\s*"([^"]*)"\s*\)((?:\s*\.\s*(?:Get|Post|Put|Patch|Delete|Head|Options)\([^()]*(?:\([^()]*\)[^()]*)*\))+)|\b\w+\.(Get|Post|Put|Patch|Delete|Head|Options|Any)\(\s*"([^"]*)"|[{}]/g)) {
+		const at = m.index ?? 0;
+		if (m[0] === "{") depth++;
+		else if (m[0] === "}") {
+			depth--;
+			while (stack.length && stack.at(-1).depth > depth) stack.pop();
+		} else if (m[1]) {
+			depth++;
+			stack.push({
+				prefix: m[2],
+				depth
+			});
+		} else if (m[3] !== void 0) for (const v of m[4].matchAll(/\.\s*(Get|Post|Put|Patch|Delete|Head|Options)\(/g)) out.push({
+			method: v[1].toUpperCase(),
+			path: join(prefix(), m[3]),
+			line: lineAt$1(text, at)
+		});
+		else if (m[5]) out.push({
+			method: m[5] === "Any" ? "*" : m[5].toUpperCase(),
+			path: join(prefix(), m[6]),
+			line: lineAt$1(text, at)
+		});
+	}
+	return out;
+}
+/** ASP.NET Minimal API com grupos: `var api = app.MapGroup("api/catalog")` e `api.MapGet("/items/{id}")`; grupo de grupo soma os prefixos. */
+function mapGroupRoutes(text) {
+	if (!/\.MapGroup\(/.test(text)) return [];
+	const groups = /* @__PURE__ */ new Map();
+	for (const g of text.matchAll(/\b(\w+)\s*=\s*(\w+)\.MapGroup\(\s*@?"([^"]*)"/g)) groups.set(g[1], join(groups.get(g[2]) ?? "", g[3]));
+	const out = [];
+	for (const m of text.matchAll(/\b(\w+)\.Map(Get|Post|Put|Patch|Delete)\s*\(\s*@?"([^"]*)"/g)) {
+		const base = groups.get(m[1]);
+		if (base !== void 0) out.push({
+			method: m[2].toUpperCase(),
+			path: join(base, m[3]),
+			line: lineAt$1(text, m.index ?? 0)
+		});
+	}
+	return out;
+}
+/** As rotas dos frameworks acima que o arquivo tem. */
+function frameworkRoutes(file, text) {
+	if (/\.proto$/i.test(file)) return protoRoutes(text);
+	if (/(^|\/)config\/routes(\/[\w-]+)?\.rb$/.test(file)) return railsRoutes(text);
+	if (/\.(java|kt)$/i.test(file)) return springRoutes(text);
+	if (/\.go$/i.test(file)) return goRoutes(text);
+	if (/\.cs$/i.test(file)) return mapGroupRoutes(text);
+	if (/\.(ts|js|mjs)$/i.test(file)) return [...nestRoutes(text), ...fileRoutes(file, text)];
+	return [];
+}
+
 // ../vvpost-community/packages/extractors/src/http.ts
 /**
 * As rotas HTTP que o código declara e as chamadas HTTP que ele faz para fora, lidas do texto, sem rodar nada: os fatos
@@ -121,11 +344,11 @@ function compileMarkers(markers, issues = []) {
 * `@app.route("/x", methods=["POST"])`), Go (`HandleFunc("GET /x")`). Chamadas: `fetch`, `axios`,
 * `got`, `HttpClient` (`GetAsync`, `PostAsJsonAsync`), `requests`, `http.Get`.
 */
-const CODE = /\.(cs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|rb|php)$/i;
+const CODE = /\.(cs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|rb|php|proto)$/i;
 const METHODS = "get|post|put|patch|delete|head|options";
 const ROUTE_PATTERNS = [
 	{
-		re: new RegExp(`\\b(app|router|server|api|fastify|routes?|r|hono|v\\d)\\.(${METHODS})\\(\\s*(['"\`])(/[^'"\`]*)\\3`, "gi"),
+		re: new RegExp(`\\b(app|router|server|api|fastify|routes?|r|hono|v\\d|m|e|g|group|mux)\\.(${METHODS})\\(\\s*(['"\`])(/[^'"\`]*)\\3`, "gi"),
 		method: (m) => m[2],
 		path: (m) => m[4],
 		skip: (m) => m[1] === "api" && m[2] === m[2].toUpperCase()
@@ -137,11 +360,6 @@ const ROUTE_PATTERNS = [
 	},
 	{
 		re: /\bMap(Get|Post|Put|Patch|Delete)\s*\(\s*@?"([^"]*)"/g,
-		method: (m) => m[1],
-		path: (m) => m[2]
-	},
-	{
-		re: /@(Get|Post|Put|Patch|Delete)Mapping\s*\(\s*(?:(?:value|path)\s*=\s*)?"([^"]*)"/g,
 		method: (m) => m[1],
 		path: (m) => m[2]
 	},
@@ -206,8 +424,20 @@ function httpInText(file, text) {
 	const routes = [];
 	const calls = [];
 	if (/\.cs$/i.test(file)) routes.push(...mvcRoutes(file, text));
+	const prefixed = /* @__PURE__ */ new Set();
+	for (const r of frameworkRoutes(file, text)) {
+		routes.push({
+			method: r.method,
+			path: normalizePath(r.path),
+			file,
+			line: r.line,
+			prefixed: true
+		});
+		prefixed.add(r.line);
+	}
 	for (const p of ROUTE_PATTERNS) for (const m of text.matchAll(p.re)) {
 		if (p.skip?.(m)) continue;
+		if (prefixed.has(lineAt(text, m.index ?? 0))) continue;
 		const raw = p.path(m);
 		routes.push({
 			method: p.method(m).toUpperCase(),
@@ -509,7 +739,7 @@ const accessSource = {
 					kind: "auth",
 					name: p.name(m),
 					file,
-					line: lineOf(text, at),
+					line: lineOf$1(text, at),
 					detail: [p.label, ...extra].join(", ")
 				});
 			}
@@ -522,7 +752,7 @@ const accessSource = {
 				kind: "role",
 				name,
 				file,
-				line: lineOf(text, m.index ?? 0),
+				line: lineOf$1(text, m.index ?? 0),
 				detail: policies.length ? `papel, pela política ${policies.join(", ")}` : "papel"
 			});
 		}
@@ -676,7 +906,7 @@ function routeAccessInText(file, raw, markers = []) {
 		let last;
 		for (const m of text.slice(0, index).matchAll(/^[^\n]*\bclass\s+\w+/gm)) last = m;
 		if (!last) return "";
-		return annotationBlock(lines, lineOf(text, last.index ?? 0) - 1, false);
+		return annotationBlock(lines, lineOf$1(text, last.index ?? 0) - 1, false);
 	};
 	for (const r of routes) {
 		const lineText = lines[r.line - 1] ?? "";
@@ -691,7 +921,7 @@ function routeAccessInText(file, raw, markers = []) {
 			found = requirementsIn(chainAfterCall(stmt, stmt.indexOf("(")), markers);
 			if (group) {
 				found = merge(group.found, found);
-				full = joinPath(group.prefix, r.path);
+				if (!r.prefixed) full = joinPath(group.prefix, r.path);
 				inherited = !!group.inherited;
 			}
 		} else if (/^\s*(\[|@)/.test(lineText)) {
@@ -854,7 +1084,7 @@ function jsonKeys(file, text) {
 			kind: "config",
 			name: path.join(":"),
 			file,
-			line: at >= 0 ? lineOf(text, at) : 1
+			line: at >= 0 ? lineOf$1(text, at) : 1
 		});
 	};
 	walk(json, []);
@@ -957,6 +1187,57 @@ const errorsSource = {
 	},
 	renameable: ["error"],
 	citation: (f) => citeByName("error", f.name)
+};
+
+// ../vvpost-community/packages/extractors/src/graphql.ts
+/**
+* Operações GraphQL do schema em SDL (`schema.graphql`, `*.graphqls`, `*.gql`): cada campo de `type Query`,
+* `type Mutation` e `type Subscription` (e dos `extend type`) é uma operação `query produtos`, `mutation criarPedido`.
+* O GraphQL fica numa rota só (`POST /graphql`), então as rotas HTTP não diziam o que a API faz. Achado na etapa 5 do
+* Open Backend (Saleor: 0 de 416 operações).
+*/
+const ROOTS = {
+	Query: "query",
+	Mutation: "mutation",
+	Subscription: "subscription"
+};
+const graphqlSource = {
+	id: "graphql",
+	kinds: ["operation"],
+	matches: (file) => /\.(graphqls?|gql)$/i.test(file),
+	facts(file, text) {
+		const out = [];
+		const clean = text.replace(/"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*/g, (s) => s.replace(/[^\n]/g, " "));
+		for (const t of clean.matchAll(/\b(?:extend\s+)?type\s+(Query|Mutation|Subscription)\b[^{]*\{/g)) {
+			const op = ROOTS[t[1]];
+			let i = (t.index ?? 0) + t[0].length;
+			let paren = 0;
+			let atField = true;
+			for (; i < clean.length; i++) {
+				const c = clean[i];
+				if (c === "}" && paren === 0) break;
+				if (c === "(") paren++;
+				else if (c === ")") paren--;
+				else if (paren === 0 && atField && /[A-Za-z_]/.test(c)) {
+					const name = /^[A-Za-z_]\w*/.exec(clean.slice(i))[0];
+					out.push({
+						kind: "operation",
+						name: `${op} ${name}`,
+						file,
+						line: clean.slice(0, i).split("\n").length,
+						detail: t[1]
+					});
+					i += name.length - 1;
+					atField = false;
+					continue;
+				}
+				if (c === "\n" && paren === 0) atField = true;
+			}
+		}
+		return out;
+	},
+	renameable: ["operation"],
+	citation: (f) => citeByName("operation", f.name)
 };
 
 // ../vvpost-community/packages/core/src/docs/facts/infra.ts
@@ -1165,7 +1446,7 @@ function terraformBlocks(text) {
 		blocks.push({
 			name: `${m[1]}.${m[2]}`,
 			type: m[1],
-			line: lineOf(text, m.index ?? 0),
+			line: lineOf$1(text, m.index ?? 0),
 			body: text.slice(start, i)
 		});
 	}
@@ -1203,7 +1484,7 @@ function cloudformationBlocks(text) {
 			out.push({
 				name,
 				type: res.Type,
-				line: lineOf(text, Math.max(0, at)),
+				line: lineOf$1(text, Math.max(0, at)),
 				refs: [],
 				body: JSON.stringify(res),
 				...codeUri && { codeUri }
@@ -1232,7 +1513,7 @@ function cloudformationBlocks(text) {
 				current = m ? {
 					name: m[1],
 					type: "",
-					line: lineOf(text, at),
+					line: lineOf$1(text, at),
 					refs: [],
 					body: ""
 				} : void 0;
@@ -1498,7 +1779,7 @@ const integrationsSource = {
 				kind: "integration",
 				name,
 				file,
-				line: lineOf(text, index),
+				line: lineOf$1(text, index),
 				tech,
 				bases: [...bases]
 			});
@@ -1666,7 +1947,7 @@ function messageSchemaInText(file, raw, name) {
 	for (const m of text.matchAll(re)) {
 		const after = (m.index ?? 0) + m[0].length;
 		const rest = text.slice(after, after + 2e3);
-		const line = lineOf(text, m.index ?? 0);
+		const line = lineOf$1(text, m.index ?? 0);
 		if (/^\s*\(/.test(rest) && !/\.py$/i.test(file)) return {
 			name,
 			file,
@@ -1912,7 +2193,7 @@ const messagingSource = {
 				if (!dest || /[\s{}$]/.test(dest)) continue;
 				const at = (m.index ?? 0) + m[0].length;
 				const type = p.type?.(m) ?? (DOTNET.test(file) || /\.(java|kt|ts|js|php)$/i.test(file) ? newTypeAfter(text, at) : void 0);
-				const line = lineOf(text, m.index ?? 0);
+				const line = lineOf$1(text, m.index ?? 0);
 				push(out, seen, {
 					kind: "publish",
 					name: dest,
@@ -1933,14 +2214,14 @@ const messagingSource = {
 			kind: "publish",
 			name: m[1],
 			file,
-			line: lineOf(text, m.index ?? 0),
+			line: lineOf$1(text, m.index ?? 0),
 			detail: "BullMQ"
 		});
 		for (const m of text.matchAll(DOMAIN_RAISE)) if (!NOT_MESSAGE.test(m[1])) push(out, seen, {
 			kind: "message",
 			name: m[1],
 			file,
-			line: lineOf(text, m.index ?? 0),
+			line: lineOf$1(text, m.index ?? 0),
 			detail: "evento de domínio"
 		});
 		for (const m of text.matchAll(TYPED_HANDLER)) {
@@ -1949,7 +2230,7 @@ const messagingSource = {
 				kind: "message",
 				name: m[3],
 				file,
-				line: lineOf(text, m.index ?? 0),
+				line: lineOf$1(text, m.index ?? 0),
 				detail: domain ? `evento de domínio, tratado por ${m[1]}` : `consumida por ${m[1]}`
 			});
 		}
@@ -1957,14 +2238,14 @@ const messagingSource = {
 			kind: "message",
 			name: m[1],
 			file,
-			line: lineOf(text, m.index ?? 0),
+			line: lineOf$1(text, m.index ?? 0),
 			detail: "evento de domínio"
 		});
 		if (/webhook/i.test(text)) for (const re of WEBHOOKS) for (const m of text.matchAll(re)) push(out, seen, {
 			kind: "webhook",
 			name: m[1],
 			file,
-			line: lineOf(text, m.index ?? 0),
+			line: lineOf$1(text, m.index ?? 0),
 			detail: "emitido"
 		});
 		return out;
@@ -2014,7 +2295,7 @@ const migrationsSource = {
 			kind: "migration",
 			name: baseName(file),
 			file,
-			line: at ? lineOf(text, at.index) : 1,
+			line: at ? lineOf$1(text, at.index) : 1,
 			...created.length && { detail: `cria ${[...new Set(created)].join(", ")}` }
 		}];
 	},
@@ -2044,7 +2325,7 @@ const pathsSource = {
 				kind: "path",
 				name: path,
 				file,
-				line: lineOf(text, m.index ?? 0)
+				line: lineOf$1(text, m.index ?? 0)
 			});
 		}
 		return out;
@@ -2091,7 +2372,7 @@ const permissionsSource = {
 					id: `${c[1]}.${m[1]}`,
 					name: m[2],
 					file,
-					line: lineOf(text, start + (m.index ?? 0)),
+					line: lineOf$1(text, start + (m.index ?? 0)),
 					...label && { detail: label }
 				});
 			}
@@ -2139,7 +2420,7 @@ const queuesSource = {
 				id: m[1],
 				name: name ? name[1] ?? name[2] : typed[1],
 				file,
-				line: lineOf(text, m.index ?? 0),
+				line: lineOf$1(text, m.index ?? 0),
 				detail: `consumida por ${m[1]}`
 			});
 		}
@@ -2314,7 +2595,7 @@ function kubernetesSchedules(file, text) {
 			kind: "schedule",
 			name,
 			file,
-			line: lineOf(text, at + doc.search(/^kind\s*:/m)),
+			line: lineOf$1(text, at + doc.search(/^kind\s*:/m)),
 			detail: scheduleDetail({
 				expr,
 				...tz && { tz },
@@ -2338,7 +2619,7 @@ function codeSchedules(file, raw) {
 			kind: "schedule",
 			name,
 			file,
-			line: lineOf(text, index),
+			line: lineOf$1(text, index),
 			detail: scheduleDetail(s)
 		});
 	};
@@ -2423,6 +2704,7 @@ const tablesSource = {
 	matches: (file) => /ModelSnapshot\.cs$/i.test(file) || CODE$1.test(file) && !EF_GENERATED.test(file) && !(file.endsWith(".cs") && MIGRATIONS_DIR.test(file)) || /\.(prisma|sql)$/i.test(file),
 	facts(file, text) {
 		if (file.endsWith(".prisma")) return prisma(file, text);
+		const implicit = file.endsWith(".py") ? djangoModels(file, text) : file.endsWith(".go") ? xormModels(file, text) : [];
 		const entityBefore = (index) => {
 			const last = [...text.slice(Math.max(0, index - 12e3), index).matchAll(/EntityTypeBuilder<(\w+)>|IEntityTypeConfiguration<(\w+)>|Entity<(\w+)(?:<[^>]*>)?>\(|Entity\(\s*"(?:[\w.]+\.)?(\w+)"/g)].at(-1);
 			return last ? last[1] ?? last[2] ?? last[3] ?? last[4] : void 0;
@@ -2480,10 +2762,10 @@ const tablesSource = {
 		]);
 		const count = /* @__PURE__ */ new Map();
 		for (const f of found) if (f.detail) count.set(f.detail, (count.get(f.detail) ?? 0) + 1);
-		return found.map((f) => f.detail && count.get(f.detail) === 1 ? {
+		return [...found.map((f) => f.detail && count.get(f.detail) === 1 ? {
 			...f,
 			id: f.detail
-		} : f);
+		} : f), ...implicit];
 	},
 	renameable: ["table"],
 	citation: (f) => citeByName("table", f.name)
@@ -2502,6 +2784,45 @@ function prisma(file, text) {
 			detail: m[1]
 		});
 	}
+	return out;
+}
+const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+const snake = (name) => name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/([A-Z])([A-Z][a-z])/g, "$1_$2").toLowerCase();
+/**
+* Django sem db_table: `class Pedido(models.Model)` no app `loja` (a pasta do models.py ou do pacote models/) é a
+* tabela `loja_pedido`. Modelo abstrato e proxy não têm tabela própria; com db_table, o padrão de cima já pegou.
+*/
+function djangoModels(file, text) {
+	const at = /(?:^|\/)([\w]+)\/models(?:\.py$|\/)/.exec(file);
+	if (!at || !/\bmodels\.Model\b/.test(text)) return [];
+	const out = [];
+	const classes = [...text.matchAll(/^class\s+(\w+)\(([^)]*)\):/gm)];
+	classes.forEach((m, i) => {
+		if (!/\bmodels\.Model\b/.test(m[2])) return;
+		const body = text.slice((m.index ?? 0) + m[0].length, classes[i + 1]?.index ?? text.length);
+		if (/\b(abstract|proxy)\s*=\s*True|\bdb_table\s*=/.test(body)) return;
+		out.push({
+			kind: "table",
+			id: m[1],
+			name: `${at[1]}_${m[1].toLowerCase()}`,
+			file,
+			line: lineOf(text, m.index ?? 0),
+			detail: m[1]
+		});
+	});
+	return out;
+}
+/** xorm (Gitea e afins): `db.RegisterModel(new(AccessToken))` é a tabela `access_token`, o nome em snake_case. */
+function xormModels(file, text) {
+	const out = [];
+	for (const m of text.matchAll(/\bRegisterModel\(\s*new\((\w+)\)/g)) out.push({
+		kind: "table",
+		id: m[1],
+		name: snake(m[1]),
+		file,
+		line: lineOf(text, m.index ?? 0),
+		detail: m[1]
+	});
 	return out;
 }
 
@@ -2527,6 +2848,7 @@ const EXTRACTOR_SOURCES = [
 	errorsSource,
 	integrationsSource,
 	schedulesSource,
+	graphqlSource,
 	routeAccessSource,
 	messageSchemaSource
 ];
@@ -2547,10 +2869,10 @@ function ecosystemOf(file) {
 	if (/\.rb$/.test(f)) return "ruby";
 	if (/\.php$/.test(f)) return "php";
 	if (/\.(tf|template|ya?ml)$/.test(f) || CFN_FILE.test(f)) return "iac";
-	if (/\.(sql|prisma)$/.test(f) || /(^|\/)\.env\.example$/.test(f)) return "contratos";
+	if (/\.(sql|prisma|proto|graphqls?|gql)$/.test(f) || /(^|\/)\.env\.example$/.test(f)) return "contratos";
 }
 
-// ../../../tmp/vvpost-extractors-G6Po1t/vvpost-extractor-php.ts
+// ../../../tmp/vvpost-extractors-nTgzZK/vvpost-extractor-php.ts
 const ECOSYSTEM = "php";
 const MAX = 2e4;
 module.exports = { extractors: { [ECOSYSTEM]: { extract(ctx) {

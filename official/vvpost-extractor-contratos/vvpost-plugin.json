@@ -2,8 +2,8 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-extractor-contratos",
   "name": "Extrator de contratos",
-  "version": "2.0.0",
-  "description": "Lê o que não é de uma linguagem para a documentação do backend: as tabelas e migrations em SQL, o schema do Prisma e as variáveis do .env.example.",
+  "version": "2.1.0",
+  "description": "Lê o que não é de uma linguagem para a documentação do backend: as tabelas e migrations em SQL, o schema do Prisma, os serviços gRPC do .proto, as operações do schema GraphQL e as variáveis do .env.example.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
   "main": "index.js",
@@ -12,21 +12,26 @@
     "extractors": [
       {
         "id": "contratos",
-        "title": "Contratos: SQL, Prisma e .env.example",
+        "title": "Contratos: SQL, Prisma, gRPC, GraphQL e .env.example",
         "kinds": [
           "table",
           "migration",
           "config",
-          "database"
+          "database",
+          "route",
+          "operation"
         ],
         "files": [
-          "**/*.{sql,prisma}",
+          "**/*.{sql,prisma,proto,graphql,graphqls,gql}",
           "**/.env.example"
         ],
         "detect": {
           "files": [
             "*.sql",
             "*.prisma",
+            "*.proto",
+            "*.graphql",
+            "*.graphqls",
             ".env.example"
           ]
         }
