@@ -20,14 +20,42 @@ function lineOf$1(text, index) {
 	}
 	return lo + 1;
 }
-const esc$1 = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /**
 * A citação de um fato: o nome com o tipo na frente (`table:fila`, a forma que o validate confere) ou sozinho, como
 * palavra inteira. `alt` são outras grafias do mesmo nome (a chave `Smtp:Host` como variável `Smtp__Host`).
 */
 function citeByName(kind, name, alt = []) {
-	const names = [name, ...alt].map(esc$1).join("|");
-	return new RegExp(`(?<![\\w.:-])(?:${esc$1(kind)}:)?(?:${names})(?![\\w-]|[.:]\\w)`);
+	const names = [name, ...alt].map(esc).join("|");
+	return new RegExp(`(?<![\\w.:-])(?:${esc(kind)}:)?(?:${names})(?![\\w-]|[.:]\\w)`);
+}
+/** Extensões de arquivo de migration: a página cita a migration pelo arquivo (`0003_x.sql`) tanto quanto pelo nome. */
+const MIGRATION_EXTENSIONS = [
+	"cs",
+	"sql",
+	"js",
+	"ts",
+	"mjs",
+	"cjs",
+	"py",
+	"rb",
+	"go",
+	"java",
+	"kt"
+];
+/** A rota casa com qualquer nome de parâmetro: `/pedidos/{}` acha `/pedidos/{id}`, `/pedidos/:id` e `/pedidos/<id>`. */
+function routeCitation(name) {
+	const parts = (name.includes(" ") ? name.slice(name.indexOf(" ") + 1) : name).split("{}").map(esc);
+	return new RegExp(`(?<![\\w/{}:-])${parts.join("(?:\\{[^}/\\s]*\\}|:[A-Za-z_]\\w*|<[^>/\\s]*>)")}(?![\\w/-])`, "i");
+}
+/**
+* A citação dos tipos que têm forma própria, seja quem for o extrator (o embutido, o oficial do vvpost-plugins ou o
+* padrão do projeto): a rota e a chamada com o parâmetro de qualquer nome, a migration pelo arquivo. Antes o extrator de
+* plugin citava só pelo nome exato, e `GET /x/{id}` ou `0003_x.sql` na página não fechavam a pendência do sync_code.
+*/
+function kindCitation(fact) {
+	if (fact.kind === "route" || fact.kind === "call") return routeCitation(fact.name);
+	if (fact.kind === "migration") return citeByName("migration", fact.name, MIGRATION_EXTENSIONS.map((ext) => `${fact.name}.${ext}`));
 }
 /** Arquivos de código que as fontes embutidas leem. */
 /** Os arquivos do .NET, onde os padrões de classe (`class X : BackgroundService`) fazem sentido. */
@@ -107,6 +135,181 @@ function compileMarkers(markers, issues = []) {
 		issues.push(`facts.access[${i}]: expressão inválida (${err.message})`);
 	}
 	return out;
+}
+
+// packages/extractors/src/statements.ts
+/** A instrução a partir de `from`, até o `;` fora de parênteses, chaves e textos (a cadeia `.MapGet(...).RequireAuthorization()`). */
+function statementAt(text, from) {
+	let depth = 0;
+	let quote = "";
+	for (let i = from; i < text.length && i < from + 6e3; i++) {
+		const c = text[i];
+		if (quote) {
+			if (c === "\\") i++;
+			else if (c === quote) quote = "";
+			continue;
+		}
+		if (c === "\"" || c === "'" || c === "`") quote = c;
+		else if (c === "(" || c === "{" || c === "[") depth++;
+		else if (c === ")" || c === "}" || c === "]") {
+			if (--depth < 0) return text.slice(from, i);
+		} else if (c === ";" && depth === 0) return text.slice(from, i);
+	}
+	return text.slice(from, from + 6e3);
+}
+/** O que vem depois da chamada que abre em `open` (o parêntese): a cadeia `.RequireAuthorization().WithName(...)`. */
+function chainAfterCall(stmt, open) {
+	let depth = 0;
+	for (let i = open; i < stmt.length; i++) if (stmt[i] === "(") depth++;
+	else if (stmt[i] === ")" && --depth === 0) return stmt.slice(i + 1);
+	return "";
+}
+
+// packages/extractors/src/api-versioning.ts
+/**
+* ASP.NET API Versioning (Asp.Versioning, antes Microsoft.AspNetCore.Mvc.Versioning): a rota com o segmento
+* `v{version:apiVersion}` atende cada versão que a ação declara, e o caminho que o cliente chama tem a versão concreta
+* (`/api/v1/pedidos`, como o Swagger com `SubstituteApiVersionInUrl`). Sem isso o segmento virava `v{}` e o catálogo
+* (`/api/v1/...`) e o código pareciam APIs diferentes, com tudo em dobro.
+*
+* De onde vem a versão de uma rota, da mais próxima para a mais geral:
+* - Minimal API: `.MapToApiVersion(2.0)` na cadeia da rota; `.HasApiVersion(...)` ou `.WithApiVersionSet(conjunto)` na
+*   rota; o mesmo no grupo (`MapGroup(...).HasApiVersion(1.0)` / `.WithApiVersionSet(versoes)`, herdado pelos subgrupos).
+* - Controller: `[MapToApiVersion("2.0")]` ou `[ApiVersion("2.0")]` na ação; `[ApiVersion("1.0")]` na classe.
+* - Sem nada disso: as versões declaradas no arquivo; sem nenhuma, o `DefaultApiVersion` do arquivo. Sem ele, a rota
+*   sai com o padrão da biblioteca (1.0) e leva o caminho com a marca `API_VERSION_MARK` (`apiVersionPath`): a leitura do
+*   repositório troca a marca pelo `DefaultApiVersion` configurado em outro arquivo (o fato interno `route-mount` com
+*   `apiVersionDefault`, como o prefixo das montagens; facts/read.ts, mountRoutes).
+*
+* Versão por query string ou header (`QueryStringApiVersionReader`, `HeaderApiVersionReader`) não muda o caminho: o
+* mesmo caminho em duas versões continua uma rota só.
+*/
+const VERSION_PARAM = /\{\w+:apiVersion\}/i;
+/** No lugar da versão, quando ela depende do `DefaultApiVersion` de outro arquivo (minúsculas: o caminho é normalizado). */
+const API_VERSION_MARK = "vvpost-api-version-default";
+/** O padrão da biblioteca (Asp.Versioning: 1.0) no lugar da marca, enquanto o repositório não diz outro. */
+const defaultVersion = (path) => path.split(API_VERSION_MARK).join("1");
+/** O segmento da versão no caminho: `v{version:apiVersion}` → `v1`, uma entrada por versão (sem repetir). Caminho sem o segmento fica como está. */
+function expandApiVersion(path, versions) {
+	if (!VERSION_PARAM.test(path) || !versions.length) return [path];
+	return [...new Set(versions)].map((v) => path.replace(new RegExp(VERSION_PARAM.source, "gi"), v));
+}
+/** Os argumentos separados por vírgula fora de parênteses e textos. */
+function splitArgs(args) {
+	const out = [];
+	let depth = 0;
+	let quote = false;
+	let start = 0;
+	for (let i = 0; i < args.length; i++) {
+		const c = args[i];
+		if (quote) {
+			if (c === "\\") i++;
+			else if (c === "\"") quote = false;
+		} else if (c === "\"") quote = true;
+		else if (c === "(") depth++;
+		else if (c === ")") depth--;
+		else if (c === "," && depth === 0) {
+			out.push(args.slice(start, i).trim());
+			start = i + 1;
+		}
+	}
+	out.push(args.slice(start).trim());
+	return out.filter(Boolean);
+}
+/**
+* Como a versão aparece no caminho, dos argumentos de `ApiVersion(...)`, `HasApiVersion(...)` ou `MapToApiVersion(...)`:
+* `"1.0"`, `1.0`, `1, 0` e `new ApiVersion(1, 0)` → `1`; `"2.1"` → `2.1`; `"2.0-beta"` ou `2, 0, "beta"` → `2-beta`;
+* a versão por data (`"2024-01-15"`) fica como está. Uma variável ou constante (sem o valor no texto) dá null.
+*/
+function versionLabel(args) {
+	let a = args.trim();
+	const inner = /^new\s+(?:[\w.]+\.)?ApiVersion\s*\(([\s\S]*)\)$/.exec(a);
+	if (inner) a = inner[1].trim();
+	const parts = splitArgs(a).filter((p) => !/^\w+\s*=(?!=)/.test(p)).map((p) => p.replace(/^\w+\s*:\s*/, ""));
+	const first = parts.shift();
+	if (!first) return null;
+	let major;
+	let minor;
+	let status;
+	const text = /^"([^"]*)"$/.exec(first)?.[1];
+	if (text !== void 0) {
+		if (/^\d{4}-\d{2}-\d{2}(?:[.-][\w.-]+)?$/.test(text)) return text.toLowerCase();
+		const m = /^(\d+)(?:\.(\d+))?(?:-([\w.-]+))?$/.exec(text);
+		if (!m) return null;
+		[major, minor, status] = [
+			m[1],
+			m[2],
+			m[3]
+		];
+	} else {
+		const m = /^(\d+)(?:\.(\d+))?[dDfFmM]?$/.exec(first);
+		if (!m) return null;
+		[major, minor] = [m[1], m[2]];
+		if (parts[0] && /^\d+$/.test(parts[0])) minor = parts.shift();
+		const s = parts[0] ? /^"([^"]+)"$/.exec(parts[0])?.[1] : void 0;
+		if (s) status = s;
+	}
+	return `${Number(major)}${minor && Number(minor) ? `.${Number(minor)}` : ""}${status ? `-${status.toLowerCase()}` : ""}`;
+}
+/** Os rótulos das chamadas `re` (que termina no `(`) no trecho, com os parênteses equilibrados. */
+function labelsOf(fragment, re) {
+	const out = [];
+	for (const m of fragment.matchAll(re)) {
+		const open = (m.index ?? 0) + m[0].length - 1;
+		const rest = chainAfterCall(fragment.slice(open), 0);
+		const label = versionLabel(fragment.slice(open + 1, fragment.length - rest.length - 1));
+		if (label && !out.includes(label)) out.push(label);
+	}
+	return out;
+}
+const HAS = /\bHas(?:Deprecated)?ApiVersion\s*\(/g;
+const MAP_TO = /\bMapToApiVersion(?:Attribute)?\s*\(/g;
+const ATTRIBUTE = /(?<![\w.]|new\s{1,20})ApiVersion(?:Attribute)?\s*\(/g;
+/** As versões das rotas ASP.NET de um arquivo: o que a rota Minimal API da linha atende e o que vale para o resto. */
+function csharpApiVersions(text) {
+	const found = /\bDefaultApiVersion\s*=\s*(new\s+(?:[\w.]+\.)?ApiVersion\s*\([^)]*\)|ApiVersion\.Default\b)/.exec(text);
+	const configured = found ? /^ApiVersion\.Default$/.test(found[1]) ? "1" : versionLabel(found[1]) ?? void 0 : void 0;
+	const implicit = [configured ?? "vvpost-api-version-default"];
+	if (!/ApiVersion/.test(text)) return {
+		minimal: () => implicit,
+		mvc: () => implicit,
+		...configured && { configured }
+	};
+	const declared = [.../* @__PURE__ */ new Set([...labelsOf(text, HAS), ...labelsOf(text, ATTRIBUTE)])];
+	const fallback = declared.length ? declared : implicit;
+	const sets = /* @__PURE__ */ new Map();
+	for (const m of text.matchAll(/\b(\w+)\s*=\s*[\w.]+\s*\.\s*NewApiVersionSet\s*\(/g)) sets.set(m[1], labelsOf(statementAt(text, m.index ?? 0), HAS));
+	const own = (chain) => [.../* @__PURE__ */ new Set([...labelsOf(chain, HAS), ...[...chain.matchAll(/\bWithApiVersionSet\s*\(\s*(\w+)\s*\)/g)].flatMap((m) => sets.get(m[1]) ?? [])])];
+	const groups = /* @__PURE__ */ new Map();
+	for (const m of text.matchAll(/\b(\w+)\s*=\s*(\w+)\s*\.\s*MapGroup\s*\(/g)) {
+		const stmt = statementAt(text, m.index ?? 0);
+		const versions = own(chainAfterCall(stmt, stmt.indexOf("(", stmt.indexOf("MapGroup"))));
+		groups.set(m[1], versions.length ? versions : groups.get(m[2]) ?? []);
+	}
+	const starts = [0];
+	for (let i = 0; i < text.length; i++) if (text[i] === "\n") starts.push(i + 1);
+	return {
+		minimal(line) {
+			const from = starts[line - 1] ?? 0;
+			const call = /\b(\w+)\s*\.\s*Map(?:Get|Post|Put|Patch|Delete|Methods)\s*\(/.exec(text.slice(from, starts[line] ?? text.length));
+			if (!call) return fallback;
+			const stmt = statementAt(text, from + (call.index ?? 0));
+			const chain = chainAfterCall(stmt, stmt.indexOf("("));
+			const mapped = labelsOf(chain, MAP_TO);
+			if (mapped.length) return mapped;
+			const versions = own(chain);
+			if (versions.length) return versions;
+			const group = groups.get(call[1]);
+			return group?.length ? group : fallback;
+		},
+		mvc(action, cls) {
+			const mapped = [.../* @__PURE__ */ new Set([...labelsOf(action, MAP_TO), ...labelsOf(action, ATTRIBUTE)])];
+			if (mapped.length) return mapped;
+			const versions = labelsOf(cls, ATTRIBUTE);
+			return versions.length ? versions : fallback;
+		},
+		...configured && { configured }
+	};
 }
 
 // packages/extractors/src/http-frameworks.ts
@@ -621,7 +824,9 @@ const lineAt = (text, index) => text.slice(0, index).split("\n").length;
 function httpInText(file, text) {
 	const routes = [];
 	const calls = [];
-	if (/\.cs$/i.test(file)) routes.push(...mvcRoutes(file, text));
+	const versions = /\.cs$/i.test(file) ? csharpApiVersions(text) : null;
+	const paths = (raw, line) => versions ? expandApiVersion(raw, versions.minimal(line)) : [raw];
+	if (versions) routes.push(...mvcRoutes(file, text, versions.mvc));
 	const prefixed = /* @__PURE__ */ new Set();
 	const scoped = scopedRoutes(file, text);
 	for (const r of scoped.routes) {
@@ -638,9 +843,9 @@ function httpInText(file, text) {
 	const scopedLines = new Set(prefixed);
 	for (const r of frameworkRoutes(file, text)) {
 		if (scopedLines.has(r.line)) continue;
-		routes.push({
+		for (const path of paths(r.path, r.line)) routes.push({
 			method: r.method,
-			path: normalizePath(r.path),
+			path: normalizePath(path),
 			file,
 			line: r.line,
 			prefixed: true
@@ -649,13 +854,14 @@ function httpInText(file, text) {
 	}
 	for (const p of ROUTE_PATTERNS) for (const m of text.matchAll(p.re)) {
 		if (p.skip?.(m)) continue;
-		if (prefixed.has(lineAt(text, m.index ?? 0))) continue;
-		const raw = p.path(m);
-		routes.push({
-			method: p.method(m).toUpperCase(),
-			path: normalizePath(raw),
+		const line = lineAt(text, m.index ?? 0);
+		if (prefixed.has(line)) continue;
+		const method = p.method(m).toUpperCase();
+		for (const path of paths(p.path(m), line)) routes.push({
+			method,
+			path: normalizePath(path),
 			file,
-			line: lineAt(text, m.index ?? 0)
+			line
 		});
 	}
 	for (const p of CALL_PATTERNS) for (const m of text.matchAll(p.re)) {
@@ -676,15 +882,16 @@ function httpInText(file, text) {
 	return {
 		routes,
 		calls,
-		mounts: scoped.mounts
+		mounts: scoped.mounts,
+		...versions?.configured && { apiVersionDefault: versions.configured }
 	};
 }
 /**
 * ASP.NET MVC: `[HttpGet("x")]`, `[HttpGet]` (com ou sem `[Route("x")]` na ação), prefixados pelo `[Route]` do
 * controller (`[controller]` vira o nome da classe sem "Controller", `[action]` o do método). Template que começa
-* com `/` ou `~/` ignora o prefixo.
+* com `/` ou `~/` ignora o prefixo. O segmento `v{version:apiVersion}` sai com cada versão da ação (api-versioning.ts).
 */
-function mvcRoutes(file, text) {
+function mvcRoutes(file, text, versionsOf) {
 	const out = [];
 	const lines = text.split("\n");
 	const attrs = (index) => {
@@ -699,10 +906,12 @@ function mvcRoutes(file, text) {
 	};
 	const classes = [...text.matchAll(/^[^\n]*\bclass\s+(\w+)/gm)].map((m) => {
 		const line = lineAt(text, m.index ?? 0) - 1;
-		const route = /\[(?:Route|RoutePrefix)\(\s*@?"([^"]*)"/.exec(attrs(line).block)?.[1] ?? "";
+		const block = attrs(line).block;
+		const route = /\[(?:Route|RoutePrefix)\(\s*@?"([^"]*)"/.exec(block)?.[1] ?? "";
 		return {
 			at: m.index ?? 0,
-			prefix: route.replace(/\[controller\]/gi, m[1].replace(/Controller$/, ""))
+			prefix: route.replace(/\[controller\]/gi, m[1].replace(/Controller$/, "")),
+			block
 		};
 	});
 	for (const m of text.matchAll(/\[Http(Get|Post|Put|Patch|Delete)\b(?:\s*\(\s*(?:(?:template\s*:\s*)?@?"([^"]*)")?[^)]*\))?(?=\s*[,\]])/g)) {
@@ -714,20 +923,15 @@ function mvcRoutes(file, text) {
 		if (!template && !cls?.prefix) continue;
 		if (/^~?\//.test(template)) template = template.replace(/^~/, "");
 		else template = [cls?.prefix ?? "", template].filter(Boolean).join("/");
-		out.push({
+		template = template.replace(/\[action\]/gi, method);
+		for (const path of expandApiVersion(template, versionsOf(block, cls?.block ?? ""))) out.push({
 			method: m[1].toUpperCase(),
-			path: normalizePath(template.replace(/\[action\]/gi, method)),
+			path: normalizePath(path),
 			file,
 			line
 		});
 	}
 	return out;
-}
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** A rota casa com qualquer nome de parâmetro: `/pedidos/{}` acha `/pedidos/{id}` e `/pedidos/:id`. */
-function routeCitation(name) {
-	const parts = (name.includes(" ") ? name.slice(name.indexOf(" ") + 1) : name).split("{}").map(esc);
-	return new RegExp(`(?<![\\w/{}:-])${parts.join("(?:\\{[^}/\\s]*\\}|:[A-Za-z_]\\w*|<[^>/\\s]*>)")}(?![\\w/-])`, "i");
 }
 /** As rotas que o código declara e as chamadas HTTP que ele faz para fora (as mesmas do lint code-route-*). */
 const httpSource = {
@@ -742,13 +946,26 @@ const httpSource = {
 		const http = httpInText(file, text);
 		const seen = /* @__PURE__ */ new Set();
 		const out = [
-			...http.routes.map((r) => ({
-				kind: "route",
-				name: `${r.method} ${r.path}`,
+			...http.routes.map((r) => {
+				const attributes = {
+					...r.scope && { routeScope: r.scope },
+					...r.path.includes("vvpost-api-version-default") && { apiVersionPath: r.path }
+				};
+				return {
+					kind: "route",
+					name: `${r.method} ${defaultVersion(r.path)}`,
+					file,
+					line: r.line,
+					...Object.keys(attributes).length && { attributes }
+				};
+			}),
+			...http.apiVersionDefault ? [{
+				kind: "route-mount",
+				name: `api-version-default ${http.apiVersionDefault}`,
 				file,
-				line: r.line,
-				...r.scope && { attributes: { routeScope: r.scope } }
-			})),
+				line: 1,
+				attributes: { apiVersionDefault: http.apiVersionDefault }
+			}] : [],
 			...http.mounts.map((m) => ({
 				kind: "route-mount",
 				name: `${m.scope} ${m.parent ?? ""} ${m.prefix} ${m.prefixRef ?? ""}`.trim(),
@@ -1065,32 +1282,6 @@ function requirementsIn(text, markers) {
 	}
 	return found;
 }
-/** A instrução a partir de `from`, até o `;` fora de parênteses, chaves e textos (a cadeia `.MapGet(...).RequireAuthorization()`). */
-function statementAt(text, from) {
-	let depth = 0;
-	let quote = "";
-	for (let i = from; i < text.length && i < from + 6e3; i++) {
-		const c = text[i];
-		if (quote) {
-			if (c === "\\") i++;
-			else if (c === quote) quote = "";
-			continue;
-		}
-		if (c === "\"" || c === "'" || c === "`") quote = c;
-		else if (c === "(" || c === "{" || c === "[") depth++;
-		else if (c === ")" || c === "}" || c === "]") {
-			if (--depth < 0) return text.slice(from, i);
-		} else if (c === ";" && depth === 0) return text.slice(from, i);
-	}
-	return text.slice(from, from + 6e3);
-}
-/** A cadeia depois da chamada da rota (sem os argumentos, onde o handler pode ter de tudo). */
-function chainAfterCall(stmt, open) {
-	let depth = 0;
-	for (let i = open; i < stmt.length; i++) if (stmt[i] === "(") depth++;
-	else if (stmt[i] === ")" && --depth === 0) return stmt.slice(i + 1);
-	return "";
-}
 /** As linhas de anotações (`[...]` ou `@...`) coladas a uma linha, acima e abaixo. */
 function annotationBlock(lines, index, below = true) {
 	const isAnn = (l) => /^\s*(\[|@)/.test(l) || /^\s*$/.test(l);
@@ -1147,16 +1338,17 @@ function routeAccessInText(file, raw, markers = []) {
 		const lineText = lines[r.line - 1] ?? "";
 		const offset = lines.slice(0, r.line - 1).reduce((n, l) => n + l.length + 1, 0);
 		let found = { requires: [] };
-		let full = r.path;
+		let full = defaultVersion(r.path);
 		let inherited = false;
 		const minimal = /\b(\w+)\s*\.\s*Map(?:Get|Post|Put|Patch|Delete|Methods)\s*\(/.exec(lineText);
 		if (DOTNET.test(file) && minimal) {
-			const stmt = statementAt(text, offset + (minimal.index ?? 0));
+			const at = offset + (minimal.index ?? 0);
+			const stmt = statementAt(text, at);
 			const group = groups.get(minimal[1]);
 			found = requirementsIn(chainAfterCall(stmt, stmt.indexOf("(")), markers);
 			if (group) {
 				found = merge(group.found, found);
-				if (!r.prefixed) full = joinPath(group.prefix, r.path);
+				if (!r.prefixed) full = joinPath(group.prefix, defaultVersion(r.path));
 				inherited = !!group.inherited;
 			}
 		} else if (/^\s*(\[|@)/.test(lineText)) {
@@ -1172,7 +1364,7 @@ function routeAccessInText(file, raw, markers = []) {
 		}
 		out.push({
 			method: r.method,
-			path: r.path,
+			path: defaultVersion(r.path),
 			full,
 			file,
 			line: r.line,
@@ -2494,19 +2686,6 @@ const messagingSource = {
 };
 
 // packages/extractors/src/migrations.ts
-const MIGRATION_EXTENSIONS = [
-	"cs",
-	"sql",
-	"js",
-	"ts",
-	"mjs",
-	"cjs",
-	"py",
-	"rb",
-	"go",
-	"java",
-	"kt"
-];
 const MIGRATION_FILE = new RegExp(`\\.(${MIGRATION_EXTENSIONS.join("|")})$`, "i");
 /**
 * Migrations: um fato por arquivo de migration (EF Core, Alembic, Knex, Rails, Flyway, golang-migrate), com as
@@ -2534,7 +2713,7 @@ const migrationsSource = {
 			...created.length && { detail: `cria ${[...new Set(created)].join(", ")}` }
 		}];
 	},
-	citation: (f) => citeByName("migration", f.name, MIGRATION_EXTENSIONS.map((ext) => `${f.name}.${ext}`))
+	citation: (f) => kindCitation(f)
 };
 
 // packages/extractors/src/paths.ts
@@ -2601,7 +2780,7 @@ const permissionsSource = {
 			const body = next ? rest.slice(0, next.index) : rest;
 			for (const m of body.matchAll(/\b(?:public\s+)?(?:const|static\s+readonly|static\s+final|val)\s+(?:string\s+|String\s+)?(\w+)\s*(?::\s*String\s*)?=\s*"([\w.:/-]+)"/g)) {
 				if (/prefix/i.test(m[1]) || /[.:/_-]$/.test(m[2])) continue;
-				const label = new RegExp(`\\bnew\\w*\\(\\s*${esc$1(m[1])}\\s*,\\s*"([^"]+)"`).exec(body)?.[1];
+				const label = new RegExp(`\\bnew\\w*\\(\\s*${esc(m[1])}\\s*,\\s*"([^"]+)"`).exec(body)?.[1];
 				out.push({
 					kind: "permission",
 					id: `${c[1]}.${m[1]}`,
