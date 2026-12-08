@@ -78,6 +78,19 @@
           "contratos"
         ]
       }
+    },
+    {
+      "version": "2.2.1",
+      "commit": "417beb297da9fa05a2d685f3da2d81c65e5c5b2d",
+      "path": "official/vvpost-extractor-contratos",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "73a8eb0ba18a23873a27974878461dc27b951fc4a2dc2d5e092379b21169504f",
+      "contributes": {
+        "extractors": [
+          "contratos"
+        ]
+      }
     }
   ]
 }

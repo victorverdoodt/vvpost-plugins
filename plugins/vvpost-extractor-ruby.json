@@ -78,6 +78,19 @@
           "ruby"
         ]
       }
+    },
+    {
+      "version": "2.2.1",
+      "commit": "417beb297da9fa05a2d685f3da2d81c65e5c5b2d",
+      "path": "official/vvpost-extractor-ruby",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "95e723b061e549300de3dead3c32cf72b1001421b3369ff28b6731ee0a93a46d",
+      "contributes": {
+        "extractors": [
+          "ruby"
+        ]
+      }
     }
   ]
 }

@@ -91,6 +91,19 @@
           "node"
         ]
       }
+    },
+    {
+      "version": "2.2.1",
+      "commit": "417beb297da9fa05a2d685f3da2d81c65e5c5b2d",
+      "path": "official/vvpost-extractor-node",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "ad01174b17a85f48dc3231ef97a3c76aa96a86d32be8e39c8cd2bddf0d11fd82",
+      "contributes": {
+        "extractors": [
+          "node"
+        ]
+      }
     }
   ]
 }

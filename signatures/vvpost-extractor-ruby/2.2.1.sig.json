@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "algorithm": "ed25519",
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "plugin": {
+    "id": "vvpost-extractor-ruby",
+    "version": "2.2.1"
+  },
+  "files": {
+    "catalogo.json": "53bc03c68cf0ced6aade2d234de7cb190505f941aef4fe813063815cdce0acb9",
+    "index.js": "0ca1650f2c79b792a73dc3fe75873a4f60ac490bb62755820c94d2880a9fdfba",
+    "vvpost-plugin.json": "e2af50e7912f48dc786a2b1d45f61320155f18d6a8ee6ae2a925e2a96e11a958"
+  },
+  "signature": "a14elNmShQbrtRxEY7ANB7Vhxc9TaOr3MmoS1BV663s6/vFlCFOLMvIvSVMEe6vzuEjkWM36EoYoI+C9TB3xDA=="
+}

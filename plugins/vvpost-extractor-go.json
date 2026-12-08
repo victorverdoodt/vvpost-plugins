@@ -78,6 +78,19 @@
           "go"
         ]
       }
+    },
+    {
+      "version": "2.2.1",
+      "commit": "417beb297da9fa05a2d685f3da2d81c65e5c5b2d",
+      "path": "official/vvpost-extractor-go",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "5e380bddd50f400361ce9d64ddb7572a552b2d6d4b9c7e36db7477570038f4ab",
+      "contributes": {
+        "extractors": [
+          "go"
+        ]
+      }
     }
   ]
 }

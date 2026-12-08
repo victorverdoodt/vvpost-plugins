@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "algorithm": "ed25519",
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "plugin": {
+    "id": "vvpost-extractor-java",
+    "version": "2.2.1"
+  },
+  "files": {
+    "catalogo.json": "5391b4f10639acf820050c21a50342db31240d5bcd3e235a38b299e432b16ff9",
+    "index.js": "6817e36fae01c26b1112312d79b08b3176349e961754ad1f960e26cd6c91d609",
+    "vvpost-plugin.json": "9fc8331b10eaa85e3d3e435f782cea722477fe57b61b2a3cf783e714c3403399"
+  },
+  "signature": "lYgtzOZK/8TCOP5Q1Xu4g5RX8xL48zdDze73ltTwraK9J95pFZnCCCWHnSiV5ktHQFCw6C6P5vYfkEY3Z7UeDw=="
+}
