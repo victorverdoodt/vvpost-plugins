@@ -49,6 +49,7 @@
     <button role="tab" data-tab="repos">Repositórios e regras</button>
     <button role="tab" data-tab="uso">Uso e custo</button>
     <button role="tab" data-tab="conversa">Conversa</button>
+    <button role="tab" data-tab="achados">Achados</button>
   </nav>
 </header>
 <div id="aviso" class="card err" role="alert"></div>
@@ -411,9 +412,72 @@ async function conversaAberta(main, id) {
   repetir(async () => { if (aba === 'conversa' && !document.activeElement?.matches('textarea')) await desenhar() }, 6000)
 }
 
+// ---- Achados -----------------------------------------------------------------------------------------------------
+// O que está errado no workspace aberto (vvpost.findings): teste vermelho ou instável no Histórico, contrato e
+// documentação. Cada achado vira uma execução, com a evidência na issue.
+const podeAchados = () => !!(window.vvpost.findings && vvpost.context() && (vvpost.context().findings || []).length)
+const GRUPOS = [
+  ['history', 'Testes vermelhos ou instáveis (Histórico)', 'Teste'],
+  ['contract', 'Contrato: código × .obk, rota sem cenário, backend', 'Contrato'],
+  ['docs', 'Documentação', 'Documentação']
+]
+const MAX_ISSUE = 19000
+
+/** O texto da issue: o achado, o que fazer e, do Histórico, o relatório da execução como evidência. */
+async function issueDoAchado(f) {
+  const pedido = {
+    history: f.state === 'instavel'
+      ? 'Este teste alterna entre passar e falhar. Ache a causa (no código ou no cenário) e deixe-o estável; não apague nem pule o teste.'
+      : 'Este teste está falhando. Corrija a causa no código; mude o cenário só se o comportamento esperado mudou de propósito.',
+    contract: 'Alinhe o código e o contrato (.obk): o que o código expõe precisa estar no catálogo, com cenário que cobre a rota.',
+    docs: 'Corrija a documentação apontada pelo lint, sem mudar o comportamento do código.'
+  }[f.kind]
+  let texto = [`${f.title}`, '', f.detail, f.file ? `\nArquivo: ${f.file}` : '', '', pedido].join('\n')
+  if (f.kind === 'history' && f.runId) {
+    const ev = await vvpost.findings.evidence(f.id, f.runId).catch((e) => ({ markdown: `(sem a evidência: ${e.message})` }))
+    texto += '\n\n## Evidência (VVPost)\n\n' + ev.markdown
+  }
+  return texto.length > MAX_ISSUE ? texto.slice(0, MAX_ISSUE) + '\n\n… (cortado)' : texto
+}
+
+async function achados(main) {
+  if (!podeAchados()) {
+    pintar(main, el('p', { class: 'muted' }, 'Os achados precisam do VVPost 0.5.4 ou mais novo, que lê o Histórico e o lint do workspace aberto para as páginas de plugin.'))
+    return
+  }
+  const [lista, estado, info] = await Promise.all([vvpost.findings.list(), get('/api/state'), podeRepo() ? vvpost.repo.info().catch(() => null) : null])
+  const repo = el('select', { 'aria-label': 'Repositório' }, estado.repos.map((r) => el('option', { value: r, selected: !!info && r === info.name }, r)))
+  const linha = (f, rotulo) => {
+    const botao = el('button', { class: 'act', onclick: async () => {
+      if (!repo.value) return aviso('Cadastre o repositório primeiro (Repositórios e regras: Enviar o repositório).')
+      botao.disabled = true
+      try {
+        const issue = await issueDoAchado(f)
+        const titulo = `${rotulo}: ${f.title}`.slice(0, 200)
+        const job = await post('/api/jobs', { title: titulo, issue, repo: repo.value })
+        await mostrar('execucoes', job.id)
+        aviso(`Execução #${job.id} criada para ${f.title}.`, true)
+      } catch (e) { botao.disabled = false; falha(e) }
+    } }, 'Virar execução')
+    return el('tr', {}, el('td', {}, el('span', { class: f.severity === 'error' ? 'err' : 'warn' }, f.state === 'instavel' ? 'instável' : f.severity === 'error' ? 'erro' : 'aviso')),
+      el('td', {}, el('div', {}, f.title), el('div', { class: 'muted' }, f.detail), f.file ? el('div', { class: 'muted' }, f.file) : null),
+      el('td', { class: 'muted' }, f.at ? quando(f.at) : ''), el('td', {}, botao))
+  }
+  const partes = [el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Repositório das execuções:'), repo,
+    estado.repos.length ? null : el('span', { class: 'warn' }, 'nenhum cadastrado'))]
+  if (lista.lintError) partes.push(el('p', { class: 'warn' }, 'O lint não rodou: ' + lista.lintError))
+  for (const [kind, titulo, rotulo] of GRUPOS) {
+    if (!(kind in lista)) continue
+    const itens = lista[kind] || []
+    partes.push(el('div', { class: 'card' }, el('b', {}, `${titulo} (${itens.length})`),
+      itens.length ? el('table', {}, el('tbody', {}, itens.map((f) => linha(f, rotulo)))) : el('p', { class: 'muted' }, 'Nada aqui.')))
+  }
+  pintar(main, partes)
+}
+
 const TELAS = {
   execucoes: (main, id) => (id ? execucao(main, id) : execucoes(main)),
-  aovivo: aoVivo, projetos, repos, uso, conversa
+  aovivo: aoVivo, projetos, repos, uso, conversa, achados
 }
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => mostrar(b.dataset.tab))
 

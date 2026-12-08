@@ -36,4 +36,12 @@ dela cria a branch `vvbuilder/job-<id>` no workspace, sem trocar a branch atual 
 ficam no painel Git do VVPost. Para isso, o workspace do seu projeto precisa do conector `vvbuilder` (o segundo jeito
 acima). As permissões do plugin mostram que a página lê o Git e cria branches `vvbuilder/*`.
 
-Precisa do VVPost 0.5.4 ou mais novo (páginas de plugin com o Git do workspace).
+## Achados
+
+A aba **Achados** lista o que está errado no workspace aberto: os testes vermelhos ou instáveis do Histórico do VVPost,
+o que o lint acusa no contrato (rota do código fora do `.obk`, rota sem cenário, backend que mudou) e na documentação.
+**Virar execução** cria uma execução no repositório escolhido com o achado na issue; num teste do Histórico, o relatório
+da execução que falhou vai junto como evidência, sem os segredos. As permissões do plugin mostram que a página lê os
+achados do workspace.
+
+Precisa do VVPost 0.5.4 ou mais novo (páginas de plugin com o Git e os achados do workspace).
