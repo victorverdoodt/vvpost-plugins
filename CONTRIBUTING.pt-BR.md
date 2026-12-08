@@ -5,6 +5,22 @@
 Você precisa do CLI do VVPost (`vvpost`), de um repositório público com o plugin e, de preferência, de uma
 chave de assinatura.
 
+## O caminho curto: `vvpost plugin submit`
+
+Com a chave de assinatura e o [GitHub CLI](https://cli.github.com) logado, faça o push do commit e rode, no
+repositório do plugin:
+
+```sh
+vvpost plugin keygen --out ~/.vvpost/meus-plugins.key   # uma vez
+vvpost plugin submit . --key ~/.vvpost/meus-plugins.key
+```
+
+Ele monta o plugin do commit como o VVPost monta, assina, escreve a entrada (ou põe a versão no fim), o
+`owners/<id>.json` na primeira vez e a assinatura, e abre o pull request pelo seu fork. O resumo vem da
+`description` do `vvpost-plugin.json` (ou `--summary`) e a licença do `package.json` (ou `--license`).
+`--dry-run` só mostra os arquivos; `--index-dir <checkout>` só os escreve num clone deste repositório. Os passos
+abaixo são o que ele faz, para quem prefere fazer à mão.
+
 ## Primeira submissão
 
 1. Crie a chave uma vez e guarde fora do repositório:

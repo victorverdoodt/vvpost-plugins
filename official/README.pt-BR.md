@@ -12,6 +12,7 @@ duas diferenças: o código mora neste repositório e a versão é assinada pela
 official/<id>/
   vvpost-plugin.json   o manifesto (id igual ao nome da pasta)
   catalogo.json        opcional: summary, categories, license, homepage
+  README.md            opcional: o detalhe do plugin no VVPost mostra (sem ele, o índice gera um da entrada)
   package.json         opcional: dependências (com package-lock.json) e o script test
   ...                  o código do plugin
 ```

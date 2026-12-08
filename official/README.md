@@ -12,6 +12,7 @@ one that signs `index.json`), with no entry pull request.
 official/<id>/
   vvpost-plugin.json   the manifest (id equal to the folder name)
   catalogo.json        optional: summary, categories, license, homepage
+  README.md            optional: shown in the plugin details in VVPost (without it, the index generates one from the entry)
   package.json         optional: dependencies (with package-lock.json) and the test script
   ...                  the plugin code
 ```
