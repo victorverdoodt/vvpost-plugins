@@ -1,0 +1,32 @@
+{
+  "id": "vvpost-vvbuilder",
+  "name": "VVBuilder",
+  "summary": "Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, e a conversa com o agente.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "commit": "31ec71736503ce7705d0d28baf175606cb97a50d",
+      "path": "official/vvpost-vvbuilder",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.3",
+      "artifactSha256": "2f0b5d3715a71cec0d32d8fa8c52c41f771d374611815d43ecc3a7356b3ccc92",
+      "contributes": {
+        "pages": [
+          "console"
+        ]
+      }
+    }
+  ]
+}

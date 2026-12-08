@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="plugins" src="https://img.shields.io/badge/plugins-9-7565f0?style=flat-square" />
+  <img alt="plugins" src="https://img.shields.io/badge/plugins-10-7565f0?style=flat-square" />
   <img alt="autores" src="https://img.shields.io/badge/autores-1-7565f0?style=flat-square" />
   <a href="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml"><img alt="index" src="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml/badge.svg" /></a>
   <a href="CONTRIBUTING.pt-BR.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-bem--vindos-2ea44f?style=flat-square" /></a>
@@ -21,7 +21,7 @@
 
 ## Conteúdo
 
-- [⭐ Oficiais](#-oficiais) (9)
+- [⭐ Oficiais](#-oficiais) (10)
 - [Como funciona](#como-funciona)
 - [Enviar um plugin](#enviar-um-plugin)
 
@@ -49,6 +49,8 @@ _Mantidos pela equipe do VVPost em [`official/`](official), montados e assinados
   `v2.2.1` · 🔒 ✍️ · Apache-2.0
 - **[Extrator Ruby](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites p  
   `v2.2.1` · 🔒 ✍️ · Apache-2.0
+- **[VVBuilder](https://github.com/victorverdoodt/vvbuilder-community)** por [@victorverdoodt](https://github.com/victorverdoodt): Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, e a conversa com o agente.  
+  `v0.1.0` · 🔒 ✍️ · Apache-2.0
 
 ## Como funciona
 
