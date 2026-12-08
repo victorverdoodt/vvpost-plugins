@@ -5,8 +5,9 @@ import { createPrivateKey, createPublicKey, sign } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { readmeFor } from './readmes.mjs'
 
-const { values } = parseArgs({ options: { out: { type: 'string', default: 'site' }, name: { type: 'string', default: 'Comunidade' } } })
+const { values } = parseArgs({ options: { out: { type: 'string', default: 'site' }, name: { type: 'string', default: 'Comunidade' }, 'no-readmes': { type: 'boolean', default: false } } })
 const out = values.out
 const CONTEXT = 'vvpost-plugin-index:v1\n'
 
@@ -34,6 +35,20 @@ mkdirSync(out, { recursive: true })
 writeFileSync(join(out, 'index.json'), bytes)
 if (existsSync('signatures')) cpSync('signatures', join(out, 'signatures'), { recursive: true })
 writeFileSync(join(out, '.nojekyll'), '')
+
+// O README de cada versão não retirada (readmes/<id>/<versão>.md), para o detalhe do plugin no app.
+if (!values['no-readmes']) {
+  const counts = { repositorio: 0, gerado: 0 }
+  for (const entry of plugins) {
+    for (const version of entry.versions.filter((v) => !v.yanked)) {
+      const readme = await readmeFor(entry, version)
+      mkdirSync(join(out, 'readmes', entry.id), { recursive: true })
+      writeFileSync(join(out, 'readmes', entry.id, `${version.version}.md`), readme.bytes)
+      counts[readme.from]++
+    }
+  }
+  console.log(`READMEs: ${counts.repositorio} do repositório, ${counts.gerado} gerado(s)`)
+}
 
 const pem = process.env.INDEX_SIGNING_KEY
 if (pem) {
