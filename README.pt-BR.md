@@ -31,24 +31,24 @@
 
 _Mantidos pela equipe do VVPost em [`official/`](official), montados e assinados com a chave da curadoria a cada merge_
 
-- **[Extrator .NET](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código .NET (C#, F#) e o appsettings.json para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por  
-  `v2.1.2` · 🔒 ✍️ · Apache-2.0
-- **[Extrator de contratos](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o que não é de uma linguagem para a documentação do backend: as tabelas e migrations em SQL, o schema do Prisma, os serviços gRPC do .proto, as operações do schema GraphQL e as variáveis do .env.ex  
-  `v2.1.2` · 🔒 ✍️ · Apache-2.0
-- **[Extrator Go](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Go para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos de   
-  `v2.1.2` · 🔒 ✍️ · Apache-2.0
-- **[Extrator IaC](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê a infraestrutura como código para a documentação do backend: os recursos do Terraform e do CloudFormation/SAM (para o C4) e as agendas do EventBridge, Cloud Scheduler e CronJob do Kubernetes, com a  
-  `v2.1.2` · 🔒 ✍️ · Apache-2.0
-- **[Extrator Java](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Java e Kotlin e o application.yml para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por   
-  `v2.1.2` · 🔒 ✍️ · Apache-2.0
-- **[Extrator Node.js](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por   
-  `v2.1.2` · 🔒 ✍️ · Apache-2.0
-- **[Extrator PHP](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código PHP para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos de  
-  `v2.1.2` · 🔒 ✍️ · Apache-2.0
-- **[Extrator Python](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Python para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos  
-  `v2.1.2` · 🔒 ✍️ · Apache-2.0
-- **[Extrator Ruby](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos d  
-  `v2.1.2` · 🔒 ✍️ · Apache-2.0
+- **[Extrator .NET](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código .NET (C#, F#) e o appsettings.json para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permiss  
+  `v2.2.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator de contratos](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o que não é de uma linguagem para a documentação do backend: as tabelas, migrations e enums em SQL, o schema do Prisma, os serviços gRPC do .proto, as operações do GraphQL, as variáveis do .env.exa  
+  `v2.2.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator Go](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Go para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites por  
+  `v2.2.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator IaC](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê a infraestrutura como código para a documentação do backend: Terraform, CloudFormation/SAM, Kubernetes e Helm (para o C4), as agendas, as flags por ambiente, os alertas do Prometheus, os dashboards  
+  `v2.2.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator Java](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Java e Kotlin e o application.yml para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissõ  
+  `v2.2.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator Node.js](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissõ  
+  `v2.2.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator PHP](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código PHP para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites po  
+  `v2.2.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator Python](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Python para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites  
+  `v2.2.0` · 🔒 ✍️ · Apache-2.0
+- **[Extrator Ruby](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites p  
+  `v2.2.0` · 🔒 ✍️ · Apache-2.0
 
 ## Como funciona
 
