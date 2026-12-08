@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>VVBuilder</title>
+<style>
+  :root { --bg:#fff; --fg:#1d1f24; --muted:#5f6672; --line:#d9dde3; --card:#f6f7f9; --accent:#2f6fde; --ok:#1d7a46; --warn:#9a6200; --err:#b3261e; }
+  :root.dark { --bg:#17191d; --fg:#e7e9ee; --muted:#a3aab6; --line:#30343b; --card:#1f2228; --accent:#7aa7ff; --ok:#5cc98b; --warn:#e3b04b; --err:#ff8a80; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; align-items:center; gap:4px; padding:8px 12px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:14px; margin:0 12px 0 0; }
+  nav button { background:none; border:0; color:var(--muted); padding:6px 10px; border-radius:6px; cursor:pointer; font:inherit; }
+  nav button[aria-selected="true"] { color:var(--fg); background:var(--card); font-weight:600; }
+  main { padding:12px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  tr.click { cursor:pointer; } tr.click:hover td { background:var(--card); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:8px; margin-bottom:12px; }
+  .stat b { display:block; font-size:18px; }
+  .muted { color:var(--muted); }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; border:1px solid var(--line); font-size:12px; white-space:nowrap; }
+  .s-done,.s-pronto,.ok { color:var(--ok); } .s-failed,.s-error,.s-gates_failed,.err { color:var(--err); }
+  .s-awaiting_approval,.s-awaiting_answer,.s-awaiting_production,.warn { color:var(--warn); }
+  input, select, textarea { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  textarea { width:100%; min-height:70px; }
+  button.act { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:6px; padding:5px 10px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  pre { white-space:pre-wrap; word-break:break-word; margin:0; font:12px/1.4 ui-monospace, Consolas, monospace; }
+  .events { max-height:320px; overflow:auto; }
+  .msg { border-left:3px solid var(--line); padding:4px 8px; margin:6px 0; }
+  .msg.pessoa { border-color:var(--accent); }
+  #aviso { display:none; margin:12px; }
+  #aviso.on { display:block; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>VVBuilder</h1>
+  <nav role="tablist" aria-label="Seções">
+    <button role="tab" data-tab="execucoes" aria-selected="true">Execuções</button>
+    <button role="tab" data-tab="aovivo">Ao vivo</button>
+    <button role="tab" data-tab="projetos">Projetos</button>
+    <button role="tab" data-tab="repos">Repositórios e regras</button>
+    <button role="tab" data-tab="uso">Uso e custo</button>
+    <button role="tab" data-tab="conversa">Conversa</button>
+  </nav>
+</header>
+<div id="aviso" class="card err" role="alert"></div>
+<main id="conteudo" aria-live="polite"></main>
+<script>
+'use strict'
+// Tudo o que vem da API entra na tela por textContent (el()), nunca como HTML: título de issue é texto de fora.
+const $ = (s, r = document) => r.querySelector(s)
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag)
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === undefined || v === null || v === false) continue
+    if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
+    else if (k === 'class') n.className = v
+    else n.setAttribute(k, v === true ? '' : String(v))
+  }
+  for (const k of kids.flat(Infinity)) if (k !== undefined && k !== null && k !== false) n.append(k instanceof Node ? k : String(k))
+  return n
+}
+/** Troca o conteúdo de n: aceita listas e ignora null/false (o replaceChildren nativo escreveria "null"). */
+function pintar(n, ...kids) {
+  n.replaceChildren(...kids.flat(Infinity).filter((k) => k !== undefined && k !== null && k !== false))
+}
+const STATUS = {
+  queued: 'na fila', running: 'rodando', done: 'concluída', failed: 'falhou', cancelled: 'cancelada', error: 'erro',
+  awaiting_approval: 'aguarda aprovação', awaiting_answer: 'aguarda resposta', awaiting_production: 'aguarda produção',
+  gates_failed: 'gates falharam', conversa: 'conversa', rejected: 'recusada', paused: 'pausada'
+}
+const pill = (s) => el('span', { class: 'pill s-' + s }, STATUS[s] || s)
+const usd = (v) => (v === null || v === undefined ? '–' : '$' + Number(v).toFixed(2))
+const quando = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '–')
+const num = (v) => (v === null || v === undefined ? '–' : Number(v).toLocaleString('pt-BR'))
+
+function aviso(texto) {
+  const a = $('#aviso')
+  a.textContent = texto || ''
+  a.classList.toggle('on', !!texto)
+}
+function falha(e) {
+  if (e && e.code === 'CONNECTOR_MISSING') {
+    aviso('O workspace não tem o conector "vvbuilder". Abra o workspace vvpost do vvbuilder-community, ou importe o contrato (vvpost/openapi/vvbuilder.json) com o id vvbuilder e a baseUrl do orquestrador, como http://localhost:8090.')
+  } else aviso((e && e.message) || String(e))
+}
+
+async function api(method, url, body) {
+  const r = await vvpost.request({ method, url, ...(body !== undefined && { body }) })
+  if (r.status >= 400) {
+    let detalhe = ''
+    try { const d = r.json().detail; detalhe = typeof d === 'string' ? d : JSON.stringify(d) } catch { detalhe = r.body ? String(r.body).slice(0, 300) : '' }
+    throw new Error(`${method} ${url.split('?')[0]}: HTTP ${r.status}${detalhe ? ' – ' + detalhe : ''}`)
+  }
+  aviso('')
+  if (!r.body) return null
+  try { return r.json() } catch { return r.body }
+}
+const get = (u) => api('GET', u)
+const post = (u, b) => api('POST', u, b ?? {})
+
+// Uma aba por vez; o ao vivo e a conversa aberta se atualizam sozinhos enquanto estão na tela.
+let aba = 'execucoes'
+let timer = null
+function repetir(fn, ms) {
+  clearInterval(timer)
+  timer = setInterval(() => { if (!document.hidden) fn().catch(falha) }, ms)
+}
+async function mostrar(nome, ...args) {
+  aba = nome
+  clearInterval(timer)
+  aviso('')
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', String(b.dataset.tab === nome))
+  const main = $('#conteudo')
+  pintar(main, el('p', { class: 'muted' }, 'Carregando…'))
+  try {
+    await TELAS[nome](main, ...args)
+  } catch (e) {
+    pintar(main)
+    falha(e)
+  }
+}
+
+// ---- Execuções ---------------------------------------------------------------------------------------------------
+const filtro = { status: '', repo: '', q: '', page: 0 }
+async function execucoes(main) {
+  const p = new URLSearchParams({ page: String(filtro.page), size: '20', status: filtro.status, repo: filtro.repo, q: filtro.q })
+  const d = await get('/api/jobs/page?' + p)
+  const statusSel = el('select', { 'aria-label': 'Status', onchange: (e) => { filtro.status = e.target.value; filtro.page = 0; mostrar('execucoes') } },
+    el('option', { value: '' }, 'Todos os status'),
+    el('option', { value: 'awaiting_approval,awaiting_answer,awaiting_production', selected: filtro.status.startsWith('awaiting') }, 'Pedem alguém'),
+    Object.keys(STATUS).map((s) => el('option', { value: s, selected: filtro.status === s }, `${STATUS[s]} (${d.counts[s] || 0})`)))
+  const repoSel = el('select', { 'aria-label': 'Repositório', onchange: (e) => { filtro.repo = e.target.value; filtro.page = 0; mostrar('execucoes') } },
+    el('option', { value: '' }, 'Todos os repositórios'), d.repos.map((r) => el('option', { value: r, selected: filtro.repo === r }, r)))
+  const busca = el('input', { type: 'search', placeholder: 'Título ou #número', value: filtro.q, 'aria-label': 'Buscar',
+    onchange: (e) => { filtro.q = e.target.value; filtro.page = 0; mostrar('execucoes') } })
+  const linhas = d.rows.map((j) => el('tr', { class: 'click', tabindex: 0, onclick: () => mostrar('execucoes', j.id), onkeydown: (e) => e.key === 'Enter' && mostrar('execucoes', j.id) },
+    el('td', {}, '#' + j.id), el('td', {}, j.title), el('td', {}, j.repo), el('td', {}, pill(j.status), j.current_step ? el('div', { class: 'muted' }, j.current_step) : null),
+    el('td', {}, j.score ?? '–'), el('td', {}, usd(j.cost_usd)), el('td', {}, quando(j.updated_at))))
+  const paginas = Math.max(1, Math.ceil(d.total / d.size))
+  pintar(main, 
+    el('div', { class: 'row' }, statusSel, repoSel, busca, el('button', { class: 'act primary', onclick: () => novaExecucao(main) }, 'Nova execução')),
+    el('table', {}, el('thead', {}, el('tr', {}, ['#', 'Título', 'Repositório', 'Status', 'Score', 'Custo', 'Atualizada'].map((h) => el('th', {}, h)))), el('tbody', {}, linhas)),
+    d.rows.length ? null : el('p', { class: 'muted' }, 'Nenhuma execução com esse filtro.'),
+    el('div', { class: 'row' },
+      el('button', { class: 'act', disabled: filtro.page === 0, onclick: () => { filtro.page--; mostrar('execucoes') } }, 'Anterior'),
+      el('span', { class: 'muted' }, `Página ${d.page + 1} de ${paginas} · ${d.total} execuções`),
+      el('button', { class: 'act', disabled: d.page + 1 >= paginas, onclick: () => { filtro.page++; mostrar('execucoes') } }, 'Próxima')))
+}
+
+async function novaExecucao(main) {
+  const estado = await get('/api/state')
+  const repo = el('select', { 'aria-label': 'Repositório' }, estado.repos.map((r) => el('option', { value: r }, r)))
+  const agente = el('select', { 'aria-label': 'Agente' }, el('option', { value: '' }, 'Agente padrão'),
+    (estado.agents || []).map((a) => el('option', { value: a.id, disabled: !(a.installed && a.configured) }, a.label || a.id)))
+  const titulo = el('input', { placeholder: 'Título', 'aria-label': 'Título', style: 'flex:1' })
+  const issue = el('textarea', { placeholder: 'O que fazer (a issue)', 'aria-label': 'Descrição' })
+  const aprovacao = el('input', { type: 'checkbox', checked: true, id: 'aprov' })
+  pintar(main, el('div', { class: 'card' },
+    el('h2', {}, 'Nova execução'),
+    estado.repos.length ? null : el('p', { class: 'warn' }, 'Nenhum repositório cadastrado no VVBuilder.'),
+    el('div', { class: 'row' }, repo, agente, titulo), issue,
+    el('div', { class: 'row' }, aprovacao, el('label', { for: 'aprov' }, 'Pedir minha aprovação antes do merge')),
+    el('div', { class: 'row' },
+      el('button', { class: 'act primary', onclick: async () => {
+        const job = await post('/api/jobs', { repo: repo.value, title: titulo.value, issue: issue.value, require_approval: aprovacao.checked, ...(agente.value && { agent: agente.value }) }).catch(falha)
+        if (job) mostrar('execucoes', job.id)
+      } }, 'Criar'),
+      el('button', { class: 'act', onclick: () => mostrar('execucoes') }, 'Voltar'))))
+}
+
+async function execucao(main, id) {
+  const d = await get('/api/jobs/' + id)
+  const j = d.job
+  const nota = el('textarea', { placeholder: 'Comentário (obrigatório para pedir mudança)', 'aria-label': 'Comentário' })
+  const acoes = []
+  if (j.status === 'awaiting_approval') {
+    acoes.push(el('div', { class: 'card' }, el('b', {}, 'Esta execução espera a sua aprovação.'), nota,
+      el('div', { class: 'row' },
+        el('button', { class: 'act primary', onclick: () => decidir(id, { approved: true, note: nota.value }) }, 'Aprovar'),
+        el('button', { class: 'act', onclick: () => decidir(id, { approved: false, changes: true, note: nota.value }) }, 'Pedir mudança'),
+        el('button', { class: 'act', onclick: () => decidir(id, { approved: false, note: nota.value }) }, 'Recusar'))))
+  }
+  if (j.status === 'awaiting_answer') {
+    const resp = el('textarea', { placeholder: 'Resposta ao Planner', 'aria-label': 'Resposta' })
+    acoes.push(el('div', { class: 'card' }, el('b', {}, 'O Planner fez uma pergunta.'), el('pre', {}, (j.result && (j.result.pergunta || j.result.question)) || ''), resp,
+      el('button', { class: 'act primary', onclick: async () => { if (await post(`/api/jobs/${id}/answer`, { answer: resp.value }).catch(falha)) mostrar('execucoes', id) } }, 'Responder')))
+  }
+  const ativo = ['queued', 'running', 'awaiting_approval', 'awaiting_answer'].includes(j.status)
+  const fim = ['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)
+  const pr = j.result && j.result.delivery && j.result.delivery.pr_url
+  pintar(main, 
+    el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => mostrar('execucoes') }, '← Execuções'),
+      ativo ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/cancel`).catch(falha)) mostrar('execucoes', id) } }, 'Cancelar') : null,
+      fim ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/retry`).catch(falha)) mostrar('execucoes', id) } }, 'Tentar de novo') : null),
+    el('h2', {}, `#${j.id} ${j.title}`),
+    el('div', { class: 'row' }, pill(j.status), el('span', { class: 'muted' }, j.repo), j.agent ? el('span', { class: 'muted' }, 'agente ' + j.agent) : null,
+      j.current_step ? el('span', { class: 'muted' }, 'passo ' + j.current_step) : null, j.score != null ? el('span', {}, 'score ' + j.score) : null,
+      pr ? el('span', {}, 'PR: ', el('code', {}, pr)) : null),
+    acoes,
+    el('div', { class: 'card' }, el('b', {}, 'Pedido'), el('pre', {}, j.issue || '')),
+    el('div', { class: 'card' }, el('b', {}, 'Passos'), el('table', {}, el('tbody', {}, d.tasks.map((t) => el('tr', {},
+      el('td', {}, t.key), el('td', {}, pill(t.status)), el('td', { class: 'muted' }, t.worker || ''), el('td', { class: 'err' }, t.error || '')))))),
+    el('div', { class: 'card' }, el('b', {}, 'Eventos'), el('div', { class: 'events' }, d.events.slice(-200).map((e) =>
+      el('div', {}, el('span', { class: 'muted' }, `${quando(e.at)} ${e.step || ''} `), el('pre', {}, e.text))))))
+  if (ativo) repetir(async () => { if (aba === 'execucoes') await execucao(main, id) }, 8000)
+}
+async function decidir(id, corpo) {
+  if (await post(`/api/jobs/${id}/decision`, { by: 'vvpost', ...corpo }).catch(falha)) mostrar('execucoes', id)
+}
+
+// ---- Ao vivo -----------------------------------------------------------------------------------------------------
+async function aoVivo(main) {
+  const desenhar = async () => {
+    const d = await vvpost.call('aoVivo')
+    const tabela = (rows) => rows.length ? el('table', {}, el('tbody', {}, rows.map((j) => el('tr', { class: 'click', onclick: () => mostrar('execucoes', j.id) },
+      el('td', {}, '#' + j.id), el('td', {}, j.title), el('td', {}, j.repo), el('td', {}, pill(j.status)), el('td', { class: 'muted' }, j.current_step || '')))))
+      : el('p', { class: 'muted' }, 'Nada agora.')
+    pintar(main, 
+      el('div', { class: 'grid' },
+        el('div', { class: 'card stat' }, el('b', {}, d.workers.filter((w) => w.online).length), 'workers online'),
+        el('div', { class: 'card stat' }, el('b', {}, d.rodando.length), 'rodando ou na fila'),
+        el('div', { class: 'card stat' }, el('b', { class: d.esperando.length ? 'warn' : '' }, d.esperando.length), 'esperam alguém')),
+      el('div', { class: 'card' }, el('b', {}, 'Esperam alguém'), tabela(d.esperando)),
+      el('div', { class: 'card' }, el('b', {}, 'Rodando'), tabela(d.rodando)),
+      el('div', { class: 'card' }, el('b', {}, 'Workers e agentes'),
+        el('div', {}, d.workers.length ? d.workers.map((w) => el('div', {}, el('span', { class: w.online ? 'ok' : 'muted' }, w.online ? '● ' : '○ '), w.name, el('span', { class: 'muted' }, ' visto ' + quando(w.last_seen))))
+          : el('p', { class: 'muted' }, 'Nenhum worker conectado. Suba a pilha com ./setup.sh --local.')),
+        el('div', { class: 'row' }, d.agentes.map((a) => el('span', { class: 'pill ' + (a.pronto ? 'ok' : 'muted'), title: a.nota || '' }, a.label || a.id)))),
+      el('p', { class: 'muted' }, 'Atualiza a cada 5 s.'))
+  }
+  await desenhar()
+  repetir(async () => { if (aba === 'aovivo') await desenhar() }, 5000)
+}
+
+// ---- Projetos ----------------------------------------------------------------------------------------------------
+async function projetos(main, id) {
+  if (id) return projeto(main, id)
+  const [lista, estado] = await Promise.all([get('/api/projetos?limit=50'), get('/api/state')])
+  const repo = el('select', { 'aria-label': 'Repositório' }, estado.repos.map((r) => el('option', { value: r }, r)))
+  const objetivo = el('textarea', { placeholder: 'Objetivo do projeto (o que entregar)', 'aria-label': 'Objetivo' })
+  const teto = el('input', { type: 'number', min: 1, max: 5000, value: 20, 'aria-label': 'Teto em US$', style: 'width:90px' })
+  pintar(main, 
+    el('table', {}, el('thead', {}, el('tr', {}, ['#', 'Objetivo', 'Repositório', 'Status', 'Itens', 'Gasto / teto'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, lista.map((p) => el('tr', { class: 'click', onclick: () => mostrar('projetos', p.id) },
+        el('td', {}, '#' + p.id), el('td', {}, String(p.objetivo || '').slice(0, 120)), el('td', {}, p.repo), el('td', {}, pill(p.status)),
+        el('td', {}, `${p.feitos}/${p.total}`), el('td', {}, `${usd(p.gasto_usd)} / ${usd(p.teto_usd)}`))))),
+    lista.length ? null : el('p', { class: 'muted' }, 'Nenhum projeto ainda.'),
+    el('div', { class: 'card' }, el('b', {}, 'Novo projeto'), objetivo,
+      el('div', { class: 'row' }, repo, el('label', {}, 'Teto US$ ', teto),
+        el('button', { class: 'act primary', onclick: async () => {
+          const p = await post('/api/projetos', { repo: repo.value, objetivo: objetivo.value, teto_usd: Number(teto.value) }).catch(falha)
+          if (p) mostrar('projetos', p.id)
+        } }, 'Criar'))))
+}
+async function projeto(main, id) {
+  const p = await get('/api/projetos/' + id)
+  const parado = ['parado', 'pausado', 'paused'].includes(p.status)
+  pintar(main, 
+    el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => mostrar('projetos') }, '← Projetos'),
+      parado ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/projetos/${id}/retomar`).catch(falha)) mostrar('projetos', id) } }, 'Retomar') : null,
+      !['concluido', 'cancelado', 'cancelled', 'done'].includes(p.status) ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/projetos/${id}/cancelar`).catch(falha)) mostrar('projetos', id) } }, 'Cancelar') : null),
+    el('h2', {}, `Projeto #${p.id}`),
+    el('div', { class: 'row' }, pill(p.status), el('span', { class: 'muted' }, p.repo), el('span', {}, `${p.feitos}/${p.total} itens`), el('span', {}, `${usd(p.gasto_usd)} de ${usd(p.teto_usd)}`)),
+    el('div', { class: 'card' }, el('pre', {}, p.objetivo || '')),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Item', 'Título', 'Status', 'Execução'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, (p.itens || []).map((i) => el('tr', {}, el('td', {}, i.id), el('td', {}, i.titulo || i.title || ''), el('td', {}, pill(i.status)),
+        el('td', {}, i.job ? el('a', { href: '#', onclick: (e) => { e.preventDefault(); mostrar('execucoes', i.job) } }, '#' + i.job) : '–'))))))
+}
+
+// ---- Repositórios e regras ---------------------------------------------------------------------------------------
+async function repos(main, nome) {
+  const lista = await get('/api/repos')
+  const partes = [el('table', {}, el('thead', {}, el('tr', {}, ['Repositório', 'GitHub', 'Workspace VVPost', 'Execuções', ''].map((h) => el('th', {}, h)))),
+    el('tbody', {}, lista.map((r) => el('tr', {}, el('td', {}, r.name), el('td', { class: 'muted' }, r.full_name || ''),
+      el('td', { class: 'muted' }, [r.vvpost_workspace, r.vvpost_project, r.vvpost_environment].filter(Boolean).join(' · ')), el('td', {}, num(r.jobs)),
+      el('td', {}, el('button', { class: 'act', onclick: () => mostrar('repos', r.name) }, 'Regras'))))))]
+  if (!lista.length) partes.push(el('p', { class: 'muted' }, 'Nenhum repositório cadastrado. O cadastro vem da conexão do GitHub (POST /api/repos).'))
+  if (nome) {
+    const regras = await get(`/api/repos/${encodeURIComponent(nome)}/memory`)
+    const texto = el('textarea', { placeholder: 'Uma regra que vale em toda execução deste repositório', 'aria-label': 'Nova regra' })
+    const ativas = (regras.entries || []).filter((m) => !m.valid_to)
+    const linha = (m) => el('li', {}, m.text, el('span', { class: 'muted' }, ` – ${m.author || 'esteira'}, ${quando(m.created_at)} `),
+      el('button', { class: 'act', onclick: async () => { if (await api('DELETE', `/api/memory/${m.id}?by=vvpost`).catch(falha) !== undefined) mostrar('repos', nome) } }, 'Encerrar'))
+    const convencoes = ativas.filter((m) => m.kind === 'convencao')
+    const aprendido = ativas.filter((m) => m.kind !== 'convencao')
+    partes.push(el('div', { class: 'card' }, el('b', {}, 'Regras de ' + nome),
+      convencoes.length ? el('ul', {}, convencoes.map(linha)) : el('p', { class: 'muted' }, 'Nenhuma regra escrita pela equipe ainda.'),
+      aprendido.length ? [el('b', {}, 'O que a esteira aprendeu'), el('ul', {}, aprendido.map(linha))] : null,
+      texto, el('button', { class: 'act primary', onclick: async () => {
+        if (await post(`/api/repos/${encodeURIComponent(nome)}/memory`, { text: texto.value, by: 'vvpost' }).catch(falha)) mostrar('repos', nome)
+      } }, 'Adicionar regra')))
+  }
+  pintar(main, partes)
+}
+
+// ---- Uso e custo -------------------------------------------------------------------------------------------------
+let dias = 30
+async function uso(main) {
+  const d = await get('/api/usage?days=' + dias)
+  const soma = (k) => d.series.reduce((s, x) => s + (Number(x[k]) || 0), 0)
+  const quebra = (titulo, rows) => el('div', { class: 'card' }, el('b', {}, titulo), !rows.length ? el('p', { class: 'muted' }, 'Sem uso no período.') : el('table', {},
+    el('thead', {}, el('tr', {}, ['', 'Execuções', 'Rodadas', 'Custo', 'Tokens entrada', 'Tokens saída'].map((h) => el('th', {}, h)))),
+    el('tbody', {}, rows.map((r) => el('tr', {}, el('td', {}, r.key || '–'), el('td', {}, num(r.jobs)), el('td', {}, num(r.runs)), el('td', {}, usd(r.cost_usd)), el('td', {}, num(r.tokens_in)), el('td', {}, num(r.tokens_out)))))))
+  const max = Math.max(0.0001, ...d.series.map((x) => Number(x.cost_usd) || 0))
+  pintar(main, 
+    el('div', { class: 'row' }, el('select', { 'aria-label': 'Período', onchange: (e) => { dias = Number(e.target.value); mostrar('uso') } },
+      [7, 30, 90].map((n) => el('option', { value: n, selected: n === dias }, `Últimos ${n} dias`)))),
+    el('div', { class: 'grid' },
+      el('div', { class: 'card stat' }, el('b', {}, usd(soma('cost_usd'))), 'custo'),
+      el('div', { class: 'card stat' }, el('b', {}, num(soma('runs'))), 'rodadas de agente'),
+      el('div', { class: 'card stat' }, el('b', {}, num(soma('tokens_in'))), 'tokens de entrada'),
+      el('div', { class: 'card stat' }, el('b', {}, num(soma('tokens_out'))), 'tokens de saída')),
+    el('div', { class: 'card' }, el('b', {}, 'Custo por dia'), d.series.length ? null : el('p', { class: 'muted' }, 'Sem uso no período.'), el('table', {}, el('tbody', {}, d.series.map((x) => el('tr', {},
+      el('td', { style: 'width:90px' }, x.day), el('td', {}, el('div', { style: `height:10px;border-radius:3px;background:var(--accent);width:${Math.max(1, Math.round(100 * (Number(x.cost_usd) || 0) / max))}%`, title: usd(x.cost_usd) })),
+      el('td', { style: 'width:70px' }, usd(x.cost_usd))))))),
+    quebra('Por agente', d.by_agent), quebra('Por repositório', d.by_repo), quebra('Por passo', d.by_step))
+}
+
+// ---- Conversa ----------------------------------------------------------------------------------------------------
+async function conversa(main, id) {
+  if (id) return conversaAberta(main, id)
+  const [lista, estado] = await Promise.all([get('/api/conversas?limit=50'), get('/api/state')])
+  const repo = el('select', { 'aria-label': 'Repositório' }, estado.repos.map((r) => el('option', { value: r }, r)))
+  const modo = el('select', { 'aria-label': 'Modo' }, el('option', { value: 'edicao' }, 'Pode editar'), el('option', { value: 'leitura' }, 'Só leitura'))
+  const msg = el('textarea', { placeholder: 'Primeira mensagem', 'aria-label': 'Mensagem' })
+  pintar(main, 
+    el('div', { class: 'card' }, el('b', {}, 'Nova conversa'), el('div', { class: 'row' }, repo, modo), msg,
+      el('button', { class: 'act primary', onclick: async () => {
+        const c = await post('/api/conversas', { repo: repo.value, modo: modo.value, mensagem: msg.value, por: 'vvpost' }).catch(falha)
+        if (c) mostrar('conversa', c.id)
+      } }, 'Começar')),
+    el('table', {}, el('tbody', {}, lista.map((c) => el('tr', { class: 'click', onclick: () => mostrar('conversa', c.id) },
+      el('td', {}, '#' + c.id), el('td', {}, c.titulo || '(sem título)'), el('td', {}, c.repo), el('td', {}, pill(c.status)), el('td', { class: 'muted' }, quando(c.atualizada)))))),
+    lista.length ? null : el('p', { class: 'muted' }, 'Nenhuma conversa ainda.'))
+}
+async function conversaAberta(main, id) {
+  const desenhar = async () => {
+    const c = await get('/api/conversas/' + id)
+    const texto = el('textarea', { placeholder: 'Mensagem', 'aria-label': 'Mensagem' })
+    const aberta = !['done', 'cancelled', 'fechada'].includes(c.status)
+    pintar(main, 
+      el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => mostrar('conversa') }, '← Conversas'),
+        aberta ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/conversas/${id}/virar-job`).catch(falha)) desenhar().catch(falha) } }, 'Virar execução') : null,
+        aberta ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/conversas/${id}/encerrar`).catch(falha)) desenhar().catch(falha) } }, 'Encerrar') : null),
+      el('h2', {}, `#${c.id} ${c.titulo || ''}`),
+      el('div', { class: 'row' }, pill(c.status), el('span', { class: 'muted' }, c.repo), c.diff_stat ? el('code', {}, c.diff_stat) : null),
+      el('div', {}, (c.mensagens || []).map((m) => el('div', { class: 'msg ' + (m.autor === 'pessoa' ? 'pessoa' : '') },
+        el('div', { class: 'muted' }, `${m.autor}${m.por ? ' (' + m.por + ')' : ''} · ${quando(m.at)}`), el('pre', {}, m.texto)))),
+      aberta ? el('div', { class: 'card' }, texto, el('button', { class: 'act primary', onclick: async () => {
+        if (await post(`/api/conversas/${id}/mensagens`, { texto: texto.value, por: 'vvpost' }).catch(falha)) desenhar().catch(falha)
+      } }, 'Enviar')) : null)
+  }
+  await desenhar()
+  repetir(async () => { if (aba === 'conversa' && !document.activeElement?.matches('textarea')) await desenhar() }, 6000)
+}
+
+const TELAS = {
+  execucoes: (main, id) => (id ? execucao(main, id) : execucoes(main)),
+  aovivo: aoVivo, projetos, repos, uso, conversa
+}
+for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => mostrar(b.dataset.tab))
+
+// O contexto chega logo depois de abrir e de novo a cada troca de ambiente: a aba aberta recarrega no ambiente novo.
+vvpost.onContext((ctx) => {
+  document.documentElement.classList.toggle('dark', ctx.colorScheme === 'dark')
+  mostrar(aba)
+})
+</script>
+</body>
+</html>

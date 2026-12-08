@@ -30,7 +30,7 @@ export async function rawGithub(repository, commit, file) {
   }
 }
 
-const KIND = { nodes: 'nó', adapters: 'protocolo', exporters: 'exportador', publishers: 'publicador', extractors: 'extrator', iconPacks: 'ícones' }
+const KIND = { nodes: 'nó', adapters: 'protocolo', exporters: 'exportador', publishers: 'publicador', extractors: 'extrator', iconPacks: 'ícones', pages: 'página' }
 
 /** README gerado para o plugin que não tem um: nome, resumo (a description inteira do manifesto), o que traz e pede. */
 export function generatedReadme(entry, version, manifest) {
