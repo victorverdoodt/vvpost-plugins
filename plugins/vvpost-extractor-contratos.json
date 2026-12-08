@@ -1,7 +1,7 @@
 {
   "id": "vvpost-extractor-contratos",
   "name": "Extrator de contratos",
-  "summary": "Lê o que não é de uma linguagem para a documentação do backend: as tabelas e migrations em SQL, o schema do Prisma, os serviços gRPC do .proto, as operações do schema GraphQL e as variáveis do .env.ex",
+  "summary": "Lê o que não é de uma linguagem para a documentação do backend: as tabelas, migrations e enums em SQL, o schema do Prisma, os serviços gRPC do .proto, as operações do GraphQL, as variáveis do .env.exa",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -60,6 +60,19 @@
       "build": "none",
       "apiVersion": 1,
       "artifactSha256": "e219b3aaf397cda6de65d6a340f12a5c62a4881f088f2eedd379708032c82322",
+      "contributes": {
+        "extractors": [
+          "contratos"
+        ]
+      }
+    },
+    {
+      "version": "2.2.0",
+      "commit": "c1881dfdd1988387cd166adc7f3d7db50087d820",
+      "path": "official/vvpost-extractor-contratos",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "18fa672363ad7c0a3cb517b0081666061cfa20210ed043a764f75b0c59f60603",
       "contributes": {
         "extractors": [
           "contratos"

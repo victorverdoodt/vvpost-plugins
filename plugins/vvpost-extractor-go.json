@@ -1,7 +1,7 @@
 {
   "id": "vvpost-extractor-go",
   "name": "Extrator Go",
-  "summary": "Lê o código Go para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos de ",
+  "summary": "Lê o código Go para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites por",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -60,6 +60,19 @@
       "build": "none",
       "apiVersion": 1,
       "artifactSha256": "d9fbc4a1ecf84b74736c62eb84f7de3041c38a331c77416d328c27e73c54b08c",
+      "contributes": {
+        "extractors": [
+          "go"
+        ]
+      }
+    },
+    {
+      "version": "2.2.0",
+      "commit": "c1881dfdd1988387cd166adc7f3d7db50087d820",
+      "path": "official/vvpost-extractor-go",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "b59351b9cf8744756e0801ccda0384f8f14b23b2b8883db52be99caaa208772e",
       "contributes": {
         "extractors": [
           "go"

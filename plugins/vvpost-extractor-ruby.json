@@ -1,7 +1,7 @@
 {
   "id": "vvpost-extractor-ruby",
   "name": "Extrator Ruby",
-  "summary": "Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos d",
+  "summary": "Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites p",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -60,6 +60,19 @@
       "build": "none",
       "apiVersion": 1,
       "artifactSha256": "40803d01761176cde126c7112828da46df59b5a6e52b4a3642ce13b84f9f1c70",
+      "contributes": {
+        "extractors": [
+          "ruby"
+        ]
+      }
+    },
+    {
+      "version": "2.2.0",
+      "commit": "c1881dfdd1988387cd166adc7f3d7db50087d820",
+      "path": "official/vvpost-extractor-ruby",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "702108099db761443a339b245f6f4a9b299ec1d0df6d62050fbfe58c69ac6e32",
       "contributes": {
         "extractors": [
           "ruby"

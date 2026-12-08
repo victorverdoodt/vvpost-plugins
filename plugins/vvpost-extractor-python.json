@@ -1,7 +1,7 @@
 {
   "id": "vvpost-extractor-python",
   "name": "Extrator Python",
-  "summary": "Lê o código Python para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos",
+  "summary": "Lê o código Python para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -73,6 +73,19 @@
       "build": "none",
       "apiVersion": 1,
       "artifactSha256": "ce6081f58fe62f35ef5c46753d737c1439309a836dad2bf3b0de8f2ddeec3bb4",
+      "contributes": {
+        "extractors": [
+          "python"
+        ]
+      }
+    },
+    {
+      "version": "2.2.0",
+      "commit": "c1881dfdd1988387cd166adc7f3d7db50087d820",
+      "path": "official/vvpost-extractor-python",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "9f6eb14040ebf17ddebf131875828e8f0dd0234fe3c97c267fa0cfa2c96f3a33",
       "contributes": {
         "extractors": [
           "python"

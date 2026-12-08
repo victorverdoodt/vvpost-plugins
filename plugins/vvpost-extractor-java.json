@@ -1,7 +1,7 @@
 {
   "id": "vvpost-extractor-java",
   "name": "Extrator Java",
-  "summary": "Lê o código Java e Kotlin e o application.yml para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por ",
+  "summary": "Lê o código Java e Kotlin e o application.yml para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissõ",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -73,6 +73,19 @@
       "build": "none",
       "apiVersion": 1,
       "artifactSha256": "1b36b25428cd8bbdfb685b43f6d0fed35e026cdff7a49f985f01bedb5441ab69",
+      "contributes": {
+        "extractors": [
+          "java"
+        ]
+      }
+    },
+    {
+      "version": "2.2.0",
+      "commit": "c1881dfdd1988387cd166adc7f3d7db50087d820",
+      "path": "official/vvpost-extractor-java",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "700c45135a3aae9c289a41e22afde95e9e59ae9cff7af48fcb267e6c99f8f00e",
       "contributes": {
         "extractors": [
           "java"

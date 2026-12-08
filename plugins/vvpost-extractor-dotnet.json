@@ -1,7 +1,7 @@
 {
   "id": "vvpost-extractor-dotnet",
   "name": "Extrator .NET",
-  "summary": "Lê o código .NET (C#, F#) e o appsettings.json para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por",
+  "summary": "Lê o código .NET (C#, F#) e o appsettings.json para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permiss",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -73,6 +73,19 @@
       "build": "none",
       "apiVersion": 1,
       "artifactSha256": "afa762c7f3ea8a8a59b6b0217d62d436153fe3727d53794bff6717be9150a00b",
+      "contributes": {
+        "extractors": [
+          "dotnet"
+        ]
+      }
+    },
+    {
+      "version": "2.2.0",
+      "commit": "c1881dfdd1988387cd166adc7f3d7db50087d820",
+      "path": "official/vvpost-extractor-dotnet",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "9339f05172f2ac22cc01fa300fecd22646f00173d0fdac625a66d8fcce1e4179",
       "contributes": {
         "extractors": [
           "dotnet"

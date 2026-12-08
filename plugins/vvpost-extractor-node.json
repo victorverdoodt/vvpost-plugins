@@ -1,7 +1,7 @@
 {
   "id": "vvpost-extractor-node",
   "name": "Extrator Node.js",
-  "summary": "Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por ",
+  "summary": "Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissõ",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -73,6 +73,19 @@
       "build": "none",
       "apiVersion": 1,
       "artifactSha256": "74bd896ac9ad6bb515bab7570d5988f543eff542c6432723eb2ed16282f41b54",
+      "contributes": {
+        "extractors": [
+          "node"
+        ]
+      }
+    },
+    {
+      "version": "2.2.0",
+      "commit": "c1881dfdd1988387cd166adc7f3d7db50087d820",
+      "path": "official/vvpost-extractor-node",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "cb1b98559ffb696a2b13b7c81f2d22162217c7e4426eb4c77880ebc0e4142a2e",
       "contributes": {
         "extractors": [
           "node"
