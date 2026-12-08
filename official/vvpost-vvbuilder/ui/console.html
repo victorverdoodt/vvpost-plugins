@@ -82,10 +82,14 @@ const usd = (v) => (v === null || v === undefined ? '–' : '$' + Number(v).toFi
 const quando = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '–')
 const num = (v) => (v === null || v === undefined ? '–' : Number(v).toLocaleString('pt-BR'))
 
-function aviso(texto) {
+/** Mensagem no topo: erro (padrão) ou, com ok, o resultado de uma ação que deu certo. */
+function aviso(texto, ok) {
   const a = $('#aviso')
   a.textContent = texto || ''
   a.classList.toggle('on', !!texto)
+  a.classList.toggle('err', !ok)
+  a.classList.toggle('ok', !!ok)
+  a.setAttribute('role', ok ? 'status' : 'alert')
 }
 function falha(e) {
   if (e && e.code === 'CONNECTOR_MISSING') {
@@ -197,6 +201,12 @@ async function execucao(main, id) {
   const ativo = ['queued', 'running', 'awaiting_approval', 'awaiting_answer'].includes(j.status)
   const fim = ['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)
   const pr = j.result && j.result.delivery && j.result.delivery.pr_url
+  const volta = j.result && j.result.delivery && j.result.delivery.vvpost
+  if (volta && podeRepo()) {
+    acoes.push(el('div', { class: 'card' }, el('b', {}, `A branch ${volta.branch} está pronta para o workspace.`),
+      el('p', { class: 'muted' }, 'Ela entra no repositório aberto no VVPost sem trocar a branch atual nem mexer nos arquivos. O push e o PR ficam no painel Git.'),
+      el('button', { class: 'act primary', onclick: () => trazer(id, volta.branch) }, 'Trazer a branch')))
+  }
   pintar(main, 
     el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => mostrar('execucoes') }, '← Execuções'),
       ativo ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/cancel`).catch(falha)) mostrar('execucoes', id) } }, 'Cancelar') : null,
@@ -212,6 +222,12 @@ async function execucao(main, id) {
     el('div', { class: 'card' }, el('b', {}, 'Eventos'), el('div', { class: 'events' }, d.events.slice(-200).map((e) =>
       el('div', {}, el('span', { class: 'muted' }, `${quando(e.at)} ${e.step || ''} `), el('pre', {}, e.text))))))
   if (ativo) repetir(async () => { if (aba === 'execucoes') await execucao(main, id) }, 8000)
+}
+async function trazer(id, branch) {
+  try {
+    const r = await vvpost.repo.receive(`/api/jobs/${id}/vvpost`, { branch })
+    aviso(`Branch ${r.branch} no workspace (${r.head.slice(0, 10)}). Troque para ela ou faça o push pelo painel Git.`, true)
+  } catch (e) { falha(e) }
 }
 async function decidir(id, corpo) {
   if (await post(`/api/jobs/${id}/decision`, { by: 'vvpost', ...corpo }).catch(falha)) mostrar('execucoes', id)
@@ -277,13 +293,45 @@ async function projeto(main, id) {
 }
 
 // ---- Repositórios e regras ---------------------------------------------------------------------------------------
+/** vvpost.repo só existe no VVPost que traz o Git do workspace às páginas, e com repo no manifesto. */
+const podeRepo = () => !!(window.vvpost.repo && vvpost.context() && vvpost.context().repo)
+
+/** O workspace aberto no VVPost como repositório do VVBuilder: cadastra e manda o que mudou desde a última vez. */
+async function enviarWorkspace(info) {
+  const nome = info.name
+  await post('/api/repos/vvpost', { name: nome, default_branch: info.defaultBranch || 'main', ...(info.remote && { remote: info.remote }) })
+  const estado = await get(`/api/repos/${encodeURIComponent(nome)}/vvpost`)
+  const url = `/api/repos/${encodeURIComponent(nome)}/vvpost`
+  let r
+  try {
+    r = await vvpost.repo.send(url, { ref: estado.default_branch, since: estado.head })
+  } catch (e) {
+    if (!/HTTP 409/.test(String(e && e.message))) throw e
+    r = await vvpost.repo.send(url, { ref: estado.default_branch }) // a corrente quebrou (rebase, outra história): vai tudo
+  }
+  return (r.parts ? `${nome}: ${r.ref} @ ${r.head.slice(0, 10)} enviado (${num(r.bytes)} bytes${r.since ? ', só o que mudou' : ''}).`
+    : `${nome}: o VVBuilder já tem ${r.ref} @ ${r.head.slice(0, 10)}.`)
+}
+
+async function cartaoWorkspace() {
+  if (!podeRepo()) return null
+  const info = await vvpost.repo.info().catch((e) => ({ erro: e.message }))
+  if (info.erro) return el('div', { class: 'card' }, el('b', {}, 'Este workspace'), el('p', { class: 'muted' }, info.erro))
+  return el('div', { class: 'card' }, el('b', {}, `Este workspace: ${info.name}`),
+    el('p', { class: 'muted' }, `Branch ${info.branch || '(sem branch)'}, principal ${info.defaultBranch || '–'}`,
+      info.changes ? `, ${info.changes} arquivo(s) sem commit (não vão)` : '', '. O VVBuilder recebe o histórico commitado da principal, sem GitHub.'),
+    el('button', { class: 'act primary', onclick: async () => {
+      try { const feito = await enviarWorkspace(info); await mostrar('repos'); aviso(feito, true) } catch (e) { falha(e) }
+    } }, 'Enviar o repositório'))
+}
+
 async function repos(main, nome) {
   const lista = await get('/api/repos')
-  const partes = [el('table', {}, el('thead', {}, el('tr', {}, ['Repositório', 'GitHub', 'Workspace VVPost', 'Execuções', ''].map((h) => el('th', {}, h)))),
+  const partes = [await cartaoWorkspace(), el('table', {}, el('thead', {}, el('tr', {}, ['Repositório', 'GitHub', 'Workspace VVPost', 'Execuções', ''].map((h) => el('th', {}, h)))),
     el('tbody', {}, lista.map((r) => el('tr', {}, el('td', {}, r.name), el('td', { class: 'muted' }, r.full_name || ''),
       el('td', { class: 'muted' }, [r.vvpost_workspace, r.vvpost_project, r.vvpost_environment].filter(Boolean).join(' · ')), el('td', {}, num(r.jobs)),
       el('td', {}, el('button', { class: 'act', onclick: () => mostrar('repos', r.name) }, 'Regras'))))))]
-  if (!lista.length) partes.push(el('p', { class: 'muted' }, 'Nenhum repositório cadastrado. O cadastro vem da conexão do GitHub (POST /api/repos).'))
+  if (!lista.length) partes.push(el('p', { class: 'muted' }, 'Nenhum repositório cadastrado. O cadastro vem da conexão do GitHub (POST /api/repos) ou do workspace aberto no VVPost (Enviar o repositório).'))
   if (nome) {
     const regras = await get(`/api/repos/${encodeURIComponent(nome)}/memory`)
     const texto = el('textarea', { placeholder: 'Uma regra que vale em toda execução deste repositório', 'aria-label': 'Nova regra' })

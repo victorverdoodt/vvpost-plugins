@@ -27,4 +27,13 @@ A página precisa do conector `vvbuilder` no workspace. Dois jeitos:
 Sem o conector, a página avisa e não faz nenhuma requisição. A página roda isolada (sem rede própria): cada chamada
 passa pelo VVPost, com a baseUrl e a auth do conector, e conta no limite de requisições de uma página de plugin.
 
-Precisa do VVPost 0.5.3 ou mais novo (páginas de plugin).
+## Repositório sem GitHub
+
+Na aba **Repositórios e regras**, **Enviar o repositório** cadastra o workspace aberto no VVPost como repositório do
+VVBuilder e manda o histórico commitado da branch principal, com o Git da sua máquina (sem conexão do GitHub). Da
+segunda vez em diante vai só o que mudou. Quando uma execução desse repositório é entregue, **Trazer a branch** na tela
+dela cria a branch `vvbuilder/job-<id>` no workspace, sem trocar a branch atual nem mexer nos arquivos; o push e o PR
+ficam no painel Git do VVPost. Para isso, o workspace do seu projeto precisa do conector `vvbuilder` (o segundo jeito
+acima). As permissões do plugin mostram que a página lê o Git e cria branches `vvbuilder/*`.
+
+Precisa do VVPost 0.5.4 ou mais novo (páginas de plugin com o Git do workspace).
