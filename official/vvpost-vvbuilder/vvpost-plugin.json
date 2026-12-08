@@ -1,0 +1,23 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-vvbuilder",
+  "name": "VVBuilder",
+  "version": "0.1.0",
+  "description": "Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, e a conversa com o agente, pelo conector vvbuilder do workspace.",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": { "vvpost": ">=0.5.3" },
+  "contributes": {
+    "pages": [
+      {
+        "id": "console",
+        "title": "VVBuilder",
+        "description": "Execuções, esteira ao vivo, projetos, repositórios, uso e conversa do VVBuilder community.",
+        "file": "ui/console.html",
+        "connector": "vvbuilder"
+      }
+    ]
+  }
+}
