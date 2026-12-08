@@ -1,5 +1,5 @@
 {
-  "summary": "Lê o código .NET (C#, F#) e o appsettings.json para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por",
+  "summary": "Lê o código .NET (C#, F#) e o appsettings.json para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permiss",
   "categories": [
     "documentacao"
   ],

@@ -2,8 +2,8 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-extractor-php",
   "name": "Extrator PHP",
-  "version": "2.1.2",
-  "description": "Lê o código PHP para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos de erro (Laravel, Symfony, Doctrine).",
+  "version": "2.2.0",
+  "description": "Lê o código PHP para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites por rota, integrações, métricas e spans, códigos de erro e estados (Laravel, Symfony, Doctrine).",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
   "main": "index.js",
@@ -34,7 +34,16 @@
           "integration",
           "schedule",
           "route-access",
-          "message-schema"
+          "message-schema",
+          "flag",
+          "flag-value",
+          "cache",
+          "rate-limit",
+          "rate-limit-ref",
+          "metric",
+          "span",
+          "log-event",
+          "state"
         ],
         "files": [
           "**/*.php"
