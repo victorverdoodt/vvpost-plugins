@@ -2,8 +2,8 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-extractor-node",
   "name": "Extrator Node.js",
-  "version": "2.1.2",
-  "description": "Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração, filas e mensagens, jobs e agendamento, permissões e acesso por rota, integrações e códigos de erro (Express, Fastify, NestJS, Prisma, TypeORM, node-cron).",
+  "version": "2.2.0",
+  "description": "Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites por rota, integrações, métricas e spans, códigos de erro e estados (Expr",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
   "main": "index.js",
@@ -34,7 +34,16 @@
           "integration",
           "schedule",
           "route-access",
-          "message-schema"
+          "message-schema",
+          "flag",
+          "flag-value",
+          "cache",
+          "rate-limit",
+          "rate-limit-ref",
+          "metric",
+          "span",
+          "log-event",
+          "state"
         ],
         "files": [
           "**/*.{ts,tsx,js,jsx,mjs,cjs}"

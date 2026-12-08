@@ -992,6 +992,210 @@ const httpSource = {
 	citation: (f) => f.kind === "route" || f.kind === "call" ? routeCitation(f.name) : void 0
 };
 
+// packages/extractors/src/limits.ts
+/**
+* Cache e limites. Dois fatos citáveis:
+*
+* - `cache`: a chave de cache que o código grava, com o parâmetro trocado por `{}` (`cache:cep:{}`), a tecnologia e o
+*   tempo de vida (`IMemoryCache`, `IDistributedCache`, `HybridCache`, Redis, cache-manager, Django), as políticas do
+*   OutputCache e os caches do Spring (`@Cacheable("produtos")`).
+* - `rate-limit`: a política de limite (`AddRateLimiter` com `AddPolicy`/`AddFixedWindowLimiter`, express-rate-limit,
+*   o ThrottlerModule do NestJS, o Limiter do slowapi, o `@RateLimiter` do Resilience4j), com o tipo, as requisições e
+*   a janela. A constante que dá nome à política (`public const string Limite = "cep"`) vira o id do fato, para a rota
+*   que exige `.RequireRateLimiting(Limite)` achar a política (extractors/src/access.ts lê o que cada rota exige).
+*/
+const UNITS$1 = {
+	Milliseconds: "ms",
+	Seconds: "s",
+	Minutes: "min",
+	Hours: "h",
+	Days: "d"
+};
+/** As durações escritas no trecho (`TimeSpan.FromDays(7)`, `timedelta(minutes=5)`, `ttl: 60000`), legíveis. */
+function durations(text) {
+	const out = [];
+	for (const m of text.matchAll(/TimeSpan\.From(Milliseconds|Seconds|Minutes|Hours|Days)\(\s*([\d.]+)\s*\)/g)) out.push(`${m[2]} ${UNITS$1[m[1]]}`);
+	for (const m of text.matchAll(/timedelta\(\s*(seconds|minutes|hours|days)\s*=\s*([\d.]+)/g)) out.push(`${m[2]} ${UNITS$1[`${m[1][0].toUpperCase()}${m[1].slice(1)}`]}`);
+	return [...new Set(out)];
+}
+/** A chave com os parâmetros trocados por `{}`: `$"cep:{cep}"`, `` `user:${id}` ``, `f"user:{id}"`, `"user:" + id`. */
+function cacheKey(raw) {
+	const m = /^(?:\$|f)?(["'`])((?:[^"'`\\]|\\.)*)\1(\s*\+[\s\S]*)?$/.exec(raw.trim());
+	if (!m) return void 0;
+	const key = (m[2].replace(/\$?\{[^}]*\}/g, "{}") + (m[3] ? "{}" : "")).trim();
+	return key && key.length <= 120 ? key : void 0;
+}
+/** O corpo da chamada que abre no parêntese em `open` (sem os parênteses). */
+function callBody(text, open) {
+	let depth = 0;
+	for (let i = open; i < text.length && i < open + 2e4; i++) if (text[i] === "(") depth++;
+	else if (text[i] === ")" && --depth === 0) return text.slice(open + 1, i);
+	return "";
+}
+/** As requisições e a janela de um limite: `PermitLimit = 30`, `cfg.GetValue("Limites:X", 30)`, `Window = TimeSpan.FromMinutes(1)`. */
+function limitOf(text) {
+	const permit = /\b(?:PermitLimit|TokenLimit)\s*=\s*(?:(\d+)|[\w.]*GetValue(?:<\w+>)?\(\s*"([^"]+)"\s*,\s*(\d+)\s*\))/.exec(text);
+	const count = permit ? permit[1] ?? `${permit[3]} (${permit[2]})` : /\b(?:max|limit|points)\s*:\s*(\d+)/.exec(text)?.[1];
+	const window = /\b(?:Window|ReplenishmentPeriod)\s*=\s*TimeSpan\.From(\w+)\(\s*([\d.]+)\s*\)/.exec(text);
+	const ms = /\b(?:windowMs|ttl|duration)\s*:\s*([\d_ *]+)/.exec(text)?.[1];
+	const per = window ? `${window[2]} ${UNITS$1[window[1]]}` : ms ? msText(ms) : void 0;
+	return [count && `${count} req`, per && `por ${per}`].filter(Boolean).join(" ");
+}
+function msText(expr) {
+	const parts = expr.replace(/_/g, "").split("*").map((s) => Number(s.trim()));
+	if (parts.some((n) => !Number.isFinite(n))) return void 0;
+	const ms = parts.reduce((a, b) => a * b, 1);
+	return ms % 36e5 === 0 ? `${ms / 36e5} h` : ms % 6e4 === 0 ? `${ms / 6e4} min` : ms % 1e3 === 0 ? `${ms / 1e3} s` : `${ms} ms`;
+}
+const LIMITER = /\bAdd(FixedWindow|SlidingWindow|TokenBucket|Concurrency)Limiter\(\s*(?:policyName\s*:\s*)?(?:"([^"]+)"|((?:\w+\.)*\w+))/g;
+const KIND_PT = {
+	FixedWindow: "janela fixa",
+	SlidingWindow: "janela deslizante",
+	TokenBucket: "balde de fichas",
+	Concurrency: "concorrência"
+};
+function rateLimits(file, text) {
+	const out = [];
+	const add = (name, index, detail, id, kind = "rate-limit") => {
+		if (!name || out.some((f) => f.name === name)) return;
+		out.push({
+			kind,
+			name,
+			file,
+			line: lineOf$1(text, index),
+			...detail && { detail },
+			...id && { id }
+		});
+	};
+	const declare = (literal, constant, index, detail) => literal ? add(literal, index, detail) : constant?.includes(".") ? add(constant, index, detail, void 0, "rate-limit-ref") : add(constant, index, detail);
+	for (const m of text.matchAll(/\bAddRateLimiter\(/g)) {
+		const start = (m.index ?? 0) + m[0].length - 1;
+		const body = callBody(text, start);
+		for (const p of body.matchAll(/\bAddPolicy(?:<[^>]*>)?\(\s*(?:"([^"]+)"|((?:\w+\.)*\w+))\s*,/g)) {
+			const stmt = statementAt(body, p.index ?? 0);
+			const kind = /Get(FixedWindow|SlidingWindow|TokenBucket|Concurrency)Limiter/.exec(stmt)?.[1];
+			declare(p[1], p[2], start + (p.index ?? 0), [kind ? KIND_PT[kind] : "política", limitOf(stmt)].filter(Boolean).join(" · "));
+		}
+		for (const p of body.matchAll(LIMITER)) declare(p[2], p[3], start + (p.index ?? 0), [KIND_PT[p[1]], limitOf(statementAt(body, p.index ?? 0))].filter(Boolean).join(" · "));
+	}
+	if (/RateLimitPartition|RequireRateLimiting|EnableRateLimiting/.test(text)) {
+		const kind = /Get(FixedWindow|SlidingWindow|TokenBucket|Concurrency)Limiter/.exec(text)?.[1];
+		const partition = /RateLimitPartition\.Get\w+Limiter\(/.exec(text);
+		const detail = [kind ? KIND_PT[kind] : "política", partition ? limitOf(statementAt(text, partition.index ?? 0)) : ""].filter(Boolean).join(" · ");
+		for (const c of text.matchAll(/\bconst\s+string\s+(\w+)\s*=\s*"([^"]+)"/g)) {
+			if (!new RegExp(`(?:RequireRateLimiting|EnableRateLimiting)\\(\\s*(?:\\w+\\.)?${c[1]}\\s*\\)`).test(text) && !/Limit|Limite/.test(c[1])) continue;
+			let cls;
+			for (const k of text.slice(0, c.index ?? 0).matchAll(/\bclass\s+(\w+)/g)) cls = k[1];
+			add(c[2], c.index ?? 0, detail, cls ? `${cls}.${c[1]}` : c[1]);
+		}
+	}
+	for (const m of text.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:rateLimit|RateLimit|slowDown)\(\s*\{/g)) add(m[1], m.index ?? 0, ["express-rate-limit", limitOf(statementAt(text, m.index ?? 0))].filter(Boolean).join(" · "));
+	for (const m of text.matchAll(/ThrottlerModule\.forRoot(?:Async)?\(/g)) {
+		const entries = [...callBody(text, (m.index ?? 0) + m[0].length - 1).matchAll(/\{[^{}]*\}/g)];
+		for (const e of entries) add(/\bname\s*:\s*['"]([^'"]+)['"]/.exec(e[0])?.[1] ?? "default", m.index ?? 0, ["Throttler", limitOf(e[0])].filter(Boolean).join(" · "));
+	}
+	for (const m of text.matchAll(/\bLimiter\([^)]*default_limits\s*=\s*\[\s*['"]([^'"]+)['"]/g)) add("default", m.index ?? 0, `slowapi · ${m[1]}`);
+	for (const m of text.matchAll(/@\w+\.limit\(\s*['"]([^'"]+)['"]/g)) add(m[1], m.index ?? 0, "slowapi");
+	for (const m of text.matchAll(/@ratelimit\([^)]*rate\s*=\s*['"]([^'"]+)['"]/g)) add(m[1], m.index ?? 0, "django-ratelimit");
+	for (const m of text.matchAll(/@RateLimiter\(\s*name\s*=\s*"([^"]+)"/g)) add(m[1], m.index ?? 0, "Resilience4j");
+	return out;
+}
+/** Quem guarda: o tipo do cache no arquivo (o campo injetado, o import). */
+function cacheTech(text) {
+	if (/\bHybridCache\b/.test(text)) return "HybridCache";
+	if (/\bIFusionCache\b/.test(text)) return "FusionCache";
+	if (/\bIDistributedCache\b/.test(text)) return "IDistributedCache";
+	if (/\bIMemoryCache\b/.test(text)) return "IMemoryCache";
+	if (/ioredis|['"]redis['"]|\bredis\b|Redis/.test(text)) return "Redis";
+	if (/cache-manager|CACHE_MANAGER/.test(text)) return "cache-manager";
+	if (/django\.core\.cache/.test(text)) return "Django cache";
+	return "cache";
+}
+function caches(file, text) {
+	const out = [];
+	const add = (name, index, detail) => {
+		if (!name || out.some((f) => f.name === name)) return;
+		out.push({
+			kind: "cache",
+			name,
+			file,
+			line: lineOf$1(text, index),
+			detail
+		});
+	};
+	const tech = cacheTech(text);
+	for (const m of text.matchAll(/\b(\w*(?:[cC]ache|[rR]edis)\w*)\s*\.\s*(Set|SetAsync|SetString|SetStringAsync|GetOrCreate|GetOrCreateAsync|GetOrSetAsync|set|setex|setEx|wrap|get_or_set|set_many)\s*(?:<[^>(]*>)?\(\s*((?:\$|f)?(["'`])(?:[^"'`\\\n]|\\.)*\4(?:\s*\+\s*[\w.]+)?)/g)) {
+		const key = cacheKey(m[3]);
+		if (!key) continue;
+		const stmt = statementAt(text, m.index ?? 0);
+		const ttl = durations(stmt);
+		const seconds = m[2] === "setex" || m[2] === "setEx" ? /,\s*(\d+)\s*,/.exec(stmt)?.[1] : /['"]EX['"]\s*,\s*(\d+)/.exec(stmt)?.[1] ?? /\btimeout\s*=\s*([\d*\s]+)/.exec(stmt)?.[1]?.trim();
+		const life = ttl.length ? ttl.join(" ou ") : seconds ? `${seconds} s` : "";
+		add(key, m.index ?? 0, [tech, life].filter(Boolean).join(" · "));
+	}
+	for (const m of text.matchAll(/\bAddOutputCache\(/g)) {
+		const start = (m.index ?? 0) + m[0].length - 1;
+		const body = callBody(text, start);
+		for (const p of body.matchAll(/\bAdd(?:Base)?Policy\(\s*(?:"([^"]+)"\s*,)?/g)) {
+			const stmt = statementAt(body, p.index ?? 0);
+			add(p[1] ?? "padrão", start + (p.index ?? 0), ["OutputCache", durations(stmt).join(" ou ")].filter(Boolean).join(" · "));
+		}
+	}
+	for (const m of text.matchAll(/@Cacheable\(\s*(?:(?:value|cacheNames)\s*=\s*)?\{?\s*((?:"[^"]+"\s*,?\s*)+)/g)) for (const n of m[1].matchAll(/"([^"]+)"/g)) add(n[1], m.index ?? 0, "Spring Cache");
+	for (const m of text.matchAll(/@CacheKey\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+		const ttl = /@CacheTTL\(\s*(\d+)\s*\)/.exec(text.slice(Math.max(0, (m.index ?? 0) - 200), (m.index ?? 0) + 200))?.[1];
+		add(m[1], m.index ?? 0, ["NestJS cache", ttl && `${ttl}`].filter(Boolean).join(" · "));
+	}
+	return out;
+}
+const limitsSource = {
+	id: "limits",
+	kinds: [
+		"cache",
+		"rate-limit",
+		"rate-limit-ref"
+	],
+	matches: (file) => CODE$1.test(file),
+	facts(file, raw) {
+		if (!/[cC]ache|[rR]edis|[lL]imit|Throttl/.test(raw)) return [];
+		const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+		return [...caches(file, text), ...rateLimits(file, text)];
+	},
+	renameable: ["cache", "rate-limit"],
+	citation: (f) => citeByName(f.kind, f.name)
+};
+/**
+* O limite e o cache que um trecho de rota pede (a cadeia da Minimal API, os atributos, os decoradores, os argumentos
+* do Express): extractors/src/access.ts guarda os nomes na rota (`limits`, `caches`), e o {{> limits}} liga a política
+* às rotas.
+*/
+function routeLimitsIn(text) {
+	const limits = /* @__PURE__ */ new Set();
+	const caches = /* @__PURE__ */ new Set();
+	if (!/[lL]imit|Throttl|[cC]ache/.test(text)) return {
+		limits: [],
+		caches: []
+	};
+	for (const m of text.matchAll(/(?:\.RequireRateLimiting|\[EnableRateLimiting)\(\s*(?:"([^"]+)"|((?:\w+\.)*\w+))\s*\)/g)) limits.add(m[1] ?? m[2]);
+	for (const m of text.matchAll(/@Throttle\(\s*\{\s*(\w+)\s*:/g)) limits.add(m[1]);
+	for (const m of text.matchAll(/@\w+\.limit\(\s*['"]([^'"]+)['"]/g)) limits.add(m[1]);
+	for (const m of text.matchAll(/@ratelimit\([^)]*rate\s*=\s*['"]([^'"]+)['"]/g)) limits.add(m[1]);
+	for (const m of text.matchAll(/@RateLimiter\(\s*name\s*=\s*"([^"]+)"/g)) limits.add(m[1]);
+	for (const m of text.matchAll(/[(,]\s*(\w*(?:[lL]imiter|RateLimit|rateLimit)\w*)\s*(?=[,)])/g)) limits.add(m[1]);
+	for (const m of text.matchAll(/\.CacheOutput\(\s*(?:"([^"]+)"|(\w+\s*=>[^)]*(?:\([^)]*\)[^)]*)*))?\s*\)/g)) caches.add(m[1] ?? (m[2] ? `inline · ${durations(m[2]).join(" ou ") || "política na rota"}` : "padrão"));
+	for (const m of text.matchAll(/\[(OutputCache|ResponseCache)(?:\(([^\]]*)\))?\]/g)) {
+		const args = m[2] ?? "";
+		const policy = /PolicyName\s*=\s*"([^"]+)"/.exec(args)?.[1];
+		const duration = /Duration\s*=\s*(\d+)/.exec(args)?.[1];
+		caches.add(policy ?? `${m[1]}${duration ? ` · ${duration} s` : ""}`);
+	}
+	for (const m of text.matchAll(/@cache_page\(\s*([\d\s*]+)/g)) caches.add(`cache_page · ${m[1].trim()} s`);
+	return {
+		limits: [...limits],
+		caches: [...caches]
+	};
+}
+
 // packages/extractors/src/access.ts
 /**
 * Autenticação e acesso por rota, lidos do código: o esquema de autenticação (`auth`), os papéis (`role`) e o que cada
@@ -1216,7 +1420,12 @@ const accessSource = {
 const list = (s, quote = "\"") => [...s.matchAll(new RegExp(`${quote}([^${quote}]+)${quote}`, "g"))].map((m) => m[1]);
 /** O que um trecho de código (a cadeia da rota, os atributos, os decoradores, o middleware) exige. */
 function requirementsIn(text, markers) {
-	const found = { requires: [] };
+	const { limits, caches } = routeLimitsIn(text);
+	const found = {
+		requires: [],
+		...limits.length && { limits },
+		...caches.length && { caches }
+	};
 	const req = (kind, names) => {
 		const clean = names.map((n) => n.trim()).filter(Boolean);
 		if (clean.length && !found.requires.some((r) => r.kind === kind && r.names.join() === clean.join())) found.requires.push({
@@ -1291,8 +1500,14 @@ function annotationBlock(lines, index, below = true) {
 	while (below && b + 1 < lines.length && /^\s*(\[|@)/.test(lines[b + 1]) && b - index < 15) b++;
 	return lines.slice(a, b + 1).join("\n");
 }
+const union = (a, b) => {
+	const all = [.../* @__PURE__ */ new Set([...a ?? [], ...b ?? []])];
+	return all.length ? all : void 0;
+};
 const merge = (a, b) => ({
 	requires: [...a.requires, ...b.requires.filter((r) => !a.requires.some((x) => x.kind === r.kind && x.names.join() === r.names.join()))],
+	...union(a.limits, b.limits) && { limits: union(a.limits, b.limits) },
+	...union(a.caches, b.caches) && { caches: union(a.caches, b.caches) },
 	...(a.anonymous || b.anonymous) && { anonymous: true },
 	...(a.authenticated || b.authenticated) && { authenticated: true }
 });
@@ -1371,7 +1586,9 @@ function routeAccessInText(file, raw, markers = []) {
 			requires: found.requires,
 			...found.anonymous && { anonymous: true },
 			...found.authenticated && { authenticated: true },
-			...inherited && { inherited: true }
+			...inherited && { inherited: true },
+			...found.limits && { limits: found.limits },
+			...found.caches && { caches: found.caches }
 		});
 	}
 	return out;
@@ -1402,7 +1619,7 @@ const routeAccessSource = {
 };
 
 // packages/extractors/src/config.ts
-const SETTINGS = /(^|\/)(appsettings[^/]*\.json|application[^/]*\.(properties|ya?ml)|\.env\.example)$/i;
+const SETTINGS$1 = /(^|\/)(appsettings[^/]*\.json|application[^/]*\.(properties|ya?ml)|\.env\.example)$/i;
 /**
 * Chaves de configuração que o código lê: .NET (`cfg["Smtp:Host"]`, `GetValue<bool>("X:Y")`, `GetSection`,
 * `GetConnectionString`), Node (`process.env.X`, `env.X`), Ruby (`ENV['X']`, `ENV.fetch`), Python (`os.environ`, `os.getenv`), Go (`os.Getenv`), Java
@@ -1412,7 +1629,7 @@ const SETTINGS = /(^|\/)(appsettings[^/]*\.json|application[^/]*\.(properties|ya
 const configSource = {
 	id: "config",
 	kinds: ["config"],
-	matches: (file) => CODE$1.test(file) || SETTINGS.test(file),
+	matches: (file) => CODE$1.test(file) || SETTINGS$1.test(file),
 	facts(file, text) {
 		if (/appsettings[^/]*\.json$/i.test(file)) return jsonKeys(file, text);
 		if (/\.properties$/i.test(file)) return scan(file, text, "config", [{
@@ -1616,57 +1833,6 @@ const errorsSource = {
 	citation: (f) => citeByName("error", f.name)
 };
 
-// packages/extractors/src/graphql.ts
-/**
-* Operações GraphQL do schema em SDL (`schema.graphql`, `*.graphqls`, `*.gql`): cada campo de `type Query`,
-* `type Mutation` e `type Subscription` (e dos `extend type`) é uma operação `query produtos`, `mutation criarPedido`.
-* O GraphQL fica numa rota só (`POST /graphql`), então as rotas HTTP não diziam o que a API faz. Achado na etapa 5 do
-* Open Backend (Saleor: 0 de 416 operações).
-*/
-const ROOTS = {
-	Query: "query",
-	Mutation: "mutation",
-	Subscription: "subscription"
-};
-const graphqlSource = {
-	id: "graphql",
-	kinds: ["operation"],
-	matches: (file) => /\.(graphqls?|gql)$/i.test(file),
-	facts(file, text) {
-		const out = [];
-		const clean = text.replace(/"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*/g, (s) => s.replace(/[^\n]/g, " "));
-		for (const t of clean.matchAll(/\b(?:extend\s+)?type\s+(Query|Mutation|Subscription)\b[^{]*\{/g)) {
-			const op = ROOTS[t[1]];
-			let i = (t.index ?? 0) + t[0].length;
-			let paren = 0;
-			let atField = true;
-			for (; i < clean.length; i++) {
-				const c = clean[i];
-				if (c === "}" && paren === 0) break;
-				if (c === "(") paren++;
-				else if (c === ")") paren--;
-				else if (paren === 0 && atField && /[A-Za-z_]/.test(c)) {
-					const name = /^[A-Za-z_]\w*/.exec(clean.slice(i))[0];
-					out.push({
-						kind: "operation",
-						name: `${op} ${name}`,
-						file,
-						line: clean.slice(0, i).split("\n").length,
-						detail: t[1]
-					});
-					i += name.length - 1;
-					atField = false;
-					continue;
-				}
-				if (c === "\n" && paren === 0) atField = true;
-			}
-		}
-		return out;
-	},
-	renameable: ["operation"],
-	citation: (f) => citeByName("operation", f.name)
-};
-
 // packages/core/src/docs/facts/infra.ts
 const ROLES = [
 	[
@@ -1823,10 +1989,80 @@ const ROLES = [
 		/^google_pubsub_topic$/,
 		"queue",
 		"Pub/Sub"
+	],
+	[
+		/^k8s:(Deployment|StatefulSet|DaemonSet|Rollout|KnativeService)$/,
+		"app",
+		"Kubernetes"
+	],
+	[
+		/^k8s:(CronJob|Job)$/,
+		"app",
+		"Kubernetes Job"
+	],
+	[
+		/^k8s:(Ingress|IngressRoute|HTTPRoute|Gateway)$/,
+		"api",
+		"Ingress"
+	]
+];
+/** O workload do Kubernetes que roda um banco ou uma fila, pela imagem (postgres:16, bitnami/redis). */
+const IMAGES = [
+	[
+		/(^|\/)(postgres|postgis|timescaledb)[:@-]?/,
+		"database",
+		"PostgreSQL"
+	],
+	[
+		/(^|\/)(mysql|mariadb)[:@-]?/,
+		"database",
+		"MySQL"
+	],
+	[
+		/(^|\/)(mongo|mongodb)[:@-]?/,
+		"database",
+		"MongoDB"
+	],
+	[
+		/(^|\/)(redis|valkey|keydb)[:@-]?/,
+		"database",
+		"Redis"
+	],
+	[
+		/(^|\/)(elasticsearch|opensearch)[:@-]?/,
+		"database",
+		"Elasticsearch"
+	],
+	[
+		/(^|\/)(cassandra|scylla)[:@-]?/,
+		"database",
+		"Cassandra"
+	],
+	[
+		/(^|\/)(rabbitmq)[:@-]?/,
+		"queue",
+		"RabbitMQ"
+	],
+	[
+		/(^|\/)(kafka|cp-kafka|redpanda)[:@-]?/,
+		"queue",
+		"Kafka"
+	],
+	[
+		/(^|\/)(nats)[:@-]?/,
+		"queue",
+		"NATS"
 	]
 ];
 /** O papel do recurso no C4 (o que roda código, a porta da API, o banco, o armazenamento, a fila) e o rótulo do serviço. */
-function infraRole(type) {
+function infraRole(type, image) {
+	if (image && type.startsWith("k8s:")) {
+		const byImage = IMAGES.find(([re]) => re.test(image.toLowerCase()));
+		if (byImage) return {
+			role: byImage[1],
+			tech: byImage[2]
+		};
+	}
 	const hit = ROLES.find(([re]) => re.test(type));
 	return hit ? {
 		role: hit[1],
@@ -2002,6 +2238,466 @@ const infraSource = {
 	})),
 	renameable: ["infra"],
 	citation: (f) => citeByName("infra", f.name)
+};
+
+// packages/extractors/src/observability.ts
+/**
+* Observabilidade como fatos citáveis (a página `type: runbook` cita `metric:pedidos_criados_total`, `alert:FilaParada`):
+*
+* - do código: as métricas com nome (`Meter.CreateCounter`, `CreateHistogram`, prom-client, Micrometer,
+*   prometheus_client, client_golang, o `meter.createCounter` do OpenTelemetry), os spans e as fontes de spans
+*   (`ActivitySource`, `StartActivity("x")`, `tracer.startActiveSpan`, `@WithSpan`) e os eventos de log estruturado
+*   (`[LoggerMessage(EventId = 3, ...)]`);
+* - da configuração: as regras de alerta do Prometheus (`groups[].rules[].alert`, também no PrometheusRule do
+*   Kubernetes), os dashboards do Grafana versionados em JSON (com as métricas que os painéis consultam) e os SLOs
+*   (OpenSLO `kind: SLO`, Sloth).
+*/
+const METRIC_TYPES = "Counter|UpDownCounter|Histogram|Gauge|ObservableCounter|ObservableGauge|ObservableUpDownCounter";
+function codeFacts(file, raw) {
+	const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+	const out = [];
+	const add = (kind, name, index, detail) => {
+		if (!name || out.some((f) => f.kind === kind && f.name === name)) return;
+		out.push({
+			kind,
+			name,
+			file,
+			line: lineOf$1(text, index),
+			...detail && { detail }
+		});
+	};
+	for (const m of text.matchAll(new RegExp(`\\.(?:Create|create)(${METRIC_TYPES})(?:<[^>(]*>)?\\(\\s*(?:name\\s*:\\s*)?['"]([\\w.:/-]+)['"]`, "g"))) add("metric", m[2], m.index ?? 0, m[1]);
+	for (const m of text.matchAll(/\.create_(counter|up_down_counter|histogram|gauge|observable_counter|observable_gauge)\(\s*(?:name\s*=\s*)?['"]([\w.:/-]+)['"]/g)) add("metric", m[2], m.index ?? 0, m[1]);
+	for (const m of text.matchAll(/\.(?:Int64|Float64)(Counter|UpDownCounter|Histogram|Gauge|ObservableCounter|ObservableGauge)\(\s*"([\w.:/-]+)"/g)) add("metric", m[2], m.index ?? 0, m[1]);
+	for (const m of text.matchAll(/\bnew\s+(?:\w+\.)?(Counter|Gauge|Histogram|Summary)\(\s*\{[^}]*?\bname\s*:\s*['"]([\w:]+)['"]/g)) add("metric", m[2], m.index ?? 0, m[1]);
+	if (/prometheus_client/.test(text)) for (const m of text.matchAll(/\b(Counter|Gauge|Histogram|Summary|Info|Enum)\(\s*['"]([\w:]+)['"]/g)) add("metric", m[2], m.index ?? 0, m[1]);
+	for (const m of text.matchAll(/\b(Counter|Gauge|Histogram|Summary)Opts\{[^}]*?\bName\s*:\s*"([\w:]+)"/g)) {
+		const ns = /\bNamespace\s*:\s*"(\w+)"/.exec(m[0])?.[1];
+		const sub = /\bSubsystem\s*:\s*"(\w+)"/.exec(m[0])?.[1];
+		add("metric", [
+			ns,
+			sub,
+			m[2]
+		].filter(Boolean).join("_"), m.index ?? 0, m[1]);
+	}
+	for (const m of text.matchAll(/\b(Counter|Timer|Gauge|DistributionSummary|LongTaskTimer)\.builder\(\s*"([\w.-]+)"/g)) add("metric", m[2], m.index ?? 0, m[1]);
+	for (const m of text.matchAll(/\b\w*[rR]egistry\.(counter|timer|gauge|summary)\(\s*"([\w.-]+)"/g)) add("metric", m[2], m.index ?? 0, m[1]);
+	for (const m of text.matchAll(/@(Timed|Counted)\(\s*(?:value\s*=\s*)?"([\w.-]+)"/g)) add("metric", m[2], m.index ?? 0, m[1]);
+	for (const m of text.matchAll(/\bnew\s+ActivitySource\(\s*"([\w.-]+)"/g)) add("span", m[1], m.index ?? 0, "ActivitySource");
+	for (const m of text.matchAll(/\.StartActivity\(\s*(?:\$?"([^"{]+)"|nameof\(\s*(\w+)\s*\))/g)) add("span", m[1] ?? m[2], m.index ?? 0, "Activity");
+	for (const m of text.matchAll(/\b\w*[tT]racer\w*\.(?:startActiveSpan|startSpan|start_as_current_span|start_span|spanBuilder)\(\s*['"]([^'"\n]+)['"]/g)) add("span", m[1], m.index ?? 0, "span");
+	for (const m of text.matchAll(/\b\w*[tT]racer\w*\.Start\(\s*\w+\s*,\s*"([^"\n]+)"/g)) add("span", m[1], m.index ?? 0, "span");
+	for (const m of text.matchAll(/@WithSpan\(\s*(?:value\s*=\s*)?"([^"]+)"/g)) add("span", m[1], m.index ?? 0, "@WithSpan");
+	for (const m of text.matchAll(/\[LoggerMessage\(([^\]]*)\)\]\s*(?:(?:public|private|internal|static|partial)\s+)*void\s+(\w+)/g)) {
+		const args = m[1];
+		const id = /EventId\s*=\s*(\d+)|^\s*(\d+)\s*,/.exec(args);
+		const level = /LogLevel\.(\w+)/.exec(args)?.[1];
+		add("log-event", /EventName\s*=\s*"([^"]+)"/.exec(args)?.[1] ?? m[2], m.index ?? 0, [id && `EventId ${id[1] ?? id[2]}`, level].filter(Boolean).join(" · "));
+	}
+	for (const m of text.matchAll(/\bLoggerMessage\.Define(?:<[^>(]*>)?\(\s*LogLevel\.(\w+)\s*,\s*new\s+EventId\(\s*(\d+)\s*(?:,\s*"([^"]+)")?/g)) add("log-event", m[3] ?? `EventId ${m[2]}`, m.index ?? 0, `EventId ${m[2]} · ${m[1]}`);
+	return out;
+}
+/** As regras de alerta do Prometheus num YAML (o arquivo de regras ou o PrometheusRule). */
+function alerts(file, text) {
+	const out = [];
+	for (const m of text.matchAll(/^(\s*)-?\s*alert\s*:\s*['"]?([\w.:-]+)['"]?\s*$/gm)) {
+		const block = text.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 2e3).split(/^\s*-\s*(?:alert|record)\s*:/m)[0];
+		const severity = /^\s+severity\s*:\s*['"]?(\w+)/m.exec(block)?.[1];
+		const expr = /^\s+expr\s*:\s*[|>]?-?\s*([^\n]*)/m.exec(block)?.[1]?.trim();
+		const metrics = expr ? [...new Set([...expr.matchAll(/\b([a-zA-Z_:][\w:]*)\s*(?:\{|\[|\))/g)].map((x) => x[1]).filter((x) => !/^(rate|irate|increase|sum|avg|max|min|count|by|without|histogram_quantile|absent|on|ignoring|delta|deriv|time|vector|label_replace|topk|bottomk|clamp_min|clamp_max)$/.test(x)))] : [];
+		out.push({
+			kind: "alert",
+			name: m[2],
+			file,
+			line: lineOf$1(text, m.index ?? 0),
+			detail: [severity, expr && expr.length > 80 ? `${expr.slice(0, 77)}...` : expr].filter(Boolean).join(" · "),
+			...metrics.length && { links: metrics.map((x) => ({
+				rel: "metric",
+				to: `metric:${x}`
+			})) }
+		});
+	}
+	return out;
+}
+/** Os SLOs: OpenSLO (`kind: SLO`), Sloth (`slos: - name:`) e o PrometheusServiceLevel. */
+function slos(file, text) {
+	const out = [];
+	let offset = 0;
+	for (const doc of text.split(/^---[^\n]*$/m)) {
+		const at = offset;
+		offset += doc.length + 4;
+		if (/^kind\s*:\s*SLO\s*$/m.test(doc)) {
+			const name = /^metadata\s*:\s*\n(?:\s+.*\n)*?\s+name\s*:\s*['"]?([\w.-]+)/m.exec(doc)?.[1];
+			const target = /^\s+-?\s*target(?:Percent)?\s*:\s*([\d.]+)/m.exec(doc)?.[1];
+			const window = /^\s+-?\s*duration\s*:\s*['"]?(\w+)/m.exec(doc)?.[1];
+			if (name) out.push({
+				kind: "slo",
+				name,
+				file,
+				line: lineOf$1(text, at + doc.search(/^kind\s*:/m)),
+				detail: [
+					"OpenSLO",
+					target && `meta ${target}`,
+					window && `janela ${window}`
+				].filter(Boolean).join(" · ")
+			});
+		}
+		if (/^\s*slos\s*:/m.test(doc) && /^(?:version\s*:\s*["']?prometheus\/v1|kind\s*:\s*PrometheusServiceLevel)/m.test(doc)) for (const m of doc.matchAll(/^\s*-\s*name\s*:\s*['"]?([\w.-]+)['"]?\s*\n((?:\s{2,}[^\n]*\n?)*)/gm)) {
+			const objective = /^\s+objective\s*:\s*([\d.]+)/m.exec(m[2] ?? "")?.[1];
+			if (objective) out.push({
+				kind: "slo",
+				name: m[1],
+				file,
+				line: lineOf$1(text, at + (m.index ?? 0)),
+				detail: `Sloth · meta ${objective}`
+			});
+		}
+	}
+	return out;
+}
+/** O dashboard do Grafana em JSON: o título, os painéis e as métricas que eles consultam. */
+function dashboard(file, text) {
+	if (!/"panels"\s*:/.test(text) || !/"title"\s*:/.test(text)) return [];
+	let json;
+	try {
+		json = JSON.parse(text);
+	} catch {
+		return [];
+	}
+	const d = json.dashboard && typeof json.dashboard === "object" ? json.dashboard : json;
+	if (typeof d.title !== "string" || !Array.isArray(d.panels)) return [];
+	const panels = [];
+	const walk = (list) => {
+		for (const p of list) {
+			panels.push(p);
+			if (p && typeof p === "object" && Array.isArray(p.panels)) walk(p.panels);
+		}
+	};
+	walk(d.panels);
+	const metrics = /* @__PURE__ */ new Set();
+	for (const p of panels) for (const t of p?.targets ?? []) {
+		if (typeof t?.expr !== "string") continue;
+		for (const m of t.expr.matchAll(/\b([a-zA-Z_:][\w:]*)\s*\{/g)) metrics.add(m[1]);
+	}
+	const at = text.indexOf("\"title\"");
+	return [{
+		kind: "dashboard",
+		name: typeof d.uid === "string" && /^[\w.-]+$/.test(d.uid) ? d.uid : file.slice(file.lastIndexOf("/") + 1).replace(/(\.dashboard)?\.json$/i, ""),
+		file,
+		line: lineOf$1(text, Math.max(0, at)),
+		detail: `Grafana · ${d.title} · ${panels.length} painéis`,
+		...metrics.size && { links: [...metrics].map((x) => ({
+			rel: "metric",
+			to: `metric:${x}`
+		})) }
+	}];
+}
+/** O dashboard versionado: um .json numa pasta de dashboards ou do Grafana. */
+const DASHBOARD_FILE = /(^|\/)(dashboards?|grafana)\/(?:[^/]+\/)*[^/]+\.json$|\.dashboard\.json$/i;
+const YAML$1 = /\.ya?ml$/i;
+const observabilitySource = {
+	id: "observability",
+	kinds: [
+		"metric",
+		"span",
+		"log-event",
+		"alert",
+		"dashboard",
+		"slo"
+	],
+	matches: (file) => CODE$1.test(file) || YAML$1.test(file) || DASHBOARD_FILE.test(file),
+	facts(file, text) {
+		if (DASHBOARD_FILE.test(file)) return dashboard(file, text);
+		if (YAML$1.test(file)) return [.../\balert\s*:/.test(text) ? alerts(file, text) : [], .../\bslos?\b|kind\s*:\s*SLO/.test(text) ? slos(file, text) : []];
+		if (!/Meter|meter|Counter|Histogram|Gauge|Activity|[tT]racer|Span|LoggerMessage|Timed|Counted|prometheus/.test(text)) return [];
+		return codeFacts(file, text);
+	},
+	renameable: [
+		"metric",
+		"span",
+		"log-event",
+		"alert",
+		"dashboard",
+		"slo"
+	],
+	citation: (f) => citeByName(f.kind, f.name)
+};
+
+// packages/extractors/src/ecosystems.ts
+/**
+* O extrator oficial que lê um arquivo: cada arquivo cai em um só, para que a união dos oficiais dê os mesmos fatos que
+* todas as fontes juntas (test/official-extractors.test.ts). A configuração vai com a linguagem que a lê (appsettings
+* com o .NET, application.yml com o Java); o que é de nenhuma linguagem (SQL, Prisma, .env.example) vai com os contratos.
+*/
+/** O .env de exemplo e o de cada ambiente (o valor das flags; o .env e o .env.local, que guardam segredos, não). */
+const ENV_FILE = /(^|\/)\.env\.(example|sample|template|development|dev|production|prod|staging|homolog|hml|test|qa)$/;
+function ecosystemOf(file) {
+	const f = file.toLowerCase();
+	if (/\.(cs|fs|vb)$/.test(f) || /(^|\/)appsettings[^/]*\.json$/.test(f)) return "dotnet";
+	if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(f)) return "node";
+	if (/\.py$/.test(f)) return "python";
+	if (/\.(java|kt|kts|scala)$/.test(f) || /(^|\/)application[^/]*\.(properties|ya?ml)$/.test(f)) return "java";
+	if (/\.go$/.test(f)) return "go";
+	if (/\.rb$/.test(f)) return "ruby";
+	if (/\.php$/.test(f)) return "php";
+	if (/\.(tf|template|ya?ml)$/.test(f) || CFN_FILE.test(f) || DASHBOARD_FILE.test(f)) return "iac";
+	if (/\.(sql|prisma|proto|graphqls?|gql)$/.test(f) || ENV_FILE.test(f)) return "contratos";
+}
+
+// packages/extractors/src/flags.ts
+/**
+* Feature flags. Dois fatos: a flag que o código lê (`flag`, citável: `flag:Atividade`) e o valor dela num ambiente
+* (`flag-value`, `Atividade@Production`, interno: o {{> flags}} monta a coluna de cada ambiente e o lint
+* `code-flag-unread` acusa a flag configurada que o código não lê mais).
+*
+* O código lê uma flag pela seção de configuração das flags (`cfg.GetValue<bool>("Funcionalidades:Marcadores")`,
+* `FeatureManagement:X`, `features.x`), pelo `IFeatureManager`/`[FeatureGate]` do .NET, pelos SDKs (OpenFeature,
+* LaunchDarkly, Unleash, GrowthBook, Flagsmith, Django Waffle, FF4j) e pelas variáveis `FEATURE_X`, `FF_X`, `ENABLE_X`.
+* O valor vem do appsettings.<Ambiente>.json, do application-<perfil>.yml/properties, do .env.<ambiente> e do
+* environment do compose e do Kubernetes. Só ligado, desligado, condicional ou um número: nenhum outro valor sai.
+*/
+/** A seção de configuração das flags. */
+const SECTION = /^(?:feature[-_]?(?:s|flags?|toggles?|management)|funcionalidades|flags|toggles)$/i;
+const SECTION_SRC = "(?:Feature(?:s|Flags?|Toggles?|Management)|feature[-_.]?(?:s|flags?|toggles?)|Funcionalidades|funcionalidades|Flags|flags|Toggles|toggles)";
+/** A variável de ambiente de uma flag. */
+const ENV_FLAG = /^(?:FEATURE|FEATURES|FF|FLAG|ENABLE|FEATURE_FLAG)_[A-Z0-9_]+$/;
+const PROVIDERS = [
+	[/IFeatureManager|IVariantFeatureManager|FeatureGate|Microsoft\.FeatureManagement/, "FeatureManagement"],
+	[/OpenFeature|openfeature/, "OpenFeature"],
+	[/LaunchDarkly|launchdarkly|ldclient|LDClient|ld-client/, "LaunchDarkly"],
+	[/[uU]nleash/, "Unleash"],
+	[/GrowthBook|growthbook/, "GrowthBook"],
+	[/[fF]lagsmith/, "Flagsmith"],
+	[/\bwaffle\b/, "Django Waffle"],
+	[/\bff4j\b|FF4j/, "FF4j"]
+];
+/** As chamadas dos SDKs: `need` é o SDK que o arquivo tem de usar (o nome da chamada é comum demais sem ele). */
+const SDK_CALLS = [
+	{
+		re: /\b[gG]et(?:Boolean|String|Number|Integer|Double|Float|Object)(?:Value|Details)(?:Async)?\(\s*['"]([^'"\n]+)['"]/g,
+		need: "OpenFeature"
+	},
+	{
+		re: /\.(?:Boolean|String|Int|Float|Object)Value(?:Details)?\(\s*\w+\s*,\s*"([^"\n]+)"/g,
+		need: "OpenFeature"
+	},
+	{
+		re: /\b(?:variation|variationDetail|boolVariation|stringVariation|numberVariation|intVariation|doubleVariation|jsonVariation|bool_variation|BoolVariation|StringVariation|IntVariation|Float64Variation|JSONVariation)\(\s*['"]([^'"\n]+)['"]/g,
+		need: "LaunchDarkly"
+	},
+	{ re: /\b(?:isEnabled|is_enabled|IsEnabled|IsEnabledAsync|getVariant|get_variant|GetVariantAsync)\(\s*['"]([^'"\n]+)['"]/g },
+	{
+		re: /\bIsEnabledAsync\(\s*nameof\(\s*(?:[\w.]+\.)?(\w+)\s*\)/g,
+		need: "FeatureManagement"
+	},
+	{
+		re: /\b(?:isOn|isOff|is_on|is_off|IsOn|IsOff|getFeatureValue|evalFeature|eval_feature)\(\s*['"]([^'"\n]+)['"]/g,
+		need: "GrowthBook"
+	},
+	{
+		re: /\b(?:hasFeature|has_feature|isFeatureEnabled|is_feature_enabled)\(\s*['"]([^'"\n]+)['"]/g,
+		need: "Flagsmith"
+	},
+	{
+		re: /\b(?:flag_is_active|switch_is_active|sample_is_active)\(\s*(?:\w+\s*,\s*)?['"]([^'"\n]+)['"]/g,
+		by: "Django Waffle"
+	},
+	{
+		re: /@waffle_(?:flag|switch)\(\s*['"]([^'"\n]+)['"]/g,
+		by: "Django Waffle"
+	},
+	{
+		re: /\bff4j\.check\(\s*"([^"\n]+)"/g,
+		by: "FF4j"
+	}
+];
+/** As flags que o código lê. */
+function codeFlags(file, raw) {
+	const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+	const provider = PROVIDERS.find(([re]) => re.test(text))?.[1];
+	const out = [];
+	const seen = /* @__PURE__ */ new Set();
+	const add = (name, index, detail) => {
+		if (!name || seen.has(name)) return;
+		seen.add(name);
+		out.push({
+			kind: "flag",
+			name,
+			file,
+			line: lineOf$1(text, index),
+			detail
+		});
+	};
+	const key = new RegExp(`["'](?:\\$\\{)?(${SECTION_SRC})(:|__|\\.)([A-Za-z][\\w-]*)(?:\\.enabled)?(?::[^}"']*)?\\}?["']`, "g");
+	for (const m of text.matchAll(key)) add(m[3], m.index ?? 0, `configuração ${m[1]}${m[2]}${m[3]}`);
+	if (/FeatureGate/.test(text)) {
+		for (const m of text.matchAll(/\[FeatureGate\(\s*(?:"([^"]+)"|nameof\(\s*(?:[\w.]+\.)?(\w+)\s*\))/g)) add(m[1] ?? m[2], m.index ?? 0, "FeatureManagement · [FeatureGate]");
+		for (const m of text.matchAll(/\.WithFeatureGate\(\s*"([^"]+)"/g)) add(m[1], m.index ?? 0, "FeatureManagement · FeatureGate");
+	}
+	for (const { re, need, by } of SDK_CALLS) {
+		if (need && provider !== need) continue;
+		const who = by ?? need ?? provider;
+		if (!who) continue;
+		for (const m of text.matchAll(re)) add(m[1], m.index ?? 0, who);
+	}
+	for (const m of text.matchAll(/\b(?:process\.env\.|process\.env\[\s*['"]|os\.environ(?:\.get)?[[(]\s*['"]|os\.getenv\(\s*['"]|os\.Getenv\(\s*"|System\.getenv\(\s*"|ENV\[\s*['"]|ENV\.fetch\(\s*['"]|getenv\(\s*['"]|GetEnvironmentVariable\(\s*")([A-Z][A-Z0-9_]+)/g)) if (ENV_FLAG.test(m[1])) add(m[1], m.index ?? 0, "variável de ambiente");
+	return out;
+}
+/** ligado, desligado, condicional ou o número; undefined para o resto (que não é flag ou pode ser segredo). */
+function flagValue(v) {
+	if (typeof v === "boolean") return v ? "ligada" : "desligada";
+	if (typeof v === "number") return String(v);
+	if (typeof v === "string") {
+		const s = v.trim().replace(/^['"]|['"]$/g, "").toLowerCase();
+		if (/^(true|on|yes|enabled|1)$/.test(s)) return "ligada";
+		if (/^(false|off|no|disabled|0)$/.test(s)) return "desligada";
+		if (/^\d+(\.\d+)?%?$/.test(s)) return s;
+		return;
+	}
+	if (v && typeof v === "object") {
+		const o = v;
+		if ("EnabledFor" in o || "enabled_for" in o || "Variants" in o) return "condicional";
+		if ("Enabled" in o || "enabled" in o) return flagValue(o["Enabled"] ?? o["enabled"]);
+	}
+}
+/** O ambiente pelo nome do arquivo: appsettings.Production.json, application-prod.yml, .env.staging, docker-compose.prod.yml. */
+function envOf(file) {
+	const base = file.slice(file.lastIndexOf("/") + 1);
+	const m = /^appsettings\.([\w-]+)\.json$/i.exec(base) ?? /^application-([\w-]+)\.(?:ya?ml|properties)$/i.exec(base) ?? /^\.env\.([\w-]+)$/i.exec(base) ?? /^(?:docker-)?compose[.-]([\w-]+)\.ya?ml$/i.exec(base);
+	if (m) return m[1];
+	if (/^(?:docker-)?compose\.ya?ml$/i.test(base)) return "compose";
+	return "padrão";
+}
+const valueFact = (flag, env, value, file, line) => ({
+	kind: "flag-value",
+	name: `${flag}@${env}`,
+	file,
+	line,
+	detail: value,
+	attributes: {
+		flag,
+		env,
+		value
+	}
+});
+/** Os valores das flags num appsettings*.json: as chaves das seções de flags. */
+function jsonValues(file, text) {
+	let json;
+	try {
+		json = JSON.parse(text.replace(/^﻿/, "").replace(/^\s*\/\/.*$/gm, ""));
+	} catch {
+		return [];
+	}
+	if (!json || typeof json !== "object") return [];
+	const env = envOf(file);
+	const out = [];
+	for (const [section, body] of Object.entries(json)) {
+		if (!SECTION.test(section) || !body || typeof body !== "object") continue;
+		const from = text.indexOf(`"${section}"`);
+		for (const [flag, v] of Object.entries(body)) {
+			const value = flagValue(v);
+			if (!value) continue;
+			const at = text.indexOf(`"${flag}"`, Math.max(0, from));
+			out.push(valueFact(flag, env, value, file, lineOf$1(text, Math.max(0, at))));
+		}
+	}
+	return out;
+}
+/** Os valores das flags num .properties, YAML do Spring, .env, compose ou manifesto do Kubernetes. */
+function textValues(file, text) {
+	const env = envOf(file);
+	const out = [];
+	const push = (flag, raw, index) => {
+		const value = flagValue(raw);
+		if (value && !out.some((f) => f.name === `${flag}@${env}`)) out.push(valueFact(flag, env, value, file, lineOf$1(text, index)));
+	};
+	const pair = new RegExp(`^[\\t -]*(?:export\\s+)?["']?(?:${SECTION_SRC}(?:\\.|__|:)([A-Za-z][\\w-]*?)(?:\\.enabled)?|([A-Z][A-Z0-9_]+))["']?\\s*[=:]\\s*([^\\n#]+)$`, "gm");
+	for (const m of text.matchAll(pair)) {
+		if (m[2] && !ENV_FLAG.test(m[2])) continue;
+		push(m[1] ?? m[2], m[3], m.index ?? 0);
+	}
+	for (const m of text.matchAll(/^\s*-\s*name\s*:\s*['"]?([\w.-]+)['"]?\s*\n\s*value\s*:\s*([^\n#]+)$/gm)) {
+		const k = new RegExp(`^${SECTION_SRC}(?:__|\\.)([A-Za-z][\\w-]*)$`).exec(m[1]);
+		if (k) push(k[1], m[2], m.index ?? 0);
+		else if (ENV_FLAG.test(m[1])) push(m[1], m[2], m.index ?? 0);
+	}
+	if (/\.ya?ml$/i.test(file)) for (const s of text.matchAll(/^([\w-]+)\s*:\s*\n((?:[ \t]+[^\n]*\n?)+)/gm)) {
+		if (!SECTION.test(s[1])) continue;
+		const start = (s.index ?? 0) + s[0].indexOf("\n") + 1;
+		const indent = /^[ \t]+/.exec(s[2])[0].length;
+		for (const c of s[2].matchAll(/^([ \t]+)([A-Za-z][\w-]*)[ \t]*:[ \t]*([^\n#]*)$/gm)) {
+			if (c[1].length !== indent) continue;
+			const value = c[3].trim() ? c[3] : /^\s+enabled\s*:\s*(\S+)/m.exec(s[2].slice((c.index ?? 0) + c[0].length))?.[1];
+			if (value) push(c[2], value, start + (c.index ?? 0));
+		}
+	}
+	return out;
+}
+const SETTINGS = /(^|\/)appsettings[^/]*\.json$/i;
+const TEXT_SETTINGS = /(^|\/)application[^/]*\.properties$|\.ya?ml$/i;
+const flagsSource = {
+	id: "flags",
+	kinds: ["flag", "flag-value"],
+	matches: (file) => CODE$1.test(file) || SETTINGS.test(file) || TEXT_SETTINGS.test(file) || ENV_FILE.test(file),
+	facts(file, text) {
+		if (SETTINGS.test(file)) return jsonValues(file, text);
+		if (CODE$1.test(file)) return /[Ff]eature|[Ff]lag|[Ff]uncionalidades|[Tt]oggle|ariation|[Uu]nleash|ENABLE_|FF_|waffle|ff4j|isOn\(/.test(text) ? codeFlags(file, text) : [];
+		if (!/[Ff]eature|[Ff]uncionalidades|[Ff]lags?\b|[Tt]oggles|FEATURE|FF_|ENABLE_|FLAG_/.test(text)) return [];
+		return textValues(file, text);
+	},
+	renameable: ["flag"],
+	citation: (f) => f.kind === "flag" ? citeByName("flag", f.name) : void 0
+};
+
+// packages/extractors/src/graphql.ts
+/**
+* Operações GraphQL do schema em SDL (`schema.graphql`, `*.graphqls`, `*.gql`): cada campo de `type Query`,
+* `type Mutation` e `type Subscription` (e dos `extend type`) é uma operação `query produtos`, `mutation criarPedido`.
+* O GraphQL fica numa rota só (`POST /graphql`), então as rotas HTTP não diziam o que a API faz. Achado na etapa 5 do
+* Open Backend (Saleor: 0 de 416 operações).
+*/
+const ROOTS = {
+	Query: "query",
+	Mutation: "mutation",
+	Subscription: "subscription"
+};
+const graphqlSource = {
+	id: "graphql",
+	kinds: ["operation"],
+	matches: (file) => /\.(graphqls?|gql)$/i.test(file),
+	facts(file, text) {
+		const out = [];
+		const clean = text.replace(/"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*/g, (s) => s.replace(/[^\n]/g, " "));
+		for (const t of clean.matchAll(/\b(?:extend\s+)?type\s+(Query|Mutation|Subscription)\b[^{]*\{/g)) {
+			const op = ROOTS[t[1]];
+			let i = (t.index ?? 0) + t[0].length;
+			let paren = 0;
+			let atField = true;
+			for (; i < clean.length; i++) {
+				const c = clean[i];
+				if (c === "}" && paren === 0) break;
+				if (c === "(") paren++;
+				else if (c === ")") paren--;
+				else if (paren === 0 && atField && /[A-Za-z_]/.test(c)) {
+					const name = /^[A-Za-z_]\w*/.exec(clean.slice(i))[0];
+					out.push({
+						kind: "operation",
+						name: `${op} ${name}`,
+						file,
+						line: clean.slice(0, i).split("\n").length,
+						detail: t[1]
+					});
+					i += name.length - 1;
+					atField = false;
+					continue;
+				}
+				if (c === "\n" && paren === 0) atField = true;
+			}
+		}
+		return out;
+	},
+	renameable: ["operation"],
+	citation: (f) => citeByName("operation", f.name)
 };
 
 // packages/extractors/src/integrations.ts
@@ -2328,6 +3024,148 @@ const jobsSource = {
 		]).filter((f) => !seen.has(f.name) && seen.add(f.name));
 	},
 	citation: (f) => citeByName("job", f.name)
+};
+
+// packages/extractors/src/kubernetes.ts
+/**
+* Kubernetes e Helm como infraestrutura: cada objeto de um manifesto (Deployment, StatefulSet, DaemonSet, Service,
+* Ingress, CronJob, Job, HorizontalPodAutoscaler, ConfigMap...) vira um fato `infra` pelo `Tipo/nome`
+* (`infra:Deployment/api`), com a imagem e as referências a outros objetos: o Service aos workloads pelo seletor, o
+* Ingress aos Services, o HPA ao alvo, o workload aos ConfigMaps e PVCs. O {{> c4 containers}} desenha os workloads e o
+* Ingress como os recursos do Terraform. No chart do Helm, o nome que vem de um template (`{{ include "x.fullname" . }}`)
+* vira o nome do chart (a pasta do Chart.yaml), e o próprio Chart.yaml é o fato `Chart/<nome>` com a versão.
+*/
+const YAML = /\.ya?ml$/i;
+/** Os tipos que o fato leva; o resto (Role, ServiceAccount, NetworkPolicy, CRDs) fica de fora. */
+const KINDS = /* @__PURE__ */ new Set([
+	"Deployment",
+	"StatefulSet",
+	"DaemonSet",
+	"ReplicaSet",
+	"Pod",
+	"Job",
+	"CronJob",
+	"Service",
+	"Ingress",
+	"IngressRoute",
+	"HTTPRoute",
+	"Gateway",
+	"HorizontalPodAutoscaler",
+	"ConfigMap",
+	"PersistentVolumeClaim",
+	"Rollout",
+	"KnativeService"
+]);
+const WORKLOADS = [
+	"Deployment",
+	"StatefulSet",
+	"DaemonSet",
+	"Rollout"
+];
+/** O nome do chart pela pasta: charts/api/templates/x.yaml → api. */
+function chartOf(file) {
+	return /(?:^|\/)([^/]+)\/templates\//.exec(file)?.[1];
+}
+/** O nome com os trechos do Helm trocados pelo nome do chart (`{{ .Release.Name }}-worker` → `api-worker`). */
+function resolveName(raw, chart) {
+	let name = raw.trim().replace(/^['"]|['"]$/g, "");
+	if (name.includes("{{")) {
+		if (!chart) return void 0;
+		name = name.replace(/\{\{-?\s*\.Values\.(\w+)\.(?:name|fullname|nameOverride)\s*-?\}\}/g, (_, v) => v.toLowerCase());
+		if (/\.Values\./.test(name)) return void 0;
+		name = name.replace(/\{\{-?[^}]*\}\}/g, chart).replace(new RegExp(`(?:${chart}-)+${chart}`, "g"), chart);
+	}
+	return /^[\w.-]+$/.test(name) ? name : void 0;
+}
+/** O valor de uma chave de primeiro nível dentro de um bloco recuado (metadata.name, spec.scaleTargetRef.name). */
+const field = (doc, key) => new RegExp(`^\\s+${key}\\s*:\\s*([^\\n#]+?)\\s*$`, "m").exec(doc)?.[1];
+/** Os objetos de um manifesto (um ou mais documentos separados por `---`). */
+function kubernetesObjects(file, text) {
+	const out = [];
+	const chart = chartOf(file);
+	let offset = 0;
+	for (const doc of text.split(/^---[^\n]*$/m)) {
+		const at = offset;
+		offset += doc.length + 4;
+		const kind = /^kind\s*:\s*['"]?(\w+)['"]?\s*$/m.exec(doc)?.[1];
+		if (!kind || !KINDS.has(kind) || !/^apiVersion\s*:/m.test(doc)) continue;
+		const meta = /^metadata\s*:\s*\n((?:[ \t]+[^\n]*\n?)+)/m.exec(doc)?.[1] ?? "";
+		const rawName = /^[ \t]{1,4}name\s*:\s*([^\n#]+?)\s*$/m.exec(meta)?.[1];
+		const name = rawName && resolveName(rawName, chart);
+		if (!name) continue;
+		const refs = /* @__PURE__ */ new Set();
+		const resolved = (raw) => raw ? resolveName(raw, chart) : void 0;
+		if (kind === "Service") {
+			const selector = /^spec\s*:[\s\S]*?^\s+selector\s*:\s*\n\s+(?:app|app\.kubernetes\.io\/name|name|component)\s*:\s*([^\n#]+)/m.exec(doc)?.[1];
+			const target = resolved(selector) ?? name;
+			for (const w of WORKLOADS) refs.add(`${w}/${target}`);
+		}
+		if (kind === "Ingress" || kind === "HTTPRoute" || kind === "IngressRoute") for (const m of doc.matchAll(/^\s+(?:service\s*:\s*\n\s+name|serviceName|-\s*name)\s*:\s*([^\n#]+)/gm)) {
+			const s = resolved(m[1]);
+			if (s) refs.add(`Service/${s}`);
+		}
+		if (kind === "HorizontalPodAutoscaler") {
+			const ref = /scaleTargetRef\s*:\s*\n((?:\s+[^\n]*\n?){1,4})/.exec(doc)?.[1] ?? "";
+			const k = /kind\s*:\s*(\w+)/.exec(ref)?.[1];
+			const n = resolved(/name\s*:\s*([^\n#]+)/.exec(ref)?.[1]);
+			if (k && n) refs.add(`${k}/${n}`);
+		}
+		for (const m of doc.matchAll(/^\s+-?\s*(configMapRef|configMapKeyRef|configMap|persistentVolumeClaim)\s*:\s*\n\s+(?:name|claimName)\s*:\s*([^\n#]+)/gm)) {
+			const n = resolved(m[2]);
+			if (n) refs.add(`${m[1].startsWith("config") ? "ConfigMap" : "PersistentVolumeClaim"}/${n}`);
+		}
+		for (const m of doc.matchAll(/^\s+value\s*:\s*['"]?(?:[a-z]+:\/\/)?(\{\{[^}]*\}\}|[a-z][a-z0-9-]*)(?:\.[\w.-]+)?:\d{2,5}\b/gm)) {
+			const s = resolved(m[1]);
+			if (s) refs.add(`Service/${s}`);
+		}
+		refs.delete(`${kind}/${name}`);
+		const image = field(doc, "-?\\s*image")?.replace(/^['"]|['"]$/g, "");
+		const cleanImage = image && !image.includes("{{") ? image : void 0;
+		const line = lineOf$1(text, at + Math.max(0, doc.search(/^kind\s*:/m)));
+		out.push({
+			kind: "infra",
+			name: `${kind}/${name}`,
+			file,
+			line,
+			detail: cleanImage ? `k8s:${kind} · ${cleanImage}` : `k8s:${kind}`,
+			attributes: {
+				type: `k8s:${kind}`,
+				refs: [...refs],
+				...cleanImage && { image: cleanImage }
+			}
+		});
+	}
+	return out;
+}
+/** O Chart.yaml do Helm: o chart com a versão e as dependências. */
+function helmChart(file, text) {
+	const name = /^name\s*:\s*['"]?([\w.-]+)['"]?\s*$/m.exec(text)?.[1];
+	if (!name || !/^apiVersion\s*:/m.test(text)) return [];
+	const version = /^version\s*:\s*['"]?([\w.+-]+)['"]?\s*$/m.exec(text)?.[1];
+	const deps = [...(/^dependencies\s*:\s*\n((?:[ \t-]+[^\n]*\n?)+)/m.exec(text)?.[1] ?? "").matchAll(/^\s*-?\s*name\s*:\s*['"]?([\w.-]+)/gm)].map((m) => `Chart/${m[1]}`);
+	return [{
+		kind: "infra",
+		name: `Chart/${name}`,
+		file,
+		line: lineOf$1(text, text.search(/^name\s*:/m)),
+		detail: version ? `helm:Chart · ${version}` : "helm:Chart",
+		attributes: {
+			type: "helm:Chart",
+			refs: deps
+		}
+	}];
+}
+const kubernetesSource = {
+	id: "kubernetes",
+	kinds: ["infra"],
+	matches: (file) => YAML.test(file),
+	facts(file, text) {
+		if (/(^|\/)Chart\.ya?ml$/.test(file)) return helmChart(file, text);
+		if (!/^kind\s*:/m.test(text) || !/^apiVersion\s*:/m.test(text)) return [];
+		return kubernetesObjects(file, text);
+	},
+	renameable: ["infra"],
+	citation: (f) => citeByName("infra", f.name)
 };
 
 // packages/extractors/src/message-schemas.ts
@@ -3104,6 +3942,73 @@ const schedulesSource = {
 	citation: (f) => citeByName("schedule", f.name)
 };
 
+// packages/extractors/src/states.ts
+/**
+* Os estados do domínio: cada enum de estado (`StatusExame`, `SituacaoGestacao`, `OrderState`, `FaseCiclo`) vira o fato
+* `state` com os valores (`state:StatusExame`), dos enums do C#, Java, Kotlin, TypeScript (também a união de textos),
+* Python, Go, PHP, Rails, Prisma, SQL (`CREATE TYPE ... AS ENUM`) e GraphQL. Os outros enums (tipo, categoria) não são
+* estado e ficam de fora; o projeto que quer todos declara um padrão em `facts.patterns`. A cobertura conta o estado
+* como citado quando o catálogo traz todos os valores dele (o `enum` de um schema de resposta).
+*/
+/** O nome de um enum de estado: status, situação, estado, fase, etapa, ciclo de vida. */
+const STATE_NAME = /^(?:Status|Situacao|Situação|Estado|Fase|Etapa|State|Stage|Phase|Lifecycle)|(?:Status|Situacao|Situação|Estado|Fase|Etapa|State|Stage|Phase|Lifecycle|Statuses)(?:V\d+)?$/;
+const MAX_VALUES = 30;
+function fact(file, text, index, name, values) {
+	const clean = [...new Set(values.map((v) => v.trim()).filter((v) => /^[\w.-]+$/.test(v)))];
+	if (!STATE_NAME.test(name) || clean.length < 2) return void 0;
+	const shown = clean.slice(0, MAX_VALUES);
+	return {
+		kind: "state",
+		name,
+		file,
+		line: lineOf$1(text, index),
+		detail: shown.join(", ") + (clean.length > shown.length ? ", ..." : ""),
+		attributes: { values: shown }
+	};
+}
+/** Os valores do corpo de um enum no estilo C (`A, B = 2, [Description] C`; no Java, até o `;` e sem os argumentos). */
+function cValues(body) {
+	return body.split(";")[0].replace(/\[[^\]]*\]|@\w+(?:\([^)]*\))?/g, " ").replace(/\([^)]*\)/g, "").split(",").map((v) => v.split("=")[0].trim());
+}
+function stateFacts(file, raw) {
+	const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
+	const out = [];
+	const push = (f) => f && !out.some((x) => x.name === f.name) && out.push(f);
+	if (/\.(cs|java|kt|kts|ts|tsx|scala)$/i.test(file)) {
+		for (const m of text.matchAll(/\benum\s+(?:class\s+)?(\w+)\b[^{;]*\{([^}]*)\}/g)) push(fact(file, text, m.index ?? 0, m[1], cValues(m[2])));
+		for (const m of text.matchAll(/\btype\s+(\w+)\s*=\s*((?:\s*\|?\s*['"][\w.-]+['"])+)/g)) push(fact(file, text, m.index ?? 0, m[1], [...m[2].matchAll(/['"]([\w.-]+)['"]/g)].map((v) => v[1])));
+	} else if (/\.py$/i.test(file)) for (const m of text.matchAll(/^class\s+(\w+)\(([^)]*\b(?:Enum|IntEnum|StrEnum|TextChoices|IntegerChoices)\b[^)]*)\)\s*:\s*\n((?:[ \t]+[^\n]*\n?|\s*\n)+)/gm)) push(fact(file, text, m.index ?? 0, m[1], [...m[3].matchAll(/^[ \t]+([A-Za-z_]\w*)\s*=/gm)].map((v) => v[1])));
+	else if (/\.go$/i.test(file)) for (const t of text.matchAll(/^type\s+(\w+)\s+(?:string|int|int32|int64|uint8)\s*$/gm)) {
+		const values = [...text.matchAll(new RegExp(`^\\s*(\\w+)\\s+${t[1]}\\s*=`, "gm"))].map((v) => v[1]);
+		push(fact(file, text, t.index ?? 0, t[1], values));
+	}
+	else if (/\.php$/i.test(file)) for (const m of text.matchAll(/\benum\s+(\w+)(?:\s*:\s*\w+)?\s*\{([^}]*)\}/g)) push(fact(file, text, m.index ?? 0, m[1], [...m[2].matchAll(/\bcase\s+(\w+)/g)].map((v) => v[1])));
+	else if (/\.rb$/i.test(file)) {
+		const cls = /\bclass\s+(\w+)/.exec(text)?.[1];
+		for (const m of text.matchAll(/^\s*enum\s+:?(\w+)\s*(?::|,|=>)?\s*(\{[^}]*\}|\[[^\]]*\])/gm)) {
+			const name = `${cls ?? ""}${m[1][0].toUpperCase()}${m[1].slice(1)}`;
+			push(fact(file, text, m.index ?? 0, name, [...m[2].matchAll(/:?(\w+)\s*(?::|=>|,|\]|\})/g)].map((v) => v[1]).filter((v) => !/^\d+$/.test(v))));
+		}
+	} else if (/\.(prisma|graphqls?|gql)$/i.test(file)) for (const m of text.matchAll(/^enum\s+(\w+)\s*\{([^}]*)\}/gm)) push(fact(file, text, m.index ?? 0, m[1], m[2].replace(/#[^\n]*|\/\/[^\n]*|"""[\s\S]*?"""|@[\w.]+(?:\([^)]*\))?/g, " ").split(/[\s,]+/)));
+	else if (/\.sql$/i.test(file)) for (const m of text.matchAll(/\bCREATE\s+TYPE\s+(?:[\w"]+\.)?"?(\w+)"?\s+AS\s+ENUM\s*\(([^)]*)\)/gi)) {
+		const name = m[1].replace(/(^|_)(\w)/g, (_, _u, c) => c.toUpperCase());
+		push(fact(file, text, m.index ?? 0, STATE_NAME.test(m[1]) ? m[1] : name, [...m[2].matchAll(/'([^']+)'/g)].map((v) => v[1])));
+	}
+	return out;
+}
+const FILES = /\.(cs|java|kt|kts|ts|tsx|scala|py|go|php|rb|prisma|graphqls?|gql|sql)$/i;
+const statesSource = {
+	id: "states",
+	kinds: ["state"],
+	matches: (file) => FILES.test(file) && !/\.d\.ts$/i.test(file),
+	facts(file, text) {
+		if (!/[Ss]tatus|[Ss]tate|[Ee]stado|[Ss]itua|[Ff]ase|[Ee]tapa|[Ss]tage|[Pp]hase|[Ll]ifecycle|STATUS|STATE/.test(text)) return [];
+		return stateFacts(file, text);
+	},
+	renameable: ["state"],
+	citation: (f) => citeByName("state", f.name)
+};
+
 // packages/extractors/src/tables.ts
 /**
 * Tabelas que o modelo do código declara: EF Core (`ToTable("x")`, `[Table("x")]`), JPA (`@Table(name = "x")`),
@@ -3264,27 +4169,13 @@ const EXTRACTOR_SOURCES = [
 	schedulesSource,
 	graphqlSource,
 	routeAccessSource,
-	messageSchemaSource
+	messageSchemaSource,
+	flagsSource,
+	kubernetesSource,
+	limitsSource,
+	observabilitySource,
+	statesSource
 ];
-
-// packages/extractors/src/ecosystems.ts
-/**
-* O extrator oficial que lê um arquivo: cada arquivo cai em um só, para que a união dos oficiais dê os mesmos fatos que
-* todas as fontes juntas (test/official-extractors.test.ts). A configuração vai com a linguagem que a lê (appsettings
-* com o .NET, application.yml com o Java); o que é de nenhuma linguagem (SQL, Prisma, .env.example) vai com os contratos.
-*/
-function ecosystemOf(file) {
-	const f = file.toLowerCase();
-	if (/\.(cs|fs|vb)$/.test(f) || /(^|\/)appsettings[^/]*\.json$/.test(f)) return "dotnet";
-	if (/\.(ts|tsx|js|jsx|mjs|cjs)$/.test(f)) return "node";
-	if (/\.py$/.test(f)) return "python";
-	if (/\.(java|kt|kts|scala)$/.test(f) || /(^|\/)application[^/]*\.(properties|ya?ml)$/.test(f)) return "java";
-	if (/\.go$/.test(f)) return "go";
-	if (/\.rb$/.test(f)) return "ruby";
-	if (/\.php$/.test(f)) return "php";
-	if (/\.(tf|template|ya?ml)$/.test(f) || CFN_FILE.test(f)) return "iac";
-	if (/\.(sql|prisma|proto|graphqls?|gql)$/.test(f) || /(^|\/)\.env\.example$/.test(f)) return "contratos";
-}
 
 // vvpost-extractor-contratos.ts
 const ECOSYSTEM = "contratos";
