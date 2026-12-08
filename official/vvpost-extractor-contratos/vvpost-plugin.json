@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-extractor-contratos",
   "name": "Extrator de contratos",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Lê o que não é de uma linguagem para a documentação do backend: as tabelas, migrations e enums em SQL, o schema do Prisma, os serviços gRPC do .proto, as operações do GraphQL, as variáveis do .env.example e as flags do .env de cada ambiente.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",

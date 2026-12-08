@@ -755,7 +755,7 @@ const ROUTE_PATTERNS = [
 		skip: (m) => m[1] === "api" && m[2] === m[2].toUpperCase()
 	},
 	{
-		re: /\[\s*['"](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)['"]\s*,\s*(?:(['"`])(\/[^'"`]*)\2|\/(\^?\\\/(?:[^/\n]|\\\/)*?)\/[gimsuy]*\s*[,\]])/g,
+		re: /\[\s*['"](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)['"]\s*,\s*(?:(['"`])(\/[^'"`]*)\2|\/(\^?\\\/(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\n\\[])*?)\/[gimsuy]*\s*[,\]])/g,
 		method: (m) => m[1],
 		path: (m) => m[3] ?? regexPath(m[4])
 	},
@@ -809,7 +809,68 @@ const CALL_PATTERNS = [
 ];
 /** /^\/pedidos\/([\w-]+)\/cancelamento$/ → /pedidos/{}/cancelamento */
 function regexPath(source) {
-	return source.replace(/^\^/, "").replace(/\$$/, "").replace(/\((?!\?:)[^()]*\)/g, "{}").replace(/\\\//g, "/").replace(/\\(.)/g, "$1");
+	return source.replace(/^\^/, "").replace(/\$$/, "").replace(/\(\?<(\w+)>(?:\\.|\[(?:\\.|[^\]])*\]|[^()])*\)/g, "{$1}").replace(/\((?!\?)(?:\\.|\[(?:\\.|[^\]])*\]|[^()])*\)/g, "{}").replace(/\\\//g, "/").replace(/\\(.)/g, "$1");
+}
+/**
+* node:http com o roteamento à mão (o que o agente escreve sem framework): `pathname === '/x'` e
+* `pathname.match(/^\/x\/([^/]+)$/)`, com o método em `req.method === 'POST'` na mesma condição ou no bloco até a
+* próxima comparação de caminho (vários métodos no bloco: uma rota por método); sem método perto, o da condição que
+* envolve (`if (req.method === 'GET') {` ainda aberto); sem nenhum, GET. Só em arquivo que lê `req.method` ou compara
+* `method === 'GET'`, para a tela do front que compara `location.pathname` não virar rota.
+*/
+const HAND_PATH = /\b[\w.]*(?:pathname|path|url|rota|caminho)\s*===?\s*(['"`])(\/[^'"`]*)\1/gi;
+const HAND_REGEX = /\/(\^\\\/(?:\\.|\[(?:\\.|[^\]\n])*\]|[^/\n\\[])*?)\/[gimsuy]*/g;
+const HAND_METHOD = /\bmethod\s*===?\s*['"](GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)['"]/gi;
+const REQ_METHOD = /\b(?:req|request|requisicao)\.method\b/;
+function handRoutes(text) {
+	if (!REQ_METHOD.test(text) && !new RegExp(HAND_METHOD.source, "i").test(text)) return [];
+	const anchors = [];
+	for (const m of text.matchAll(HAND_PATH)) if (m[2].length > 1) anchors.push({
+		index: m.index ?? 0,
+		path: m[2]
+	});
+	for (const m of text.matchAll(HAND_REGEX)) {
+		const lineStart = text.lastIndexOf("\n", m.index ?? 0) + 1;
+		const lineEnd = text.indexOf("\n", m.index ?? 0);
+		const line = text.slice(lineStart, lineEnd < 0 ? void 0 : lineEnd);
+		if (!/\.(?:match|exec|test)\(/.test(line)) continue;
+		anchors.push({
+			index: m.index ?? 0,
+			path: regexPath(m[1])
+		});
+	}
+	anchors.sort((a, b) => a.index - b.index);
+	const out = [];
+	anchors.forEach((a, i) => {
+		const from = text.lastIndexOf("\n", a.index) + 1;
+		const nextAnchor = anchors[i + 1];
+		const to = nextAnchor ? text.lastIndexOf("\n", nextAnchor.index) + 1 : text.length;
+		const block = text.slice(from, Math.max(to, a.index + 1));
+		const lineEnd = block.indexOf("\n", a.index - from);
+		const nextLine = lineEnd < 0 ? "" : block.slice(lineEnd + 1).split("\n").find((l) => l.trim()) ?? "";
+		let methods = [...new Set([...block.matchAll(HAND_METHOD)].filter((m) => {
+			const at = m.index ?? 0;
+			if (lineEnd < 0 || at < lineEnd) return true;
+			const between = block.slice(a.index - from, at);
+			if ((between.match(/\{/g) ?? []).length > (between.match(/\}/g) ?? []).length) return true;
+			const line = block.slice(block.lastIndexOf("\n", at) + 1, block.indexOf("\n", at) < 0 ? void 0 : block.indexOf("\n", at));
+			return line === nextLine && /&&|\|\|/.test(line);
+		}).map((m) => m[1].toUpperCase()))];
+		if (!methods.length) {
+			const start = Math.max(0, from - 600);
+			const enclosing = [...text.slice(start, from).matchAll(HAND_METHOD)].reverse().find((m) => {
+				const between = text.slice(start + (m.index ?? 0), from);
+				return (between.match(/\{/g) ?? []).length > (between.match(/\}/g) ?? []).length;
+			});
+			methods = [enclosing ? enclosing[1].toUpperCase() : "GET"];
+		}
+		for (const method of methods) out.push({
+			method,
+			path: a.path,
+			line: lineAt(text, a.index)
+		});
+	});
+	return out;
 }
 /** O caminho de uma URL de chamada: tira a base (`${BASE}`, `{base}`, http://host) e fica do primeiro / em diante. */
 function callPath(url) {
@@ -862,6 +923,15 @@ function httpInText(file, text) {
 			path: normalizePath(path),
 			file,
 			line
+		});
+	}
+	for (const r of handRoutes(text)) {
+		if (prefixed.has(r.line) || routes.some((o) => o.line === r.line && o.method === r.method)) continue;
+		routes.push({
+			method: r.method,
+			path: normalizePath(r.path),
+			file,
+			line: r.line
 		});
 	}
 	for (const p of CALL_PATTERNS) for (const m of text.matchAll(p.re)) {
