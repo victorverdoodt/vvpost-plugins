@@ -95,6 +95,84 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
       }
     },
 
+    contas: {
+      async run(ctx) {
+        const d = await json(ctx, '/api/contas')
+        const linhas = (d.contas || []).map((c) => {
+          const cotas = (c.cotas || []).map((q) => `${q.usado === null || q.usado === undefined ? '?' : Number(q.usado).toFixed(q.ate.endsWith('usd') ? 2 : 0)} de ${q.ate} (${q.janela})`)
+          return `${c.id.padEnd(16)} ${String(c.tipo).padEnd(6)} ${cotas.join('; ') || 'sem cota'}${c.bateu ? `  ← ${c.bateu.motivo} (${c.bateu.ao_bater})` : ''}`
+        })
+        const limites = (d.limites || []).filter((l) => l.usado !== null && l.usado !== undefined).map((l) => `${l.provedor} ${l.janela}: ${Number(l.usado).toFixed(0)}%`)
+        return {
+          text: [linhas.join('\n') || 'Nenhuma conta: nenhum worker com login ou chave.', limites.length ? 'Planos: ' + limites.join(', ') : ''].filter(Boolean).join('\n'),
+          contas: d.contas || [], cotas: d.cotas || [], limites: d.limites || []
+        }
+      }
+    },
+
+    cota: {
+      async run(ctx) {
+        const conta = String(ctx.args.conta || '').trim()
+        if (!conta) throw erro('Diga a conta (o id de vvpost vvbuilder contas, ou * para todas).')
+        const janela = ctx.args.janela || 'plano'
+        const d = await json(ctx, '/api/contas')
+        const outras = (d.cotas || []).filter((q) => !(q.conta === conta && q.janela === janela))
+        if (!ctx.args.tirar && !String(ctx.args.ate || '').trim()) throw erro('Diga o limite com --ate ("60%", "30 usd", "2000000 tokens", "40 passos") ou use --tirar.')
+        const cotas = ctx.args.tirar ? outras : [...outras, { conta, janela, ate: String(ctx.args.ate).trim(), ao_bater: ctx.args.ao_bater || 'pular' }]
+        await send(ctx, 'PUT', '/api/contas', { cotas })
+        return { text: ctx.args.tirar ? `Cota de ${conta} (${janela}) tirada.` : `Cota de ${conta}: até ${ctx.args.ate} na janela ${janela}, ${ctx.args.ao_bater === 'parar' ? 'fica de fora' : 'vai para o fim'} ao bater.`, cotas, ok: true }
+      }
+    },
+
+    regras: {
+      async run(ctx) {
+        const s = await json(ctx, '/api/settings')
+        const rot = s.roteador || {}
+        const regras = rot.regras || []
+        const linha = (r, i) => `${i + 1}. ${r.nome || 'sem nome'}: quando ${r.quando ? JSON.stringify(r.quando) : 'sempre'}` +
+          (r.usar ? `, usar ${r.usar.join(', ')}${r.como ? ` (${r.como})` : ''}` : '') + (r.nunca ? `, nunca ${r.nunca.join(', ')}` : '') +
+          (r.evitar ? `, evitar ${r.evitar.join(', ')}` : '') + (r.senao ? `, senão ${r.senao}` : '')
+        return {
+          text: regras.length ? regras.map(linha).join('\n') : 'Nenhuma regra: valem as etapas e os níveis do Automático.',
+          regras, grupos: rot.grupos || {}, etapas: rot.etapas || {}, agentePadrao: s.default_agent
+        }
+      }
+    },
+
+    'regras-aplicar': {
+      async run(ctx) {
+        let corpo
+        try { corpo = JSON.parse(String(ctx.args.json || '')) } catch { throw erro('--json: {"regras": [...], "grupos": {...}} (a lista inteira; vvpost vvbuilder regras mostra a de hoje).') }
+        if (Array.isArray(corpo)) corpo = { regras: corpo }
+        if (!corpo || typeof corpo !== 'object' || (!corpo.regras && !corpo.grupos)) throw erro('--json precisa de "regras" e/ou "grupos".')
+        const s = await json(ctx, '/api/settings')
+        const roteador = { ...(s.roteador || {}), ...(corpo.regras && { regras: corpo.regras }), ...(corpo.grupos && { grupos: corpo.grupos }) }
+        await send(ctx, 'PUT', '/api/settings', { roteador })
+        return { text: `Regras aplicadas: ${(roteador.regras || []).length} regra(s), ${Object.keys(roteador.grupos || {}).length} grupo(s).`, regras: roteador.regras || [], grupos: roteador.grupos || {}, ok: true }
+      }
+    },
+
+    simular: {
+      async run(ctx) {
+        const etapa = ctx.args.etapa || 'code'
+        const correcao = Number(ctx.args.correcao) || 0
+        let teste = {}
+        if (ctx.args.json) {
+          try { teste = JSON.parse(String(ctx.args.json)) } catch { throw erro('--json: {"regras": [...], "grupos": {...}} para testar antes de aplicar.') }
+          if (Array.isArray(teste)) teste = { regras: teste }
+        }
+        const r = await send(ctx, 'POST', '/api/regras/simular', {
+          etapa, nivel: ctx.args.nivel || 'media', chave: etapa === 'fix' && correcao > 0 ? `fix-${correcao}` : etapa, repo: ctx.args.repo || null,
+          ...(teste.regras && { regras: teste.regras }), ...(teste.grupos && { grupos: teste.grupos })
+        })
+        const escolha = r.rota ? `${r.rota.agent}${r.rota.model ? ':' + r.rota.model : ''} (${r.rota.motivo})` : `nada pronto: ${r.erro}`
+        return {
+          text: [`${etapa}: ${escolha}`, ...(r.regras || []).map((x) => `  ${x.casou ? '✓' : '·'} ${x.regra}: ${x.motivo}`)].join('\n'),
+          rota: r.rota || null, erro: r.erro || null, regras: r.regras || []
+        }
+      }
+    },
+
     pedir: {
       async run(ctx) {
         const texto = String(ctx.args.texto || '').trim()

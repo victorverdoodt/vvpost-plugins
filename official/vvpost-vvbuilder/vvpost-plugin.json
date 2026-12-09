@@ -2,8 +2,8 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
-  "version": "0.17.1",
-  "description": "Liga o VVBuilder community ao VVPost e o instala: sobe o orquestrador e o worker no Docker ou no Rancher Desktop desta máquina com um clique; o chat das execuções no balão do canto (aprovar, pedir mudança, responder ao Planner), o diff da execução no painel Git antes de aprovar, com notas na linha que voltam ao Fixer, a esteira e as branches entregues no Explorador, regras e índice do código nos Documentos, \"Pedir ao VVBuilder\" no botão direito, o estado na barra de status, os cenários dos gates no Histórico (com o job e o link para o chat), a história de cada endpoint no Catálogo, os comandos `vvpost vvbuilder` na CLI e as ferramentas `vvbuilder_*` no MCP do VVPost (execuções, aprovar, pedir, status) e o console com execuções, esteira ao vivo, projetos, uso, achados e a CLI de cada etapa (pela dificuldade, fixa ou pela cota, com o teto por execução), pelo conector vvbuilder do workspace.",
+  "version": "0.18.0",
+  "description": "Liga o VVBuilder community ao VVPost e o instala: sobe o orquestrador e o worker no Docker ou no Rancher Desktop desta máquina com um clique; o chat das execuções no balão do canto (aprovar, pedir mudança, responder ao Planner), o diff da execução no painel Git antes de aprovar, com notas na linha que voltam ao Fixer, a esteira e as branches entregues no Explorador, regras e índice do código nos Documentos, \"Pedir ao VVBuilder\" no botão direito, o estado na barra de status, os cenários dos gates no Histórico (com o job e o link para o chat), a história de cada endpoint no Catálogo, os comandos `vvpost vvbuilder` na CLI e as ferramentas `vvbuilder_*` no MCP do VVPost (execuções, aprovar, pedir, status, contas, cotas, regras e simular) e o console com execuções, esteira ao vivo, projetos, uso, achados e a CLI de cada etapa (pela dificuldade, fixa ou pela cota, com o teto por execução), e contas e regras de modelo (as contas de cada CLI com os limites dos planos e as cotas da esteira, e a lista de regras de escolha de modelo com Simular), pelo conector vvbuilder do workspace.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
   "main": "index.js",
@@ -31,8 +31,8 @@
           "project": "vvbuilder-local",
           "compose": "setup/compose.yml",
           "images": [
-            "ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.18.0",
-            "ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.0",
+            "ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.18.3",
+            "ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.3",
             "pgvector/pgvector:pg16-trixie"
           ],
           "secrets": [
@@ -47,7 +47,7 @@
           },
           "socketGroup": {
             "variable": "DOCKER_GID",
-            "image": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.0"
+            "image": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.3"
           },
           "login": {
             "home": "WORKER_LOGIN_HOME",
@@ -324,6 +324,122 @@
               "required": true,
               "positional": true,
               "description": "Número da execução"
+            }
+          ]
+        },
+        {
+          "name": "contas",
+          "description": "As contas de modelo (login de CLI ou chave), as cotas da esteira em cada uma com o uso de agora, as que bateram e os limites dos planos.",
+          "access": "read"
+        },
+        {
+          "name": "cota",
+          "description": "Põe, troca ou tira uma cota da esteira numa conta: até quanto ela usa na janela (60%, 30 usd, tokens ou passos) e o que fazer ao bater.",
+          "access": "write",
+          "args": [
+            {
+              "name": "conta",
+              "type": "string",
+              "required": true,
+              "positional": true,
+              "description": "O id da conta (vvpost vvbuilder contas) ou * para todas"
+            },
+            {
+              "name": "ate",
+              "type": "string",
+              "description": "O limite: \"60%\", \"30 usd\", \"2000000 tokens\" ou \"40 passos\""
+            },
+            {
+              "name": "janela",
+              "type": "string",
+              "enum": [
+                "plano",
+                "5h",
+                "dia",
+                "7d",
+                "semana",
+                "mes"
+              ],
+              "description": "A janela (padrão: plano, a mais cheia que o provedor informa; só com %)"
+            },
+            {
+              "name": "ao_bater",
+              "type": "string",
+              "enum": [
+                "pular",
+                "parar"
+              ],
+              "description": "pular: vai para o fim da fila (padrão); parar: fica de fora"
+            },
+            {
+              "name": "tirar",
+              "type": "boolean",
+              "description": "Tira a cota dessa conta e janela"
+            }
+          ]
+        },
+        {
+          "name": "regras",
+          "description": "As regras de escolha de modelo (quando, usar, como, evitar, nunca), os grupos e as etapas antigas que ainda valem.",
+          "access": "read"
+        },
+        {
+          "name": "regras-aplicar",
+          "description": "Troca a lista inteira de regras e/ou os grupos (o formato de vvpost vvbuilder regras); o orquestrador recusa tudo se algo estiver errado.",
+          "access": "write",
+          "args": [
+            {
+              "name": "json",
+              "type": "string",
+              "required": true,
+              "description": "{\"regras\": [...], \"grupos\": {...}}"
+            }
+          ]
+        },
+        {
+          "name": "simular",
+          "description": "Qual regra casa e qual CLI e modelo seriam escolhidos agora para uma etapa, sem gravar nada; --json testa uma lista antes de aplicar.",
+          "access": "read",
+          "args": [
+            {
+              "name": "etapa",
+              "type": "string",
+              "enum": [
+                "plan",
+                "spec",
+                "code",
+                "fix",
+                "critique",
+                "conversa",
+                "analyze"
+              ],
+              "description": "A etapa (padrão: code)"
+            },
+            {
+              "name": "nivel",
+              "type": "string",
+              "enum": [
+                "simples",
+                "media",
+                "complexa",
+                "maxima"
+              ],
+              "description": "O nível da tarefa (padrão: media)"
+            },
+            {
+              "name": "correcao",
+              "type": "integer",
+              "description": "A rodada do Fixer (com etapa fix)"
+            },
+            {
+              "name": "repo",
+              "type": "string",
+              "description": "O repositório"
+            },
+            {
+              "name": "json",
+              "type": "string",
+              "description": "Regras e grupos para testar: {\"regras\": [...], \"grupos\": {...}}"
             }
           ]
         }
