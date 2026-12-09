@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "algorithm": "ed25519",
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "plugin": {
+    "id": "vvpost-vvbuilder",
+    "version": "0.16.0"
+  },
+  "files": {
+    "README.md": "e0fc9e2735f66672c383ed698e93d3210cf6e3ade892dd51373870fbffa67301",
+    "catalogo.json": "985f0fb4689606cf36f320cb65769705104c58ff652e43e70ccdabf7d4718a0d",
+    "comandos.js": "90e45625d77e1b7cd17fb980d16810200a5d2aa97a543abd7f52a642ae419974",
+    "index.js": "25fc66d1cd306b3f3c3c9330c7c8692a0a99744825aac4afc27bb5d308107c7a",
+    "index.test.js": "6998ded2cbd4ff84515456fe2058eddd92d17095df95247874d73032c66ff6bf",
+    "package.json": "f715e5fde4ad5f81aa480806f98f0a7f531cc16aad7b5aad99c8a868a9ca2988",
+    "setup/compose.yml": "4ca704e9ea00a319a12740db8c75d7048b2c64b97a740b7fdb21b35c94b52763",
+    "ui/console.html": "45b062c5cd24991c08df0c321d8b52a16da9909eaef634dbcb0fc9cc41dc9abd",
+    "vvpost-plugin.json": "6c53c214605d3beac0c04d199d3ea06f074e4fc2e3b8dd60f6010de591580c3e"
+  },
+  "signature": "2XoYWnK47JKXN8LcFD3nrSGGr5UUoNa9bjOYbMyVfViIjFFgR5C/b+rGaSA7jGaoyML0rgNCp1UFjGimb3JpAQ=="
+}
