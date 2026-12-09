@@ -5,6 +5,7 @@ import { createPrivateKey, createPublicKey, sign } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
+import { renderPage } from './pagina.mjs'
 import { readmeFor } from './readmes.mjs'
 
 const { values } = parseArgs({ options: { out: { type: 'string', default: 'site' }, name: { type: 'string', default: 'Comunidade' }, 'no-readmes': { type: 'boolean', default: false } } })
@@ -38,6 +39,11 @@ writeFileSync(join(out, '.nojekyll'), '')
 // A matriz noturna (compat.json, da compatibilidade.yml) vai ao lado do index.json, fora dele: o VVPost lê à parte
 // para o selo "testado com", e o índice assinado segue valendo nas versões que não conhecem o campo.
 if (existsSync('compat.json')) cpSync('compat.json', join(out, 'compat.json'))
+// A página pública do catálogo, em inglês e em português, com o selo "testado com" da matriz.
+const compat = existsSync('compat.json') ? readJson('compat.json') : null
+writeFileSync(join(out, 'index.html'), renderPage(plugins, { lang: 'en', compat }))
+mkdirSync(join(out, 'pt-BR'), { recursive: true })
+writeFileSync(join(out, 'pt-BR', 'index.html'), renderPage(plugins, { lang: 'pt', compat }))
 
 // O README de cada versão não retirada (readmes/<id>/<versão>.md), para o detalhe do plugin no app.
 if (!values['no-readmes']) {
