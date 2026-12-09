@@ -114,7 +114,7 @@ decisão. As notas pedem o VVPost com notas na revisão e o vvbuilder-community 
 
 ## Explorador
 
-A seção **VVBuilder**, relida a cada 20 s:
+A seção **VVBuilder**, relida a cada 20 s. Com a pilha parada ou reiniciando, ela mostra um nó só, **VVBuilder fora do ar**, que abre a aba Instalação (em vez do erro de rede em vermelho), e volta sozinha quando o orquestrador responde:
 
 - **o repositório**: o workspace aberto já é o repositório do VVBuilder. O plugin cadastra e manda os commits da branch
   principal com o Git da sua máquina (sem GitHub), e de novo quando ela anda. Debaixo dele, a **principal** do
