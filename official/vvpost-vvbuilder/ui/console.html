@@ -779,7 +779,7 @@ const falta = (reset) => {
 // ---- Chaves de IA no cofre (início) -------------------------------------------------------------------------------
 // A chave de IA de uma conta ou de um cliente (orchestrator/app/agent_keys.py): o nome leva o escopo depois do "@"
 // (ANTHROPIC_API_KEY@empresa, ANTHROPIC_API_KEY@cliente:acme). O valor sai do cofre local do VVPost já cifrado para a
-// chave pública de cada worker (vvpost.secrets.seal, VVPost 0.5.15 ou mais novo, com a confirmação da pessoa): a página e
+// chave pública de cada worker (vvpost.secrets.seal, VVPost 0.5.16 ou mais novo, com a confirmação da pessoa): a página e
 // o orquestrador só veem os envelopes.
 const ESCOPO_CHAVE = /^(?:[a-z0-9][a-z0-9._-]{0,39}|cliente:[a-z][a-z0-9-]{0,40})$/
 

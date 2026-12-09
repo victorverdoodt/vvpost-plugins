@@ -1115,5 +1115,5 @@ test('console: Chaves de IA monta o nome com o escopo, agrupa por chave e cifra 
 test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   assert.deepEqual(m.contributes.pages[0].secrets, { seal: true })
-  assert.equal(m.engines.vvpost, '>=0.5.15-beta')
+  assert.equal(m.engines.vvpost, '>=0.5.16-beta')
 })

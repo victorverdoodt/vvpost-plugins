@@ -199,7 +199,7 @@ execuções do repositório embaixo.
   `cli:modelo` com peso, `grupo:<nome>` ou `dificuldade`; como: em ordem, folga de cota, peso, rodízio ou o mais barato;
   evitar a CLI ou a conta do Coder; nunca), com ↑ ↓ para a ordem, os grupos e **Simular**, que mostra a regra e o
   modelo escolhidos com a lista da tela antes de salvar.
-- **Chaves de IA** (na aba Contas e regras; vvbuilder-community 0.19.0 e VVPost 0.5.15-beta ou mais novos): as chaves
+- **Chaves de IA** (na aba Contas e regras; vvbuilder-community 0.19.0 e VVPost 0.5.16-beta ou mais novos): as chaves
   coladas no cofre do VVBuilder, com o escopo, os workers que têm e **Tirar**; e o formulário que cola uma chave do
   **cofre do VVPost**: a variável (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`...), o **escopo** (sem escopo, a do operador;
   uma conta, para a rota daquela conta; ou um cliente, para os jobs dele) e o segredo do ambiente escolhido. O VVPost
