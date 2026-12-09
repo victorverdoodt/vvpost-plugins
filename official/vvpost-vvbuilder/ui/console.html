@@ -118,13 +118,43 @@ const post = (u, b) => api('POST', u, b ?? {})
 // Uma aba por vez; o ao vivo e a conversa aberta se atualizam sozinhos enquanto estão na tela.
 let aba = 'execucoes'
 let timer = null
+// Os erros de rede de uma leitura periódica: o orquestrador fecha a conexão parada (keep-alive de 5 s) bem na hora da
+// próxima leitura e o pedido cai com "other side closed". Tenta de novo na hora; se seguir caindo, avisa em palavras
+// e continua tentando, e o aviso some sozinho quando a leitura volta.
+const DE_REDE = ['NETWORK_ERROR', 'CONNECTION_REFUSED', 'CONNECTION_RESET', 'TIMEOUT', 'DNS_ERROR']
+const deRede = (e) => !!e && (DE_REDE.includes(e.code) || /other side closed|socket hang up|ECONNRESET|fetch failed/i.test(e.message || ''))
+let quedas = 0
+let caiuEm = null
 function repetir(fn, ms) {
   clearInterval(timer)
-  timer = setInterval(() => { if (!document.hidden) fn().catch(falha) }, ms)
+  let ocupada = false
+  const leitura = async () => {
+    if (document.hidden || ocupada) return
+    ocupada = true
+    try {
+      try { await fn() } catch (e) {
+        if (!deRede(e)) throw e
+        await new Promise((r) => setTimeout(r, 400))
+        await fn()
+      }
+      if (quedas) aviso('')
+      quedas = 0
+      caiuEm = null
+    } catch (e) {
+      if (!deRede(e)) return falha(e)
+      quedas++
+      caiuEm = caiuEm || new Date()
+      // Uma queda só (já repetida) não vale aviso; a partir da segunda seguida, sim, sem o código cru.
+      if (quedas >= 2) aviso(`Sem resposta do VVBuilder desde ${caiuEm.toLocaleTimeString('pt-BR', { timeStyle: 'short' })}: tentando de novo a cada ${Math.round(ms / 1000)} s. Se não voltar, confira a aba Instalação.`)
+    } finally { ocupada = false }
+  }
+  timer = setInterval(leitura, ms)
 }
 async function mostrar(nome, ...args) {
   aba = nome
   clearInterval(timer)
+  quedas = 0
+  caiuEm = null
   aviso('')
   for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', String(b.dataset.tab === nome))
   const main = $('#conteudo')
@@ -256,10 +286,11 @@ async function aoVivo(main) {
         el('div', {}, d.workers.length ? d.workers.map((w) => el('div', {}, el('span', { class: w.online ? 'ok' : 'muted' }, w.online ? '● ' : '○ '), w.name, el('span', { class: 'muted' }, ' visto ' + quando(w.last_seen))))
           : el('p', { class: 'muted' }, 'Nenhum worker conectado. Suba a pilha com ./setup.sh --local.')),
         el('div', { class: 'row' }, d.agentes.map((a) => el('span', { class: 'pill ' + (a.pronto ? 'ok' : 'muted'), title: a.nota || '' }, a.label || a.id)))),
-      el('p', { class: 'muted' }, 'Atualiza a cada 5 s.'))
+      el('p', { class: 'muted' }, 'Atualiza a cada 4 s.'))
   }
   await desenhar()
-  repetir(async () => { if (aba === 'aovivo') await desenhar() }, 5000)
+  // 4 s, abaixo dos 5 s em que o orquestrador fecha a conexão parada: a leitura reaproveita a conexão antes de ela cair.
+  repetir(async () => { if (aba === 'aovivo') await desenhar() }, 4000)
 }
 
 // ---- Projetos ----------------------------------------------------------------------------------------------------
