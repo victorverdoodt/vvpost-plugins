@@ -399,6 +399,30 @@ async function reposDoWorkspace(ctx) {
  * configuração (esteira e gates, etapas e CLIs, uso). As conversas e a esteira também estão no chat do balão.
  */
 async function explorer(ctx) {
+  try {
+    return await explorerDoVVBuilder(ctx)
+  } catch (e) {
+    // Com a pilha parada ou reiniciando, a rede falha ("other side closed", conexão recusada): em vez do erro cru em
+    // vermelho, um nó que diz o que houve e leva à aba Instalação. Erro HTTP do orquestrador continua subindo.
+    if (e && FORA_DO_AR.includes(e.code)) return { items: [foraDoAr()] }
+    throw e
+  }
+}
+
+const FORA_DO_AR = ['NETWORK_ERROR', 'CONNECTION_REFUSED', 'CONNECTOR_MISSING', 'DNS_ERROR', 'TIMEOUT']
+
+function foraDoAr() {
+  return {
+    id: 'fora-do-ar',
+    label: 'VVBuilder fora do ar',
+    detail: 'O orquestrador não respondeu: a pilha está parada ou reiniciando. Suba de novo na aba Instalação; o Explorador volta sozinho.',
+    badge: 'fora',
+    tone: 'warning',
+    route: 'instalacao'
+  }
+}
+
+async function explorerDoVVBuilder(ctx) {
   const [ws, esperando, rodando, terminadas, projetos] = await Promise.all([
     reposDoWorkspace(ctx),
     json(ctx, '/api/jobs/page?page=0&size=20&status=' + PEDEM_ALGUEM.join(',')),

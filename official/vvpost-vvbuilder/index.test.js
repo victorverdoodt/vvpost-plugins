@@ -916,3 +916,27 @@ test('revisar e trazer a principal no Git do projeto; destinos para a página', 
   const no = semGit.items.find((i) => i.id === 'repo-novo')
   assert.deepEqual([no.label, no.route], ['Novo: sem Git', 'inicio/novo'])
 })
+
+test('explorer: com o orquestrador fora do ar, um nó "fora do ar" que leva à instalação, sem o erro cru da rede', async () => {
+  const c = {
+    method: 'explorer',
+    params: {},
+    http: {
+      async send() {
+        throw Object.assign(new Error('other side closed'), { code: 'NETWORK_ERROR' })
+      }
+    }
+  }
+  const r = await plugin.pages.console.call(c)
+  assert.equal(r.items.length, 1)
+  const [no] = r.items
+  assert.equal(no.label, 'VVBuilder fora do ar')
+  assert.equal(no.tone, 'warning')
+  assert.equal(no.route, 'instalacao')
+  assert.ok(!/other side closed|NETWORK_ERROR/.test(JSON.stringify(r)), 'o erro cru não aparece')
+})
+
+test('explorer: erro que não é de rede continua subindo', async () => {
+  const c = { method: 'explorer', params: {}, http: { async send() { return { status: 500, body: '{}', json: () => ({}) } } } }
+  await assert.rejects(plugin.pages.console.call(c))
+})
