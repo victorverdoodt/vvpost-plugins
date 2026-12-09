@@ -28,7 +28,7 @@
   .s-awaiting_approval,.s-awaiting_answer,.s-awaiting_production,.warn { color:var(--warn); }
   input, select, textarea { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius); padding:5px 8px; } input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline:1px solid var(--accent); outline-offset:0; }
   textarea { width:100%; min-height:70px; }
-  button.act { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:var(--radius); padding:4px 10px; cursor:pointer; } button.act:hover { border-color:var(--faint); }
+  button.act { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:var(--radius); padding:4px 10px; cursor:pointer; } button.act:hover { border-color:var(--faint); } button.act.perigo { color:var(--err); border-color:var(--err); }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   button:disabled { opacity:.5; cursor:default; }
   pre { white-space:pre-wrap; word-break:break-word; margin:0; font:12px/1.4 var(--mono); }
@@ -859,6 +859,15 @@ async function instalacao(main) {
   botoes.append(acao(rodando ? 'Subir de novo' : 'Subir', () => vvpost.containers.up(), !rodando))
   if (rodando) botoes.append(acao('Parar', () => vvpost.containers.stop()))
   if (st.configured) botoes.append(acao('Remover (mantém os dados)', () => vvpost.containers.down()))
+  // Começar do zero: apaga a pilha com os volumes (execuções, repositórios cadastrados, projetos e o banco) e o .env. Pede
+  // um segundo clique, que vale por 10 s; depois é só Subir de novo e escolher as CLIs com login.
+  if (st.configured) {
+    const zerar = acao(confirmarZerar > Date.now() ? 'Confirmar: apagar execuções, repositórios e o banco' : 'Apagar tudo e começar do zero', async () => {
+      if (confirmarZerar > Date.now()) { confirmarZerar = 0; await vvpost.containers.reset() } else confirmarZerar = Date.now() + 10000
+    })
+    zerar.classList.add('perigo')
+    botoes.append(zerar)
+  }
   // O plugin foi atualizado e a pilha segue nas imagens de antes (VVPost 0.5.12 ou mais novo marca outdated): as execuções
   // rodam a versão anterior até subir de novo.
   const antigas = st.services.filter((x) => x.outdated)
@@ -919,6 +928,8 @@ for (const b of document.querySelectorAll('nav button')) b.addEventListener('cli
 
 // Um item do Explorador do VVPost (pages.console.call com method "explorer"): "<aba>" ou "<aba>/<id>".
 let rotaInicial = false
+// O segundo clique de "Apagar tudo e começar do zero" vale até este instante.
+let confirmarZerar = 0
 function abrirRota(rota) {
   const [nome, id] = String(rota).split('/')
   if (!TELAS[nome] || (nome === 'instalacao' && !temInstalacao())) return mostrar(aba)

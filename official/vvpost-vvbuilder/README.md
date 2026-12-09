@@ -17,7 +17,8 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
   empresas) e o Docker Desktop para instalar.
 - **Subir** baixa as imagens da versão que o plugin fixa (as três estão na aba, e nas permissões antes de instalar),
   gera as senhas uma vez, escolhe outra porta se a 8090 estiver ocupada (só em `127.0.0.1`) e mostra o progresso.
-  **Parar** e **Remover** mantêm os dados.
+  **Parar** e **Remover** mantêm os dados. **Apagar tudo e começar do zero** (pede um segundo clique) apaga as
+  execuções, os repositórios cadastrados, os projetos, o banco e o `.env`; depois é só **Subir** e escolher as CLIs.
 - **Ligar o conector nesta máquina** cria o conector `vvbuilder` no workspace aberto; **Usar este endereço** liga a um
   VVBuilder que já roda em outro lugar.
 - **Agentes com o login desta máquina** (VVPost 0.5.10-beta ou mais novo) lista o Claude Code, o Codex, o Gemini, o
