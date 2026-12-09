@@ -363,7 +363,7 @@
               "description": "A janela (padrão: plano, a mais cheia que o provedor informa; só com %)"
             },
             {
-              "name": "ao_bater",
+              "name": "bater",
               "type": "string",
               "enum": [
                 "pular",
@@ -389,7 +389,7 @@
           "access": "write",
           "args": [
             {
-              "name": "json",
+              "name": "config",
               "type": "string",
               "required": true,
               "description": "{\"regras\": [...], \"grupos\": {...}}"
@@ -437,7 +437,7 @@
               "description": "O repositório"
             },
             {
-              "name": "json",
+              "name": "config",
               "type": "string",
               "description": "Regras e grupos para testar: {\"regras\": [...], \"grupos\": {...}}"
             }

@@ -994,7 +994,7 @@ test('contas: uma linha por conta com as cotas e o que bateu', async () => {
 
 test('cota: troca a da mesma conta e janela, mantém as outras; --tirar tira; sem --ate falha antes', async () => {
   const atual = { cotas: [{ conta: 'claude-code', janela: '7d', ate: '50%', ao_bater: 'pular' }, { conta: '*', janela: 'dia', ate: '40 passos', ao_bater: 'pular' }] }
-  const c = cmd({ '/api/contas': atual }, { conta: 'claude-code', janela: '7d', ate: '60%', ao_bater: 'parar' })
+  const c = cmd({ '/api/contas': atual }, { conta: 'claude-code', janela: '7d', ate: '60%', bater: 'parar' })
   await plugin.commands.cota.run(c)
   assert.deepEqual(c.pedidos[1], { method: 'PUT', url: '/api/contas', body: { cotas: [atual.cotas[1], { conta: 'claude-code', janela: '7d', ate: '60%', ao_bater: 'parar' }] } })
   const t = cmd({ '/api/contas': atual }, { conta: '*', janela: 'dia', tirar: true })
@@ -1005,18 +1005,18 @@ test('cota: troca a da mesma conta e janela, mantém as outras; --tirar tira; se
 
 test('regras-aplicar: troca regras e grupos sem perder níveis nem etapas; JSON ruim falha antes', async () => {
   const c = cmd({ '/api/settings': { roteador: { teto: 'complexa', etapas: { plan: { modo: 'fixo', candidatos: ['codex:gpt-5'] } } } } },
-    { json: '{"regras": [{"quando": {"etapa": "code"}, "usar": ["codex:gpt-5"]}]}' })
+    { config: '{"regras": [{"quando": {"etapa": "code"}, "usar": ["codex:gpt-5"]}]}' })
   const r = await plugin.commands['regras-aplicar'].run(c)
   assert.deepEqual(c.pedidos[1].body.roteador, { teto: 'complexa', etapas: { plan: { modo: 'fixo', candidatos: ['codex:gpt-5'] } }, regras: [{ quando: { etapa: 'code' }, usar: ['codex:gpt-5'] }] })
   assert.match(r.text, /1 regra/)
-  await assert.rejects(plugin.commands['regras-aplicar'].run(cmd({}, { json: '{' })), /--json/)
+  await assert.rejects(plugin.commands['regras-aplicar'].run(cmd({}, { config: '{' })), /--config/)
   const l = await plugin.commands.regras.run(cmd({ '/api/settings': { roteador: { regras: [{ nome: 'R', quando: { etapa: ['code'] }, usar: ['codex:gpt-5'], como: 'peso' }] } } }, {}))
   assert.equal(l.text, '1. R: quando {"etapa":["code"]}, usar codex:gpt-5 (peso)')
 })
 
 test('simular: a correção vira a chave fix-N e o texto diz a escolha e cada regra', async () => {
   const c = cmd({ '/api/regras/simular': { rota: { agent: 'codex', model: 'gpt-5', motivo: 'regra forte' }, regras: [{ regra: 'forte', casou: true, motivo: 'casou' }] } },
-    { etapa: 'fix', correcao: 3, json: '[{"nome": "forte", "usar": ["codex:gpt-5"]}]' })
+    { etapa: 'fix', correcao: 3, config: '[{"nome": "forte", "usar": ["codex:gpt-5"]}]' })
   const r = await plugin.commands.simular.run(c)
   assert.deepEqual(c.pedidos[0].body, { etapa: 'fix', nivel: 'media', chave: 'fix-3', repo: null, regras: [{ nome: 'forte', usar: ['codex:gpt-5'] }] })
   assert.equal(r.text, 'fix: codex:gpt-5 (regra forte)\n  ✓ forte: casou')

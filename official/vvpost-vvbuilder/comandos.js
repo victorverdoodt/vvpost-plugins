@@ -118,9 +118,9 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
         const d = await json(ctx, '/api/contas')
         const outras = (d.cotas || []).filter((q) => !(q.conta === conta && q.janela === janela))
         if (!ctx.args.tirar && !String(ctx.args.ate || '').trim()) throw erro('Diga o limite com --ate ("60%", "30 usd", "2000000 tokens", "40 passos") ou use --tirar.')
-        const cotas = ctx.args.tirar ? outras : [...outras, { conta, janela, ate: String(ctx.args.ate).trim(), ao_bater: ctx.args.ao_bater || 'pular' }]
+        const cotas = ctx.args.tirar ? outras : [...outras, { conta, janela, ate: String(ctx.args.ate).trim(), ao_bater: ctx.args.bater || 'pular' }]
         await send(ctx, 'PUT', '/api/contas', { cotas })
-        return { text: ctx.args.tirar ? `Cota de ${conta} (${janela}) tirada.` : `Cota de ${conta}: até ${ctx.args.ate} na janela ${janela}, ${ctx.args.ao_bater === 'parar' ? 'fica de fora' : 'vai para o fim'} ao bater.`, cotas, ok: true }
+        return { text: ctx.args.tirar ? `Cota de ${conta} (${janela}) tirada.` : `Cota de ${conta}: até ${ctx.args.ate} na janela ${janela}, ${ctx.args.bater === 'parar' ? 'fica de fora' : 'vai para o fim'} ao bater.`, cotas, ok: true }
       }
     },
 
@@ -142,9 +142,9 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
     'regras-aplicar': {
       async run(ctx) {
         let corpo
-        try { corpo = JSON.parse(String(ctx.args.json || '')) } catch { throw erro('--json: {"regras": [...], "grupos": {...}} (a lista inteira; vvpost vvbuilder regras mostra a de hoje).') }
+        try { corpo = JSON.parse(String(ctx.args.config || '')) } catch { throw erro('--config: {"regras": [...], "grupos": {...}} (a lista inteira; vvpost vvbuilder regras mostra a de hoje).') }
         if (Array.isArray(corpo)) corpo = { regras: corpo }
-        if (!corpo || typeof corpo !== 'object' || (!corpo.regras && !corpo.grupos)) throw erro('--json precisa de "regras" e/ou "grupos".')
+        if (!corpo || typeof corpo !== 'object' || (!corpo.regras && !corpo.grupos)) throw erro('--config precisa de "regras" e/ou "grupos".')
         const s = await json(ctx, '/api/settings')
         const roteador = { ...(s.roteador || {}), ...(corpo.regras && { regras: corpo.regras }), ...(corpo.grupos && { grupos: corpo.grupos }) }
         await send(ctx, 'PUT', '/api/settings', { roteador })
@@ -157,8 +157,8 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
         const etapa = ctx.args.etapa || 'code'
         const correcao = Number(ctx.args.correcao) || 0
         let teste = {}
-        if (ctx.args.json) {
-          try { teste = JSON.parse(String(ctx.args.json)) } catch { throw erro('--json: {"regras": [...], "grupos": {...}} para testar antes de aplicar.') }
+        if (ctx.args.config) {
+          try { teste = JSON.parse(String(ctx.args.config)) } catch { throw erro('--config: {"regras": [...], "grupos": {...}} para testar antes de aplicar.') }
           if (Array.isArray(teste)) teste = { regras: teste }
         }
         const r = await send(ctx, 'POST', '/api/regras/simular', {

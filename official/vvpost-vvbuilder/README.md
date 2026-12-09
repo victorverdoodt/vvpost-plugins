@@ -84,10 +84,10 @@ VVPost). `vvpost vvbuilder` lista os comandos e `vvpost vvbuilder <comando> --he
 | `aprovar <id> [--nota]`, `recusar <id> [--nota]`, `cancelar <id>` | Decide a execução | destrutiva: o cliente do agente pede confirmação; no terminal, `--yes` ou a pergunta |
 | `tentar-de-novo <id>` | Põe de volta na fila | escrita |
 | `contas` | As contas de modelo (login de CLI ou chave), as cotas da esteira com o uso de agora, as que bateram e os limites dos planos | leitura |
-| `cota <conta> --ate "60%" [--janela] [--ao_bater pular\|parar] [--tirar]` | Põe, troca ou tira uma cota da esteira numa conta | escrita |
+| `cota <conta> --ate "60%" [--janela] [--bater pular\|parar] [--tirar]` | Põe, troca ou tira uma cota da esteira numa conta | escrita |
 | `regras` | As regras de escolha de modelo, os grupos e as etapas antigas | leitura |
-| `regras-aplicar --json '{"regras": [...], "grupos": {...}}'` | Troca a lista inteira de regras e/ou os grupos | escrita |
-| `simular [--etapa] [--nivel] [--correcao] [--repo] [--json]` | Qual regra casa e o que seria escolhido agora, sem gravar; `--json` testa uma lista antes | leitura |
+| `regras-aplicar --config '{"regras": [...], "grupos": {...}}'` | Troca a lista inteira de regras e/ou os grupos | escrita |
+| `simular [--etapa] [--nivel] [--correcao] [--repo] [--config]` | Qual regra casa e o que seria escolhido agora, sem gravar; `--config` testa uma lista antes | leitura |
 
 O `pedir` pela CLI usa os commits que o VVBuilder já recebeu: os commits novos vão pelo VVPost aberto no workspace (o
 balão faz o envio antes de pedir). Pelo MCP, nenhum comando roda em ambiente protegido nem fora do `--allow-env` do
