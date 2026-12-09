@@ -2,14 +2,14 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
-  "version": "0.13.1",
-  "description": "Liga o VVBuilder community ao VVPost e o instala: sobe o orquestrador e o worker no Docker ou no Rancher Desktop desta máquina com um clique; o chat das execuções no balão do canto (aprovar, pedir mudança, responder ao Planner), o diff da execução no painel Git antes de aprovar, com notas na linha que voltam ao Fixer, a esteira e as branches entregues no Explorador, regras e índice do código nos Documentos, \"Pedir ao VVBuilder\" no botão direito, o estado na barra de status, os cenários dos gates no Histórico (com o job e o link para o chat), a história de cada endpoint no Catálogo e o console com execuções, esteira ao vivo, projetos, uso, achados e a CLI de cada etapa (pela dificuldade, fixa ou pela cota, com o teto por execução), pelo conector vvbuilder do workspace.",
+  "version": "0.14.0",
+  "description": "Liga o VVBuilder community ao VVPost e o instala: sobe o orquestrador e o worker no Docker ou no Rancher Desktop desta máquina com um clique; o chat das execuções no balão do canto (aprovar, pedir mudança, responder ao Planner), o diff da execução no painel Git antes de aprovar, com notas na linha que voltam ao Fixer, a esteira e as branches entregues no Explorador, regras e índice do código nos Documentos, \"Pedir ao VVBuilder\" no botão direito, o estado na barra de status, os cenários dos gates no Histórico (com o job e o link para o chat), a história de cada endpoint no Catálogo, os comandos `vvpost vvbuilder` na CLI e as ferramentas `vvbuilder_*` no MCP do VVPost (execuções, aprovar, pedir, status) e o console com execuções, esteira ao vivo, projetos, uso, achados e a CLI de cada etapa (pela dificuldade, fixa ou pela cota, com o teto por execução), pelo conector vvbuilder do workspace.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
   "main": "index.js",
   "apiVersion": 1,
   "engines": {
-    "vvpost": ">=0.5.10-beta"
+    "vvpost": ">=0.5.12-beta"
   },
   "contributes": {
     "pages": [
@@ -103,6 +103,230 @@
           "refreshSeconds": 60
         }
       }
-    ]
+    ],
+    "commands": {
+      "namespace": "vvbuilder",
+      "connector": "vvbuilder",
+      "items": [
+        {
+          "name": "status",
+          "description": "O estado do VVBuilder: o que espera você, o que roda, workers e agentes com login.",
+          "access": "read"
+        },
+        {
+          "name": "jobs",
+          "description": "Lista as execuções, das mais recentes: as que esperam você, as que rodam ou as que terminaram.",
+          "access": "read",
+          "args": [
+            {
+              "name": "status",
+              "type": "string",
+              "enum": [
+                "esperam",
+                "rodando",
+                "terminadas",
+                "todas"
+              ],
+              "description": "Grupo das execuções (padrão: todas)"
+            },
+            {
+              "name": "busca",
+              "type": "string",
+              "description": "Texto no título ou no pedido"
+            },
+            {
+              "name": "limite",
+              "type": "integer",
+              "description": "Quantas (padrão 20, até 100)"
+            }
+          ]
+        },
+        {
+          "name": "job",
+          "description": "Uma execução: estado, passo, branch e PR da entrega, a pergunta do Planner e o que fazer em seguida; --eventos traz as últimas mensagens do canal dos agentes.",
+          "access": "read",
+          "args": [
+            {
+              "name": "id",
+              "type": "integer",
+              "required": true,
+              "positional": true,
+              "description": "Número da execução"
+            },
+            {
+              "name": "eventos",
+              "type": "boolean",
+              "description": "Inclui as últimas mensagens do canal"
+            }
+          ]
+        },
+        {
+          "name": "pedir",
+          "description": "Abre uma execução no VVBuilder (ou uma conversa com o agente, com --conversar) num repositório que ele já conhece.",
+          "access": "write",
+          "args": [
+            {
+              "name": "texto",
+              "type": "string",
+              "required": true,
+              "positional": true,
+              "description": "O pedido"
+            },
+            {
+              "name": "repo",
+              "type": "string",
+              "description": "Repositório no VVBuilder (padrão: o único cadastrado)"
+            },
+            {
+              "name": "titulo",
+              "type": "string",
+              "description": "Título (padrão: a primeira linha do pedido)"
+            },
+            {
+              "name": "conversar",
+              "type": "boolean",
+              "description": "Abre uma conversa em vez de uma execução"
+            }
+          ]
+        },
+        {
+          "name": "responder",
+          "description": "Responde à pergunta do Planner numa execução que aguarda resposta.",
+          "access": "write",
+          "args": [
+            {
+              "name": "id",
+              "type": "integer",
+              "required": true,
+              "positional": true,
+              "description": "Número da execução"
+            },
+            {
+              "name": "texto",
+              "type": "string",
+              "required": true,
+              "description": "A resposta"
+            }
+          ]
+        },
+        {
+          "name": "mensagem",
+          "description": "Manda uma mensagem aos agentes de uma execução rodando, pelo canal dela.",
+          "access": "write",
+          "args": [
+            {
+              "name": "id",
+              "type": "integer",
+              "required": true,
+              "positional": true,
+              "description": "Número da execução"
+            },
+            {
+              "name": "texto",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "para",
+              "type": "string",
+              "enum": [
+                "todos",
+                "planner",
+                "coder",
+                "revisor",
+                "fixer"
+              ],
+              "description": "Para quem (padrão: todos)"
+            }
+          ]
+        },
+        {
+          "name": "aprovar",
+          "description": "Aprova uma execução que aguarda aprovação: a entrega segue.",
+          "access": "destructive",
+          "args": [
+            {
+              "name": "id",
+              "type": "integer",
+              "required": true,
+              "positional": true,
+              "description": "Número da execução"
+            },
+            {
+              "name": "nota",
+              "type": "string",
+              "description": "Nota da decisão"
+            }
+          ]
+        },
+        {
+          "name": "pedir-mudanca",
+          "description": "Pede mudança numa execução que aguarda aprovação: o Fixer corrige com o comentário e volta para a revisão.",
+          "access": "write",
+          "args": [
+            {
+              "name": "id",
+              "type": "integer",
+              "required": true,
+              "positional": true,
+              "description": "Número da execução"
+            },
+            {
+              "name": "comentario",
+              "type": "string",
+              "required": true,
+              "description": "O que mudar"
+            }
+          ]
+        },
+        {
+          "name": "recusar",
+          "description": "Recusa uma execução que aguarda aprovação: nada é entregue.",
+          "access": "destructive",
+          "args": [
+            {
+              "name": "id",
+              "type": "integer",
+              "required": true,
+              "positional": true,
+              "description": "Número da execução"
+            },
+            {
+              "name": "nota",
+              "type": "string",
+              "description": "Motivo"
+            }
+          ]
+        },
+        {
+          "name": "cancelar",
+          "description": "Cancela uma execução na fila ou rodando.",
+          "access": "destructive",
+          "args": [
+            {
+              "name": "id",
+              "type": "integer",
+              "required": true,
+              "positional": true,
+              "description": "Número da execução"
+            }
+          ]
+        },
+        {
+          "name": "tentar-de-novo",
+          "description": "Põe de volta na fila uma execução que falhou ou foi cancelada.",
+          "access": "write",
+          "args": [
+            {
+              "name": "id",
+              "type": "integer",
+              "required": true,
+              "positional": true,
+              "description": "Número da execução"
+            }
+          ]
+        }
+      ]
+    }
   }
 }

@@ -928,7 +928,11 @@ const METODOS = {
   'history.endpoint': historyEndpoint
 }
 
+// vvpost vvbuilder <comando> e as ferramentas vvbuilder_* do MCP (contributes.commands), pelo conector vvbuilder.
+const COMANDOS = require('./comandos')({ json, send, status, ROTULO })
+
 module.exports = {
+  commands: COMANDOS,
   PEDEM_ALGUEM,
   esquecerVistas,
   aoVivo,

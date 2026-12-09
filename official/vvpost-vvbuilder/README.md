@@ -59,6 +59,28 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
   novo, **Assumir no terminal** e **Trazer a branch**; na conversa, virar execução e encerrar. Recusar, cancelar,
   encerrar e aprovar sem ter lido o diff pedem um segundo clique.
 
+## Na CLI e no MCP do VVPost
+
+Com o VVPost 0.5.12-beta ou mais novo, o plugin acrescenta os comandos `vvpost vvbuilder ...` ao terminal e as mesmas
+ações como ferramentas `vvbuilder_*` no MCP do VVPost, pelo conector `vvbuilder` do workspace (a credencial fica no
+VVPost). `vvpost vvbuilder` lista os comandos e `vvpost vvbuilder <comando> --help` mostra os argumentos.
+
+| Comando | O que faz | No MCP |
+| --- | --- | --- |
+| `status` | O que espera você, o que roda, workers e agentes com login | leitura |
+| `jobs [--status esperam\|rodando\|terminadas] [--busca] [--limite]` | Lista as execuções | leitura |
+| `job <id> [--eventos]` | Estado, passo, branch e PR, a pergunta do Planner e o próximo comando; `--eventos` traz o canal | leitura |
+| `pedir "<pedido>" [--repo] [--titulo] [--conversar]` | Abre uma execução (ou uma conversa) num repositório que o VVBuilder já conhece | escrita |
+| `responder <id> --texto` | Responde ao Planner | escrita |
+| `mensagem <id> --texto [--para]` | Fala com os agentes de uma execução rodando | escrita |
+| `pedir-mudanca <id> --comentario` | O Fixer corrige e volta para a revisão | escrita |
+| `aprovar <id> [--nota]`, `recusar <id> [--nota]`, `cancelar <id>` | Decide a execução | destrutiva: o cliente do agente pede confirmação; no terminal, `--yes` ou a pergunta |
+| `tentar-de-novo <id>` | Põe de volta na fila | escrita |
+
+O `pedir` pela CLI usa os commits que o VVBuilder já recebeu: os commits novos vão pelo VVPost aberto no workspace (o
+balão faz o envio antes de pedir). Pelo MCP, nenhum comando roda em ambiente protegido nem fora do `--allow-env` do
+servidor; no terminal, `--env` escolhe o ambiente do conector.
+
 ## Assumir no terminal
 
 Uma execução que parou nos gates, falhou ou espera aprovação ganha **Assumir no terminal** (no chat e em Terminadas): o
