@@ -51,10 +51,12 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Node 24: o node:crypto assina ML-DSA-65 (INDEX_SIGNING_KEY_PQ).
+          node-version: 24
       - name: Gerar o índice
         env:
           INDEX_SIGNING_KEY: ${{ secrets.INDEX_SIGNING_KEY }}
+          INDEX_SIGNING_KEY_PQ: ${{ secrets.INDEX_SIGNING_KEY_PQ }}
         run: node scripts/publicar.mjs --out site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
