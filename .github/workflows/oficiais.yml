@@ -41,10 +41,13 @@ jobs:
         id: oficiais
         env:
           INDEX_SIGNING_KEY: ${{ secrets.INDEX_SIGNING_KEY }}
+          INDEX_SIGNING_KEY_PQ: ${{ secrets.INDEX_SIGNING_KEY_PQ }}
         run: |
           if [ -z "$INDEX_SIGNING_KEY" ]; then echo "INDEX_SIGNING_KEY ausente"; exit 1; fi
           umask 077
           printf '%s\n' "$INDEX_SIGNING_KEY" > "$RUNNER_TEMP/curadoria.pem"
+          # A ML-DSA-65 da curadoria vai no mesmo arquivo, depois da Ed25519: o vvpost plugin sign assina com as duas.
+          if [ -n "$INDEX_SIGNING_KEY_PQ" ]; then printf '%s\n' "$INDEX_SIGNING_KEY_PQ" >> "$RUNNER_TEMP/curadoria.pem"; fi
           status=0
           node scripts/oficiais.mjs --cli "$RUNNER_TEMP/vvpost/out/main/cli.js" --key "$RUNNER_TEMP/curadoria.pem" || status=$?
           rm -f "$RUNNER_TEMP/curadoria.pem"
