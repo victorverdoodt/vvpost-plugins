@@ -54,7 +54,8 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
   aberta destacada. Você manda mensagem para todos ou para um papel, e responde a pergunta no meio da execução.
 - Na Console, a execução entregue que não volta ao workspace diz onde os arquivos ficaram (repositório, branch e PR),
   já que o Explorador mostra só a pasta aberta. Os Eventos se atualizam sem perder a rolagem (colados no fim, se
-  estavam no fim) nem o comentário que você está digitando.
+  estavam no fim) nem o comentário que você está digitando. Eles mostram os últimos 200; **Mostrar os N anteriores**
+  volta ao começo da execução, e o filtro por passo (plan, spec, code, gates...) mostra só os eventos daquele passo.
 - A pergunta do Planner aparece com o texto e, quando ela traz opções ("(a) …; (b) …" ou uma por linha), um botão por
   opção, no balão e na Console: o botão responde na hora, com o comentário da caixa junto; a resposta livre continua.
 - Na Instalação, depois de atualizar o plugin, um aviso quando a pilha ainda roda as imagens da versão anterior

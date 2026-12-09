@@ -940,3 +940,40 @@ test('explorer: erro que não é de rede continua subindo', async () => {
   const c = { method: 'explorer', params: {}, http: { async send() { return { status: 500, body: '{}', json: () => ({}) } } } }
   await assert.rejects(plugin.pages.console.call(c))
 })
+
+test('console: os Eventos mostram os últimos 200, filtram por passo e mostram os anteriores', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('const LIMITE_EVENTOS'), html.indexOf('async function execucao('))
+  // el mínimo: guarda tag, atributos e filhos achatados.
+  const el = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.flat(Infinity).filter((k) => k != null && k !== false) })
+  const chamadas = []
+  const execucao = (...a) => chamadas.push(a)
+  const api = new Function('el', 'quando', 'execucao', `${trecho}; return { cartaoEventos, estado: () => filtroEventos }`)(el, () => '', execucao)
+  const textos = (n) => (typeof n === 'string' ? [n] : n.kids.flatMap(textos))
+  const achar = (n, f) => (typeof n === 'string' ? [] : [...(f(n) ? [n] : []), ...n.kids.flatMap((k) => achar(k, f))])
+  const events = [
+    ...Array.from({ length: 30 }, (_, i) => ({ at: '', step: 'spec', text: 'spec ' + i })),
+    ...Array.from({ length: 220 }, (_, i) => ({ at: '', step: 'gates-0', text: 'gate ' + i }))
+  ]
+  const d = { tasks: [{ key: 'plan' }, { key: 'spec' }, { key: 'gates-0' }], events }
+  let card = api.cartaoEventos({}, 5, d)
+  const caixa = (c) => achar(c, (n) => n.attrs.class === 'events')[0]
+  assert.equal(caixa(card).kids.length, 200)
+  const botao = achar(card, (n) => n.tag === 'button')[0]
+  assert.equal(textos(botao).join(''), 'Mostrar os 50 anteriores')
+  // As opções do filtro são os passos, sem o número da tentativa.
+  assert.deepEqual(achar(card, (n) => n.tag === 'option').map((o) => o.attrs.value), ['', 'plan', 'spec', 'gates'])
+  botao.attrs.onclick()
+  assert.equal(chamadas.length, 1)
+  card = api.cartaoEventos({}, 5, d)
+  assert.equal(caixa(card).kids.length, 250)
+  // Filtro por passo: só o spec, desde o começo.
+  api.estado().passo = 'spec'
+  card = api.cartaoEventos({}, 5, d)
+  assert.equal(caixa(card).kids.length, 30)
+  // Outra execução volta ao padrão.
+  card = api.cartaoEventos({}, 6, d)
+  assert.equal(caixa(card).kids.length, 200)
+})
