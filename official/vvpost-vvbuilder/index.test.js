@@ -305,7 +305,8 @@ test('revisar: abre a prévia do job no painel Git com as decisões; sem prévia
       { id: 'aprovar', label: 'Aprovar', primary: true, text: 'optional' },
       { id: 'pedir-mudanca', label: 'Pedir mudança', text: 'required' },
       { id: 'recusar', label: 'Recusar', text: 'optional', confirm: 'Clique de novo para recusar' }
-    ]
+    ],
+    notes: true
   })
   await assert.rejects(plugin.pages.console.call(ctx({ '/api/jobs/5': aguardando({ result: {} }) }, 'revisar', { job: 5 })), (e) => e.code === 'NO_PREVIEW')
 })
@@ -332,6 +333,23 @@ test('review.action: decide a prévia lida, com o comentário; prévia trocada o
   assert.deepEqual((await decidir({ action: 'pedir-mudanca', text: 'falta o teste' })).corpo, { by: 'vvpost', note: 'falta o teste', approved: false, changes: true })
   assert.deepEqual((await decidir({ action: 'recusar' })).corpo, { by: 'vvpost', note: '', approved: false })
   await assert.rejects(decidir({ action: 'pedir-mudanca' }), (e) => e.code === 'BAD_PARAMS')
+  // Notas na linha do diff: bastam para pedir mudança e vão presas à linha; em aprovar ficam no texto da decisão.
+  const notes = [
+    { path: 'src/a.js', line: 12, side: 'head', text: 'trate o 404', excerpt: 'return null' },
+    { path: 'src/b.js', line: 3, side: 'base', text: 'por que saiu?' },
+    { path: 'src/c.js', line: 0, text: 'linha inválida' }
+  ]
+  const comNotas = await decidir({ action: 'pedir-mudanca', notes })
+  assert.deepEqual(comNotas.corpo, {
+    by: 'vvpost', note: '', approved: false, changes: true,
+    notas: [
+      { arquivo: 'src/a.js', linha: 12, lado: 'proposta', texto: 'trate o 404', trecho: 'return null' },
+      { arquivo: 'src/b.js', linha: 3, lado: 'base', texto: 'por que saiu?', trecho: '' }
+    ]
+  })
+  assert.match(comNotas.r.message, /2 nota\(s\) no diff/)
+  assert.deepEqual((await decidir({ action: 'aprovar', text: 'ok', notes: notes.slice(0, 1) })).corpo,
+    { by: 'vvpost', note: 'ok\n\nNotas no diff:\n- src/a.js:12: trate o 404', approved: true })
   await assert.rejects(decidir({ action: 'aprovar', head: 'd'.repeat(40) }), (e) => e.code === 'STALE')
   await assert.rejects(decidir({ action: 'aprovar' }, { status: 'running' }), (e) => e.code === 'STALE')
 })

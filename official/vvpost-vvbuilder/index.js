@@ -298,9 +298,28 @@ function revisao(j) {
     detail: [ROTULO[j.status] || j.status, j.score != null && `score ${j.score}`, j.repo].filter(Boolean).join(' · '),
     ...(p.base && { base: p.base }),
     key: String(j.id),
-    actions: j.status === 'awaiting_approval' ? DECISOES : []
+    actions: j.status === 'awaiting_approval' ? DECISOES : [],
+    // Notas presas à linha do diff: vão com a decisão e, no pedir mudança, ao Fixer (VVBuilder community 0.12.0+).
+    ...(j.status === 'awaiting_approval' && { notes: true })
   }
 }
+
+/** As notas do painel Git no formato da decisão do VVBuilder (notas_diff.py): arquivo, linha, lado, texto e trecho. */
+function notasDoDiff(notes) {
+  return (Array.isArray(notes) ? notes : [])
+    .filter((n) => n && typeof n.path === 'string' && Number.isInteger(n.line) && n.line >= 1 && String(n.text || '').trim())
+    .slice(0, 50)
+    .map((n) => ({
+      arquivo: n.path.slice(0, 500),
+      linha: n.line,
+      lado: n.side === 'base' ? 'base' : 'proposta',
+      texto: String(n.text).trim().slice(0, 2000),
+      trecho: String(n.excerpt || '').trim().slice(0, 400)
+    }))
+}
+
+/** As notas como texto, para a decisão que não as leva ao Fixer (aprovar, recusar): ficam no registro do job. */
+const notasComoTexto = (notas) => notas.map((n) => `- ${n.arquivo}:${n.linha}${n.lado === 'base' ? ' (antes)' : ''}: ${n.texto}`).join('\n')
 
 /** "Revisar no painel Git": pede ao app que abra a prévia do job no painel Git, com aprovar, pedir mudança e recusar. */
 async function revisar(ctx) {
@@ -322,15 +341,19 @@ async function revisaoAcao(ctx) {
   if (j.status !== 'awaiting_approval') throw Object.assign(new Error(`A execução #${id} não aguarda mais aprovação (${ROTULO[j.status] || j.status}).`), { code: 'STALE' })
   if (!previa || previa.head !== p.head) throw Object.assign(new Error(`A prévia de #${id} mudou depois que a revisão abriu: abra de novo.`), { code: 'STALE' })
   const texto = String(p.text || '').trim()
-  const decisao = (corpo) => send(ctx, 'POST', `/api/jobs/${id}/decision`, { by: 'vvpost', note: texto, ...corpo })
+  const notas = notasDoDiff(p.notes)
+  const comNotas = notas.length ? [texto, 'Notas no diff:\n' + notasComoTexto(notas)].filter(Boolean).join('\n\n').slice(0, 2000) : texto
+  const decisao = (corpo) => send(ctx, 'POST', `/api/jobs/${id}/decision`, { by: 'vvpost', note: comNotas, ...corpo })
   if (p.action === 'aprovar') {
     await decisao({ approved: true })
     return { message: `#${id} aprovada depois do diff. Quando a entrega terminar, Trazer a branch aparece no chat e no Explorador.` }
   }
   if (p.action === 'pedir-mudanca') {
-    if (!texto) throw Object.assign(new Error('Pedir mudança precisa do comentário.'), { code: 'BAD_PARAMS' })
-    await decisao({ approved: false, changes: true })
-    return { message: `Mudança pedida em #${id}: o Fixer corrige e a prévia nova volta para a revisão.` }
+    if (!texto && !notas.length) throw Object.assign(new Error('Pedir mudança precisa do comentário ou de uma nota no diff.'), { code: 'BAD_PARAMS' })
+    // As notas vão presas à linha (o VVBuilder as põe no pedido do Fixer e no canal); o comentário vai como veio.
+    await decisao({ approved: false, changes: true, note: texto, ...(notas.length && { notas }) })
+    const n = notas.length ? ` com ${notas.length} nota(s) no diff` : ''
+    return { message: `Mudança pedida em #${id}${n}: o Fixer corrige e a prévia nova volta para a revisão.` }
   }
   if (p.action === 'recusar') {
     await decisao({ approved: false })
