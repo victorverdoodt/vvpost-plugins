@@ -523,6 +523,115 @@ async function status(ctx) {
   return { text: 'VVBuilder: livre', tone: 'muted', title }
 }
 
+// ---- Histórico e a história de cada endpoint ----------------------------------------------------------------------
+// Os cenários que o VVBuilder roda no gate do contrato (vvpost run --json no worker) entram no Histórico do VVPost como
+// execuções do VVBuilder, uma por rodada de gates, com o job e o link para o chat dele (contributes.pages[].history).
+
+/** Status de quem já rodou gates (ou pode ter rodado): a fila ainda não tem nada para trazer. */
+const COM_GATES = ['running', 'paused', ...PEDEM_ALGUEM, 'delivered', 'done', 'failed', 'gates_failed', 'cancelled', 'rejected', 'error']
+const TERMINAL = ['delivered', 'done', 'failed', 'gates_failed', 'cancelled', 'rejected', 'error']
+/** Quantos jobs têm as rodadas lidas por chamada (o resto fica para a próxima, no limite de requisições da página). */
+const RODADAS_POR_VEZ = 10
+
+const quando = (v) => {
+  const n = typeof v === 'number' ? v : Date.parse(String(v || ''))
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+/** O relatório do contrato numa rodada de gates: o JSON do vvpost run --json (local) ou o do runner, completado. */
+function relatorio(rodada) {
+  const g = rodada && rodada.gates
+  if (!g || g.status !== 'done' || !g.result || !g.result.gates) return null
+  const run = g.result.gates.contract_run
+  const rep = run && run.report
+  if (!rep || typeof rep !== 'object' || !Array.isArray(rep.scenarios)) return null
+  const fim = quando(g.finished) || Date.now()
+  return {
+    version: 1,
+    environments: [],
+    flows: [],
+    canceled: false,
+    durationMs: 0,
+    ...rep,
+    startedAt: typeof rep.startedAt === 'number' ? rep.startedAt : quando(g.started) || fim
+  }
+}
+
+/**
+ * history.runs: as rodadas de gates com o contrato rodado, dos jobs mais recentes, que o Histórico ainda não tem
+ * (params.known, com ids "<job>:<rodada>"). Os jobs ativos e os que terminaram há pouco são relidos (a rodada nova
+ * aparece quando o gate termina); um job terminado que o Histórico já conhece não é lido de novo.
+ */
+async function historyRuns(ctx) {
+  const known = new Set(((ctx.params && ctx.params.known) || []).map(String))
+  const jobsConhecidos = new Set([...known].map((id) => id.split(':')[0]))
+  const page = await json(ctx, '/api/jobs/page?page=0&size=30&status=' + COM_GATES.join(','))
+  const agora = Date.now()
+  const ler = (page.rows || [])
+    .filter((j) => !TERMINAL.includes(j.status) || !jobsConhecidos.has(String(j.id)) || agora - (quando(j.updated_at) || 0) < 2 * 3600_000)
+    .slice(0, RODADAS_POR_VEZ)
+  const runs = []
+  for (const j of ler) {
+    const rodadas = await json(ctx, `/api/jobs/${j.id}/rounds`).catch(() => [])
+    for (const r of Array.isArray(rodadas) ? rodadas : []) {
+      const id = `${j.id}:${r.iteration}`
+      if (known.has(id)) continue
+      const report = relatorio(r)
+      if (!report) continue
+      const rotulo = `job #${j.id}` + (r.iteration > 0 ? ` (rodada ${r.iteration + 1})` : '')
+      runs.push({
+        id,
+        at: quando(r.gates.finished) || report.startedAt,
+        title: `VVBuilder · #${j.id} ${j.title || ''}`.trim().slice(0, 200),
+        ref: { label: rotulo, detail: [j.title, j.repo].filter(Boolean).join(' · ').slice(0, 200), chat: 'job:' + j.id, route: 'execucoes/' + j.id },
+        report
+      })
+    }
+  }
+  return { runs: runs.slice(0, 20) }
+}
+
+/**
+ * history.endpoint: as execuções do VVBuilder que mexeram no endpoint, com o estado de agora. São as que rodaram
+ * cenários dele (params.refs, do Histórico) e as pedidas nele (o título que o "Pedir ao VVBuilder" dá, ou o id).
+ */
+async function historyEndpoint(ctx) {
+  const p = ctx.params || {}
+  const alvo = p.target || {}
+  const nome = String(alvo.name || alvo.endpointId || '').trim()
+  const buscas = [...new Set([nome, String(alvo.endpointId || '')].filter((q) => q.length >= 2))]
+  const achados = new Map()
+  for (const q of buscas) {
+    const r = await json(ctx, '/api/jobs/page?page=0&size=20&q=' + encodeURIComponent(q)).catch(() => ({ rows: [] }))
+    for (const j of r.rows || []) achados.set(j.id, { job: j, por: 'pedida' })
+  }
+  const refs = [...new Set((Array.isArray(p.refs) ? p.refs : []).map((x) => Number(String(x).split(':')[0])).filter((n) => Number.isInteger(n) && n > 0))]
+  for (const id of refs.slice(0, 10)) {
+    if (achados.has(id)) {
+      achados.get(id).por = 'pedida e rodou'
+      continue
+    }
+    const d = await json(ctx, '/api/jobs/' + id).catch(() => null)
+    if (d && d.job) achados.set(id, { job: d.job, por: 'rodou' })
+  }
+  const items = [...achados.values()]
+    .sort((a, b) => b.job.id - a.job.id)
+    .slice(0, 50)
+    .map(({ job: j, por }) => ({
+      id: 'job-' + j.id,
+      title: `#${j.id} ${j.title || ''}`.trim(),
+      detail: [por === 'rodou' ? 'rodou os cenários do endpoint' : por === 'pedida' ? 'pedida neste endpoint' : 'pedida neste endpoint e rodou os cenários dele', j.repo, j.current_step && 'passo ' + j.current_step]
+        .filter(Boolean)
+        .join(' · '),
+      state: ROTULO[j.status] || j.status,
+      tone: PEDEM_ALGUEM.includes(j.status) ? 'warning' : TOM[j.status] || (j.status === 'running' ? 'success' : 'muted'),
+      ...(j.updated_at && { at: String(j.updated_at) }),
+      chat: 'job:' + j.id,
+      route: 'execucoes/' + j.id
+    }))
+  return { items }
+}
+
 const METODOS = {
   aoVivo,
   explorer,
@@ -537,7 +646,9 @@ const METODOS = {
   soltar,
   docs,
   menu,
-  status
+  status,
+  'history.runs': historyRuns,
+  'history.endpoint': historyEndpoint
 }
 
 module.exports = {

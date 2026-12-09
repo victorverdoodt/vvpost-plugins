@@ -198,6 +198,65 @@ test('status: o que espera você vem antes do resto', async () => {
   assert.equal(livre.text, 'VVBuilder: livre')
 })
 
+// Histórico (contributes.pages[].history): os gates do contrato viram execuções do VVBuilder, e a história do endpoint.
+const relatorio = { version: 1, startedAt: 1_765_000_000_000, durationMs: 900, environments: ['local'], scenarios: [{ connectorId: 'loja', results: [], totals: { passed: 1, failed: 0, error: 0 } }], flows: [], canceled: false }
+const rodada = (iteration, extra = {}) => ({
+  iteration,
+  change: { key: iteration ? 'fix-' + iteration : 'code', status: 'done' },
+  gates: { key: 'gates-' + iteration, status: 'done', started: '2026-12-09T02:00:00Z', finished: '2026-12-09T02:01:00Z', result: { ok: true, gates: { contract_run: { ok: true, report: relatorio } } }, ...extra }
+})
+
+test('history.runs: uma execução por rodada de gates com o contrato, com o job e o chat, sem o que o Histórico já tem', async () => {
+  const agora = new Date().toISOString()
+  const c = ctx(
+    {
+      '/api/jobs/page': { rows: [{ id: 12, title: 'Paginação', status: 'delivered', repo: 'loja', updated_at: agora }, { id: 9, title: 'Antigo', status: 'done', repo: 'loja', updated_at: '2026-01-01T00:00:00Z' }, { id: 8, title: 'Sem contrato', status: 'running', repo: 'loja' }] },
+      '/api/jobs/12/rounds': [rodada(0), rodada(1), rodada(2, { status: 'running', result: null })],
+      '/api/jobs/9/rounds': [rodada(0)],
+      '/api/jobs/8/rounds': [{ iteration: 0, gates: { status: 'done', result: { ok: false, gates: { build: { ok: false } } } } }]
+    },
+    'history.runs',
+    { known: ['12:0', '9:0'] }
+  )
+  const r = await plugin.pages.console.call(c)
+  assert.deepEqual(r.runs.map((x) => x.id), ['12:1'])
+  assert.deepEqual(r.runs[0].ref, { label: 'job #12 (rodada 2)', detail: 'Paginação · loja', chat: 'job:12', route: 'execucoes/12' })
+  assert.equal(r.runs[0].at, Date.parse('2026-12-09T02:01:00Z'))
+  assert.equal(r.runs[0].report.startedAt, relatorio.startedAt)
+  assert.equal(r.runs[0].report.version, 1)
+  // O job terminado há tempo e já conhecido não é relido; o que roda é.
+  assert.ok(!c.urls.includes('/api/jobs/9/rounds'))
+  assert.ok(c.urls.includes('/api/jobs/8/rounds'))
+  assert.ok(c.urls[0].includes('status=running,paused,awaiting_approval'))
+})
+
+test('history.runs: o relatório do runner sem startedAt nem flows é completado', async () => {
+  const semData = { scenarios: [{ connectorId: 'loja', results: [], totals: { passed: 0, failed: 1, error: 0 } }] }
+  const c = ctx({ '/api/jobs/page': { rows: [{ id: 3, title: 'X', status: 'gates_failed' }] }, '/api/jobs/3/rounds': [{ iteration: 0, gates: { status: 'done', started: '2026-12-09T01:00:00Z', finished: '2026-12-09T01:02:00Z', result: { ok: false, gates: { contract_run: { ok: false, report: semData } } } } }] }, 'history.runs', { known: [] })
+  const [run] = (await plugin.pages.console.call(c)).runs
+  assert.equal(run.report.startedAt, Date.parse('2026-12-09T01:00:00Z'))
+  assert.deepEqual(run.report.flows, [])
+  assert.equal(run.ref.label, 'job #3')
+})
+
+test('history.endpoint: as pedidas no endpoint e as que rodaram os cenários dele, com o estado de agora', async () => {
+  const c = ctx(
+    {
+      '/api/jobs/page': (url) => (url.includes('q=Listar%20pedidos') ? { rows: [{ id: 20, title: 'Endpoint Listar pedidos', status: 'awaiting_approval', repo: 'loja', updated_at: '2026-12-09T03:00:00Z' }] } : { rows: [] }),
+      '/api/jobs/12': { job: { id: 12, title: 'Paginação', status: 'delivered', repo: 'loja' } },
+      '/api/jobs/20': { job: { id: 20 } }
+    },
+    'history.endpoint',
+    { target: { connectorId: 'loja', endpointId: 'pedidos', name: 'Listar pedidos', method: 'GET', path: '/pedidos' }, refs: ['12:0', '12:1', '20:0', 'lixo'] }
+  )
+  const { items } = await plugin.pages.console.call(c)
+  assert.deepEqual(items.map((i) => [i.id, i.state, i.tone, i.chat]), [['job-20', 'aguarda aprovação', 'warning', 'job:20'], ['job-12', 'entregue', 'success', 'job:12']])
+  assert.match(items[0].detail, /pedida neste endpoint e rodou/)
+  assert.match(items[1].detail, /^rodou os cenários do endpoint/)
+  assert.ok(c.urls.some((u) => u.includes('q=pedidos')))
+  assert.ok(!c.urls.includes('/api/jobs/20'), 'o job achado na busca não é lido de novo')
+})
+
 test('assumir: o orquestrador marca o job e a resposta traz a linha do terminal', async () => {
   const comando = 'curl -fsS http://localhost:8090/api/assumir.py | python3 - 3 --url http://localhost:8090 --por VVPost'
   const c = ctx({ '/api/jobs/3/assumir': { comando } }, 'assumir', { job: 3 })
