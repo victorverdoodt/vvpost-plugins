@@ -987,3 +987,68 @@ test('chat.thread: execução que não existe mais (pilha apagada) vira uma conv
   assert.match(r.messages[0].text, /apagada/)
   assert.ok(!/HTTP_404/.test(JSON.stringify(r)))
 })
+
+// ---- Contas, cotas e regras de modelo ------------------------------------------------------------------------------
+
+test('contas: uma linha por conta com as cotas e o que bateu', async () => {
+  const c = cmd({ '/api/contas': {
+    contas: [{ id: 'claude-code', tipo: 'login', cotas: [{ conta: 'claude-code', janela: '7d', ate: '60%', usado: 61 }], bateu: { ao_bater: 'pular', motivo: 'cota de claude-code: 61% de 60% na janela 7d' } },
+      { id: 'deepseek', tipo: 'chave', cotas: [] }],
+    cotas: [], limites: [{ provedor: 'anthropic', janela: '7d', usado: 61 }]
+  } }, {})
+  const r = await plugin.commands.contas.run(c)
+  assert.match(r.text, /^claude-code\s+login\s+61 de 60% \(7d\) {2}← cota de claude-code: 61% de 60% na janela 7d \(pular\)$/m)
+  assert.match(r.text, /^deepseek\s+chave\s+sem cota$/m)
+  assert.match(r.text, /Planos: anthropic 7d: 61%/)
+})
+
+test('cota: troca a da mesma conta e janela, mantém as outras; --tirar tira; sem --ate falha antes', async () => {
+  const atual = { cotas: [{ conta: 'claude-code', janela: '7d', ate: '50%', ao_bater: 'pular' }, { conta: '*', janela: 'dia', ate: '40 passos', ao_bater: 'pular' }] }
+  const c = cmd({ '/api/contas': atual }, { conta: 'claude-code', janela: '7d', ate: '60%', bater: 'parar' })
+  await plugin.commands.cota.run(c)
+  assert.deepEqual(c.pedidos[1], { method: 'PUT', url: '/api/contas', body: { cotas: [atual.cotas[1], { conta: 'claude-code', janela: '7d', ate: '60%', ao_bater: 'parar' }] } })
+  const t = cmd({ '/api/contas': atual }, { conta: '*', janela: 'dia', tirar: true })
+  await plugin.commands.cota.run(t)
+  assert.deepEqual(t.pedidos[1].body, { cotas: [atual.cotas[0]] })
+  await assert.rejects(plugin.commands.cota.run(cmd({ '/api/contas': atual }, { conta: 'x' })), /--ate/)
+})
+
+test('regras-aplicar: troca regras e grupos sem perder níveis nem etapas; JSON ruim falha antes', async () => {
+  const c = cmd({ '/api/settings': { roteador: { teto: 'complexa', etapas: { plan: { modo: 'fixo', candidatos: ['codex:gpt-5'] } } } } },
+    { config: '{"regras": [{"quando": {"etapa": "code"}, "usar": ["codex:gpt-5"]}]}' })
+  const r = await plugin.commands['regras-aplicar'].run(c)
+  assert.deepEqual(c.pedidos[1].body.roteador, { teto: 'complexa', etapas: { plan: { modo: 'fixo', candidatos: ['codex:gpt-5'] } }, regras: [{ quando: { etapa: 'code' }, usar: ['codex:gpt-5'] }] })
+  assert.match(r.text, /1 regra/)
+  await assert.rejects(plugin.commands['regras-aplicar'].run(cmd({}, { config: '{' })), /--config/)
+  const l = await plugin.commands.regras.run(cmd({ '/api/settings': { roteador: { regras: [{ nome: 'R', quando: { etapa: ['code'] }, usar: ['codex:gpt-5'], como: 'peso' }] } } }, {}))
+  assert.equal(l.text, '1. R: quando {"etapa":["code"]}, usar codex:gpt-5 (peso)')
+})
+
+test('simular: a correção vira a chave fix-N e o texto diz a escolha e cada regra', async () => {
+  const c = cmd({ '/api/regras/simular': { rota: { agent: 'codex', model: 'gpt-5', motivo: 'regra forte' }, regras: [{ regra: 'forte', casou: true, motivo: 'casou' }] } },
+    { etapa: 'fix', correcao: 3, config: '[{"nome": "forte", "usar": ["codex:gpt-5"]}]' })
+  const r = await plugin.commands.simular.run(c)
+  assert.deepEqual(c.pedidos[0].body, { etapa: 'fix', nivel: 'media', chave: 'fix-3', repo: null, regras: [{ nome: 'forte', usar: ['codex:gpt-5'] }] })
+  assert.equal(r.text, 'fix: codex:gpt-5 (regra forte)\n  ✓ forte: casou')
+})
+
+test('console: a aba Contas e regras monta as regras e as cotas e recusa o que falta', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  assert.match(html, /data-tab="contas"/)
+  const trecho = html.slice(html.indexOf('const QUANDO_CAMPOS ='), html.indexOf('/** Uma barra de uso'))
+  const { regrasDoFormulario, cotasDoFormulario } = new Function(`${trecho}; return { regrasDoFormulario, cotasDoFormulario }`)()
+  assert.deepEqual(regrasDoFormulario([
+    { nome: ' Simples ', etapa: 'code, fix', nivel: 'simples', usar: 'codex:gpt-5 70, codex:gpt-5-mini 30', como: 'peso', senao: 'seguir' },
+    { etapa: 'fix', rodada: '2', usar: 'grupo:fortes', evitarCli: true, evitarConta: false, como: 'ordem' },
+    { cliente: 'acme', nunca: 'claude-code:*' }
+  ]), [
+    { nome: 'Simples', quando: { etapa: ['code', 'fix'], nivel: ['simples'] }, usar: ['codex:gpt-5 70', 'codex:gpt-5-mini 30'], como: 'peso' },
+    { quando: { etapa: ['fix'], rodada: 2 }, usar: ['grupo:fortes'], evitar: ['mesma-cli-do-coder'] },
+    { quando: { cliente: ['acme'] }, nunca: ['claude-code:*'] }
+  ])
+  assert.throws(() => regrasDoFormulario([{ etapa: 'code' }]), /Regra 1: diga o que usar/)
+  assert.throws(() => regrasDoFormulario([{ usar: 'codex:x', rodada: 'dois' }]), /rodada/)
+  assert.deepEqual(cotasDoFormulario([{ conta: 'claude-code', janela: '7d', ate: '60 %', ao_bater: 'pular' }, { conta: '', ate: '' }, { conta: '*', janela: 'mes', ate: '30 USD', ao_bater: 'parar' }]),
+    [{ conta: 'claude-code', janela: '7d', ate: '60 %', ao_bater: 'pular' }, { conta: '*', janela: 'mes', ate: '30 usd', ao_bater: 'parar' }])
+  assert.throws(() => cotasDoFormulario([{ conta: 'x', ate: 'muito' }]), /Cota 1/)
+})

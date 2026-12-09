@@ -85,6 +85,11 @@ VVPost). `vvpost vvbuilder` lista os comandos e `vvpost vvbuilder <comando> --he
 | `pedir-mudanca <id> --comentario` | O Fixer corrige e volta para a revisão | escrita |
 | `aprovar <id> [--nota]`, `recusar <id> [--nota]`, `cancelar <id>` | Decide a execução | destrutiva: o cliente do agente pede confirmação; no terminal, `--yes` ou a pergunta |
 | `tentar-de-novo <id>` | Põe de volta na fila | escrita |
+| `contas` | As contas de modelo (login de CLI ou chave), as cotas da esteira com o uso de agora, as que bateram e os limites dos planos | leitura |
+| `cota <conta> --ate "60%" [--janela] [--bater pular\|parar] [--tirar]` | Põe, troca ou tira uma cota da esteira numa conta | escrita |
+| `regras` | As regras de escolha de modelo, os grupos e as etapas antigas | leitura |
+| `regras-aplicar --config '{"regras": [...], "grupos": {...}}'` | Troca a lista inteira de regras e/ou os grupos | escrita |
+| `simular [--etapa] [--nivel] [--correcao] [--repo] [--config]` | Qual regra casa e o que seria escolhido agora, sem gravar; `--config` testa uma lista antes | leitura |
 
 O `pedir` pela CLI usa os commits que o VVBuilder já recebeu: os commits novos vão pelo VVPost aberto no workspace (o
 balão faz o envio antes de pedir). Pelo MCP, nenhum comando roda em ambiente protegido nem fora do `--allow-env` do
@@ -186,6 +191,14 @@ execuções do repositório embaixo.
   principal** (precisa do vvbuilder-community 0.17.0 ou mais novo).
 - **Ambiente dos cenários**: os gates do VVBuilder rodam os cenários no ambiente do VVPost escolhido no topo da tela
   (**Usar este ambiente**), sem outro cadastro.
+- **Contas e regras** (vvbuilder-community 0.18.3 ou mais novo): os limites dos planos por fornecedor, com quanto
+  falta para cada janela voltar; as contas (uma por CLI com login e uma por chave nos workers) com as cotas da esteira
+  em barras; as **cotas** (até quanto a esteira usa de cada conta: "60%" deixa o resto da janela para você, ou "30 usd",
+  "tokens", "passos" por 5 h, dia, 7 dias ou mês; ao bater, a conta vai para o fim da fila ou fica de fora); e as
+  **regras de escolha de modelo** em cartões (quando: etapa, nível, correção, repositório, cliente, etiqueta; usar:
+  `cli:modelo` com peso, `grupo:<nome>` ou `dificuldade`; como: em ordem, folga de cota, peso, rodízio ou o mais barato;
+  evitar a CLI ou a conta do Coder; nunca), com ↑ ↓ para a ordem, os grupos e **Simular**, que mostra a regra e o
+  modelo escolhidos com a lista da tela antes de salvar.
 - **Esteira**: o `esteira.yaml` do orquestrador num editor, com **Simular** (mostra o que mudaria sem aplicar),
   **Aplicar** e **Descartar**.
 
