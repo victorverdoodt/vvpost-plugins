@@ -48,6 +48,7 @@
     <button role="tab" data-tab="projetos">Projetos</button>
     <button role="tab" data-tab="uso">Uso e custo</button>
     <button role="tab" data-tab="achados">Achados</button>
+    <button role="tab" data-tab="instalacao" hidden>Instalação</button>
   </nav>
 </header>
 <div id="aviso" class="card err" role="alert"></div>
@@ -91,6 +92,10 @@ function aviso(texto, ok) {
   a.setAttribute('role', ok ? 'status' : 'alert')
 }
 function falha(e) {
+  // Sem o conector, ou com o orquestrador fora do ar: num VVPost com vvpost.containers, a instalação resolve.
+  if (temInstalacao() && aba !== 'instalacao' && (e && ['CONNECTOR_MISSING', 'CONNECTION_REFUSED', 'NETWORK_ERROR', 'DNS_ERROR', 'TIMEOUT'].includes(e.code))) {
+    return mostrar('instalacao')
+  }
   if (e && e.code === 'CONNECTOR_MISSING') {
     aviso('O workspace não tem o conector "vvbuilder". Abra o workspace vvpost do vvbuilder-community, ou importe o contrato (vvpost/openapi/vvbuilder.json) com o id vvbuilder e a baseUrl do orquestrador, como http://localhost:8090.')
   } else aviso((e && e.message) || String(e))
@@ -383,9 +388,99 @@ async function achados(main) {
   pintar(main, partes)
 }
 
+// ---- Instalação ---------------------------------------------------------------------------------------------------
+// O VVPost sobe o orquestrador, o worker e o banco no Docker desta máquina (vvpost.containers, VVPost 0.5.9 ou mais
+// novo): acha o runtime, gera o .env, baixa as imagens da versão que o plugin fixa e cria o conector vvbuilder.
+const temInstalacao = () => !!(window.vvpost && vvpost.containers && contexto && contexto.containers)
+let contexto = null
+const LINKS = [
+  ['Rancher Desktop', 'https://rancherdesktop.io', 'gratuito, inclusive para empresas; escolha o motor dockerd (moby) na instalação'],
+  ['Docker Desktop', 'https://www.docker.com/products/docker-desktop/', 'gratuito para uso pessoal e empresas pequenas']
+]
+const PASSO = { detectar: 'detectando o Docker', conferir: 'conferindo o Compose', 'baixar as imagens': 'baixando as imagens', 'ler o grupo do socket': 'lendo o grupo do socket', subir: 'subindo os contêineres', parar: 'parando', remover: 'removendo', pronto: 'pronto' }
+const ESTADO_SERVICO = { running: 'rodando', exited: 'parado', created: 'criado', restarting: 'reiniciando', paused: 'pausado', dead: 'parado com erro' }
+
+async function instalacao(main) {
+  if (!temInstalacao()) {
+    pintar(main, el('div', { class: 'card' }, el('b', {}, 'Instalação pelo VVPost'),
+      el('p', { class: 'muted' }, 'Este VVPost ainda não sobe contêineres pelos plugins (precisa do 0.5.9 ou mais novo). No terminal: git clone do vvbuilder-community, ./setup.sh --local e docker compose -f docker-compose.local.yml up -d.')))
+    return
+  }
+  const d = await vvpost.containers.status()
+  const { runtime: r, status: st, spec, connector } = d
+  const op = st.op
+  const rodando = st.services.filter((x) => x.state === 'running').length
+  const partes = []
+
+  // 1. O runtime
+  if (r.problem) {
+    const card = el('div', { class: 'card' }, el('b', { class: 'warn' }, r.problem.message))
+    if (r.problem.hint) card.append(el('p', {}, r.problem.hint))
+    if (r.problem.code === 'no-runtime') {
+      card.append(el('p', {}, 'O VVBuilder roda em contêineres. Instale um destes e volte aqui:'),
+        el('ul', {}, LINKS.map(([nome, url, nota]) => el('li', {}, el('b', {}, nome), ': ', el('code', { class: 'url' }, url), el('span', { class: 'muted' }, ' (' + nota + ')')))),
+        el('p', { class: 'muted' }, 'Copie o endereço para o navegador. Depois de instalar, abra o app e espere o motor ficar pronto.'))
+    }
+    card.append(el('div', { class: 'row' }, el('button', { class: 'act primary', onclick: () => mostrar('instalacao') }, 'Verificar de novo')))
+    partes.push(card)
+  } else {
+    const mem = r.runtime.memoryBytes ? ` · ${Math.round(r.runtime.memoryBytes / 1e9)} GB` : ''
+    const cpus = r.runtime.cpus ? ` · ${r.runtime.cpus} CPUs` : ''
+    partes.push(el('div', { class: 'card' }, el('b', { class: 'ok' }, `${r.runtime.name} ${r.runtime.version}`),
+      el('div', { class: 'muted' }, `${r.runtime.os}${cpus}${mem} · compose ${r.cli.compose}`)))
+  }
+
+  // 2. O que sobe e o estado
+  const linhasServicos = st.services.length
+    ? el('table', {}, el('tbody', {}, st.services.map((x) => el('tr', {}, el('td', {}, x.name),
+        el('td', { class: x.state === 'running' ? 'ok' : 'warn' }, (ESTADO_SERVICO[x.state] || x.state) + (x.health ? ' · ' + x.health : ''))))))
+    : el('p', { class: 'muted' }, st.configured ? 'Nenhum contêiner de pé.' : 'Ainda não subiu nesta máquina.')
+  const botoes = el('div', { class: 'row' })
+  const ocupado = !!(op && op.running)
+  const acao = (rotulo, fn, primario) => el('button', { class: 'act' + (primario ? ' primary' : ''), disabled: ocupado || !!r.problem, onclick: async () => {
+    try { await fn(); mostrar('instalacao') } catch (e) { aviso(e.message || String(e)) }
+  } }, rotulo)
+  botoes.append(acao(rodando ? 'Subir de novo' : 'Subir', () => vvpost.containers.up(), !rodando))
+  if (rodando) botoes.append(acao('Parar', () => vvpost.containers.stop()))
+  if (st.configured) botoes.append(acao('Remover (mantém os dados)', () => vvpost.containers.down()))
+  partes.push(el('div', { class: 'card' }, el('b', {}, 'Orquestrador, worker e banco'),
+    el('p', { class: 'muted' }, `Projeto ${spec.project}` + (st.url ? ` · ${st.url}` : spec.port ? ` · porta ${spec.port} (ou a próxima livre)` : '')),
+    el('details', {}, el('summary', { class: 'muted' }, 'Imagens'), el('ul', {}, spec.images.map((i) => el('li', {}, el('code', {}, i))))),
+    linhasServicos, botoes))
+
+  // 3. A operação em andamento ou a última
+  if (op) {
+    const titulo = op.running ? `${PASSO[op.step] || op.step}…` : op.error ? 'Falhou' : op.kind === 'up' ? 'Subiu' : 'Feito'
+    partes.push(el('div', { class: 'card' }, el('b', { class: op.error ? 'err' : op.running ? '' : 'ok' }, titulo),
+      op.error ? el('p', { class: 'err' }, op.error) : null,
+      el('pre', { class: 'events' }, op.lines.slice(-15).join('\n'))))
+  }
+
+  // 4. O conector
+  if (connector && !connector.exists) {
+    const url = el('input', { type: 'url', placeholder: 'https://vvbuilder.exemplo.com', 'aria-label': 'URL do orquestrador', size: 34 })
+    partes.push(el('div', { class: 'card' }, el('b', {}, 'Conector vvbuilder'),
+      el('p', { class: 'muted' }, 'A página fala com o orquestrador pelo conector vvbuilder do workspace aberto.'),
+      el('div', { class: 'row' }, el('button', { class: 'act primary', disabled: !st.url || !rodando, onclick: async () => {
+        try { await vvpost.containers.connect(); aviso('Conector vvbuilder criado.', true); mostrar('execucoes') } catch (e) { aviso(e.message || String(e)) }
+      } }, 'Ligar o conector nesta máquina')),
+      el('p', { class: 'muted' }, 'Já tem um VVBuilder rodando em outro lugar? Ponha o endereço dele:'),
+      el('div', { class: 'row' }, url, el('button', { class: 'act', onclick: async () => {
+        try { await vvpost.containers.connect(url.value); aviso('Conector vvbuilder criado.', true); mostrar('execucoes') } catch (e) { aviso(e.message || String(e)) }
+      } }, 'Usar este endereço'))))
+  } else if (rodando) {
+    partes.push(el('div', { class: 'card' }, el('b', {}, 'Próximo passo'),
+      el('p', {}, 'Entre num agente em Documentos → VVBuilder → Agentes e login (a sua assinatura do Claude, ChatGPT, Copilot ou Google), e as execuções aparecem em Execuções.')))
+  }
+  pintar(main, partes)
+  // Enquanto sobe, a tela se atualiza sozinha (sem o "Carregando…" do mostrar).
+  if (ocupado) repetir(() => (aba === 'instalacao' ? instalacao(main) : Promise.resolve()), 1500)
+  else if (aba === 'instalacao') clearInterval(timer)
+}
+
 const TELAS = {
   execucoes: (main, id) => (id ? execucao(main, id) : execucoes(main)),
-  aovivo: aoVivo, projetos, uso, achados
+  aovivo: aoVivo, projetos, uso, achados, instalacao
 }
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => mostrar(b.dataset.tab))
 
@@ -400,6 +495,8 @@ if (vvpost.onRoute) vvpost.onRoute(abrirRota)
 
 // O contexto chega logo depois de abrir e de novo a cada troca de ambiente: a aba aberta recarrega no ambiente novo.
 vvpost.onContext((ctx) => {
+  contexto = ctx
+  $('nav button[data-tab="instalacao"]').hidden = !temInstalacao()
   document.documentElement.classList.toggle('dark', ctx.colorScheme === 'dark')
   if (ctx.route && !rotaInicial) {
     rotaInicial = true
