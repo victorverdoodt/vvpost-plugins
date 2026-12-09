@@ -776,8 +776,128 @@ const falta = (reset) => {
   return h >= 24 ? `volta em ${Math.floor(h / 24)} d ${h % 24} h` : `volta em ${h} h ${Math.floor((ms % 3600000) / 60000)} min`
 }
 
+// ---- Chaves de IA no cofre (início) -------------------------------------------------------------------------------
+// A chave de IA de uma conta ou de um cliente (orchestrator/app/agent_keys.py): o nome leva o escopo depois do "@"
+// (ANTHROPIC_API_KEY@empresa, ANTHROPIC_API_KEY@cliente:acme). O valor sai do cofre local do VVPost já cifrado para a
+// chave pública de cada worker (vvpost.secrets.seal, VVPost 0.5.16 ou mais novo, com a confirmação da pessoa): a página e
+// o orquestrador só veem os envelopes.
+const ESCOPO_CHAVE = /^(?:[a-z0-9][a-z0-9._-]{0,39}|cliente:[a-z][a-z0-9-]{0,40})$/
+
+/** O nome da chave no cofre do VVBuilder: a variável, com "@conta" ou "@cliente:<nome>" quando tem escopo. */
+function nomeDaChave(variavel, escopo) {
+  const v = String(variavel || '').trim()
+  if (!/^[A-Z][A-Z0-9_]*$/.test(v)) throw new Error('Escolha a variável da chave.')
+  const e = String(escopo || '').trim()
+  if (!e) return v
+  if (v === 'OPENCODE_MODEL') throw new Error('O modelo do OpenCode não tem escopo: escolha "Sem escopo".')
+  if (!ESCOPO_CHAVE.test(e)) throw new Error(`Escopo inválido: ${e}. Use o id de uma conta ou cliente:<nome>.`)
+  return `${v}@${e}`
+}
+
+/** O escopo de um nome de chave, em palavras: "operador", "conta empresa" ou "cliente acme". */
+function escopoEmPalavras(nome) {
+  const i = String(nome).indexOf('@')
+  if (i < 0) return 'sem escopo (operador)'
+  const e = nome.slice(i + 1)
+  return e.startsWith('cliente:') ? `cliente ${e.slice(8)}` : `conta ${e}`
+}
+
+/** As chaves de /api/agent-keys por nome: [{ nome, workers, quando }], em ordem de nome. */
+function chavesPorNome(keys) {
+  const por = new Map()
+  for (const k of keys || []) {
+    const c = por.get(k.var) || { nome: k.var, workers: [], quando: null }
+    c.workers.push(k.worker)
+    if (!c.quando || String(k.set_at) > String(c.quando)) c.quando = k.set_at
+    por.set(k.var, c)
+  }
+  return [...por.values()].sort((a, b) => a.nome.localeCompare(b.nome))
+}
+
+/** Os destinatários do envelope: os workers com chave pública, com a ML-KEM quando o worker tem. */
+function destinatarios(workers) {
+  return (workers || []).filter((w) => w && w.name && w.public_key)
+    .map((w) => ({ id: w.name, publicKey: w.public_key, ...(w.public_key_pq ? { publicKeyPq: w.public_key_pq } : {}) }))
+}
+// ---- Chaves de IA no cofre (fim) ----------------------------------------------------------------------------------
+
+/** O cartão das chaves de IA: as que estão no cofre do VVBuilder e o formulário que cola uma do cofre do VVPost. */
+async function chavesCard() {
+  const temCofre = !!(window.vvpost && vvpost.secrets && contexto && contexto.secrets)
+  const [k, cofre, clientes] = await Promise.all([
+    get('/api/agent-keys'),
+    temCofre ? vvpost.secrets.list().catch((e) => ({ erro: e.message || String(e) })) : Promise.resolve(null),
+    get('/api/clients').catch(() => [])
+  ])
+  const escopos = k.escopos || { contas: [], clientes: [] }
+  const soPropria = new Set((clientes || []).filter((c) => c.so_chave_propria).map((c) => c.name))
+  const chaves = chavesPorNome(k.keys)
+  const tabela = chaves.length
+    ? el('table', {}, el('thead', {}, el('tr', {}, ['Chave', 'Escopo', 'Workers', 'Colada em', ''].map((h) => el('th', {}, h)))),
+        el('tbody', {}, chaves.map((c) => el('tr', {}, el('td', {}, el('code', {}, c.nome)), el('td', {}, escopoEmPalavras(c.nome)),
+          el('td', { class: 'muted' }, c.workers.join(', ')), el('td', { class: 'muted' }, quando(c.quando)),
+          el('td', {}, el('button', { class: 'act perigo', 'aria-label': `Tirar ${c.nome}`, onclick: async () => {
+            try {
+              await api('DELETE', `/api/agent-keys/${encodeURIComponent(c.nome)}`)
+              await mostrar('contas')
+              aviso(`${c.nome} tirada: os workers voltam para ${c.nome.includes('@') ? 'a chave sem escopo' : 'a do .env, se houver'}.`, true)
+            } catch (e) { falha(e) }
+          } }, 'Tirar'))))))
+    : el('p', { class: 'muted' }, 'Nenhuma chave colada: os workers usam o login da CLI ou a chave do .env.')
+  if (!temCofre) {
+    return el('div', { class: 'card' }, el('b', {}, 'Chaves de IA'), tabela,
+      el('p', { class: 'muted' }, 'Para colar uma chave do cofre do VVPost aqui, com o escopo de uma conta ou de um cliente, atualize o VVPost para 0.5.16 ou mais novo. Até lá, cole pelo painel do VVBuilder (Configurações).'))
+  }
+  const variavel = el('select', { 'aria-label': 'Variável' }, (k.vars || []).map((v) => el('option', { value: v, selected: v === 'ANTHROPIC_API_KEY' }, v)))
+  const escopo = el('select', { 'aria-label': 'Escopo' },
+    el('option', { value: '' }, 'Sem escopo (a do operador)'),
+    (escopos.contas || []).length ? el('optgroup', { label: 'Conta' }, escopos.contas.map((c) => el('option', { value: c }, c))) : null,
+    (escopos.clientes || []).length ? el('optgroup', { label: 'Cliente' }, escopos.clientes.map((c) => el('option', { value: `cliente:${c}` }, c))) : null)
+  const segredos = (cofre && cofre.secrets) || []
+  const segredo = el('select', { 'aria-label': 'Segredo do cofre' },
+    segredos.length ? segredos.map((x) => el('option', { value: x.name, disabled: !x.configured, selected: x.configured && x.name === variavel.value }, x.configured ? x.name : `${x.name} (sem valor)`))
+      : el('option', { value: '' }, 'nenhum segredo no ambiente'))
+  const propria = el('input', { type: 'checkbox', 'aria-label': 'Só a chave própria' })
+  const linhaPropria = el('label', { hidden: true }, propria, ' Só com esta chave: o cliente não usa a chave do operador (sem ela, o passo dele espera)')
+  const atualizar = () => {
+    const cliente = escopo.value.startsWith('cliente:') ? escopo.value.slice(8) : null
+    linhaPropria.hidden = !cliente
+    propria.checked = !!cliente && soPropria.has(cliente)
+    const mesma = segredos.find((x) => x.configured && x.name === variavel.value)
+    if (mesma) segredo.value = mesma.name
+  }
+  variavel.addEventListener('change', atualizar)
+  escopo.addEventListener('change', atualizar)
+  atualizar()
+  const workers = destinatarios(k.workers)
+  const enviar = el('button', { class: 'act primary', onclick: async () => {
+    try {
+      const nome = nomeDaChave(variavel.value, escopo.value)
+      if (!segredo.value) throw new Error('Escolha o segredo do cofre do VVPost (um segredo do ambiente com valor). Crie em Segredos, no ambiente escolhido.')
+      if (!workers.length) throw new Error('Nenhum worker com chave pública: suba um worker e tente de novo (a chave vai cifrada para cada worker).')
+      const r = await vvpost.secrets.seal({ name: segredo.value, as: nome, recipients: workers })
+      await api('PUT', `/api/agent-keys/${encodeURIComponent(nome)}`, { sealed: r.sealed })
+      const cliente = escopo.value.startsWith('cliente:') ? escopo.value.slice(8) : null
+      if (cliente && propria.checked !== soPropria.has(cliente)) await api('PUT', `/api/clients/${encodeURIComponent(cliente)}/limits`, { so_chave_propria: propria.checked })
+      await mostrar('contas')
+      aviso(`${nome} colada do cofre (${segredo.value}, ambiente ${r.environment || r.environmentId}), cifrada para ${Object.keys(r.sealed || {}).join(', ')}.`, true)
+    } catch (e) {
+      if (e && e.code === 'CANCELLED') return aviso('Nada foi enviado: o envio não foi confirmado.', true)
+      falha(e)
+    }
+  } }, 'Cifrar e colar')
+  return el('div', { class: 'card' }, el('b', {}, 'Chaves de IA'),
+    el('p', { class: 'muted' }, 'A chave de uma conta vale para a rota daquela conta; a de um cliente, para os jobs dele; a sem escopo, para o resto. O valor sai do cofre do VVPost já cifrado para cada worker, depois da sua confirmação: nem esta página nem o orquestrador veem a chave.'),
+    tabela,
+    cofre && cofre.erro ? el('p', { class: 'err' }, cofre.erro) : null,
+    el('div', { class: 'row' }, el('label', {}, 'Variável ', variavel), el('label', {}, 'Escopo ', escopo),
+      el('label', {}, `Segredo do cofre${cofre && cofre.environment ? ` (${cofre.environment})` : ''} `, segredo)),
+    linhaPropria,
+    el('div', { class: 'row' }, enviar, el('span', { class: 'muted' }, workers.length ? `vai para ${workers.length} worker(s): ${workers.map((w) => w.id).join(', ')}` : 'nenhum worker com chave pública ainda')))
+}
+
 async function contasTela(main) {
-  const [d, s] = await Promise.all([get('/api/contas'), get('/api/settings')])
+  const [d, s, chaves] = await Promise.all([get('/api/contas'), get('/api/settings'), chavesCard()])
   const rot = s.roteador || {}
   // Limites dos planos, somados por fornecedor (a janela mais cheia de cada um), com a volta.
   const porProvedor = {}
@@ -790,7 +910,7 @@ async function contasTela(main) {
           el('td', { class: 'muted' }, l.motivo || falta(l.reset)))))))
       : el('p', { class: 'muted' }, 'Nenhum provedor informou limite ainda: os workers leem as janelas do Claude, do Codex, do OpenRouter e o saldo da DeepSeek no heartbeat.'))
   const contasCard = el('div', { class: 'card' }, el('b', {}, 'Contas'),
-    el('p', { class: 'muted' }, 'Uma conta por CLI com login e uma por chave nos workers. Cada CLI usa uma conta por enquanto; várias contas da mesma CLI vêm na próxima versão.'),
+    el('p', { class: 'muted' }, 'Uma conta por CLI com login e uma por chave nos workers (a chave com o escopo de uma conta, em Chaves de IA, faz a conta usar a API).'),
     el('table', {}, el('thead', {}, el('tr', {}, ['Conta', 'Tipo', 'Máquinas', 'Cotas'].map((h) => el('th', {}, h)))),
       el('tbody', {}, (d.contas || []).map((c) => el('tr', {}, el('td', {}, c.nome || c.id), el('td', {}, c.tipo), el('td', { class: 'muted' }, (c.maquinas || []).join(', ') || '–'),
         el('td', {}, (c.cotas || []).length ? (c.cotas || []).map((q) => {
@@ -819,7 +939,7 @@ async function contasTela(main) {
       el('button', { class: 'act primary', onclick: async () => {
         try {
           await api('PUT', '/api/contas', { cotas: cotasDoFormulario(cotas.map((l) => ({ conta: l.conta.value, janela: l.janela.value, ate: l.ate.value, ao_bater: l.ao_bater.value }))) })
-          aviso('Cotas salvas.', true); mostrar('contas')
+          await mostrar('contas'); aviso('Cotas salvas.', true)
         } catch (e) { falha(e) }
       } }, 'Salvar as cotas')))
   // Regras editáveis, em cartões; a ordem importa.
@@ -883,11 +1003,11 @@ async function contasTela(main) {
     el('div', { class: 'row' }, el('button', { class: 'act primary', onclick: async () => {
       try {
         await api('PUT', '/api/settings', { roteador: { ...rot, regras: ler(), grupos: lerGrupos() } })
-        aviso('Regras salvas.', true); mostrar('contas')
+        await mostrar('contas'); aviso('Regras salvas.', true)
       } catch (e) { falha(e) }
     } }, 'Salvar as regras')))
   pintar(main, s.default_agent === 'auto' ? null : el('div', { class: 'card warn' }, 'As regras valem nas execuções com o agente Automático; hoje o padrão é ', el('b', {}, s.default_agent || '?'), '.'),
-    limitesCard, contasCard, cotasCard, regrasCard)
+    limitesCard, contasCard, chaves, cotasCard, regrasCard)
 }
 
 // ---- Achados -----------------------------------------------------------------------------------------------------

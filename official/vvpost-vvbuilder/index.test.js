@@ -1081,6 +1081,43 @@ test('leituras: o Explorador, o balão e a barra de status dividem as mesmas lei
   assert.ok(urls.length > depois)
 })
 
+test('console: Chaves de IA monta o nome com o escopo, agrupa por chave e cifra para os workers com chave pública', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const ini = html.indexOf('// ---- Chaves de IA no cofre (início)')
+  const fim = html.indexOf('// ---- Chaves de IA no cofre (fim)')
+  assert.ok(ini > 0 && fim > ini)
+  const { nomeDaChave, escopoEmPalavras, chavesPorNome, destinatarios } = new Function(`${html.slice(ini, fim)}; return { nomeDaChave, escopoEmPalavras, chavesPorNome, destinatarios }`)()
+  assert.equal(nomeDaChave('ANTHROPIC_API_KEY', ''), 'ANTHROPIC_API_KEY')
+  assert.equal(nomeDaChave('ANTHROPIC_API_KEY', 'empresa'), 'ANTHROPIC_API_KEY@empresa')
+  assert.equal(nomeDaChave('OPENAI_API_KEY', 'cliente:acme'), 'OPENAI_API_KEY@cliente:acme')
+  assert.throws(() => nomeDaChave('OPENCODE_MODEL', 'empresa'), /não tem escopo/)
+  assert.throws(() => nomeDaChave('ANTHROPIC_API_KEY', 'Cliente:ACME'), /Escopo inválido/)
+  assert.throws(() => nomeDaChave('', ''), /variável/)
+  assert.deepEqual(['X', 'X@empresa', 'X@cliente:acme'].map(escopoEmPalavras), ['sem escopo (operador)', 'conta empresa', 'cliente acme'])
+  assert.deepEqual(chavesPorNome([
+    { worker: 'w2', var: 'ANTHROPIC_API_KEY@cliente:acme', set_at: '2026-12-09T10:00:00Z' },
+    { worker: 'w1', var: 'ANTHROPIC_API_KEY@cliente:acme', set_at: '2026-12-09T11:00:00Z' },
+    { worker: 'w1', var: 'ANTHROPIC_API_KEY', set_at: '2026-12-08T10:00:00Z' }
+  ]), [
+    { nome: 'ANTHROPIC_API_KEY', workers: ['w1'], quando: '2026-12-08T10:00:00Z' },
+    { nome: 'ANTHROPIC_API_KEY@cliente:acme', workers: ['w2', 'w1'], quando: '2026-12-09T11:00:00Z' }
+  ])
+  assert.deepEqual(destinatarios([
+    { name: 'w1', public_key: 'AAA=' },
+    { name: 'w2', public_key: 'BBB=', public_key_pq: 'CCC=' },
+    { name: 'w3', public_key: '' }
+  ]), [{ id: 'w1', publicKey: 'AAA=' }, { id: 'w2', publicKey: 'BBB=', publicKeyPq: 'CCC=' }])
+  // O valor nunca passa pela página: só vvpost.secrets.seal, e o PUT leva os envelopes que voltaram.
+  assert.match(html, /vvpost\.secrets\.seal\(\{ name: segredo\.value, as: nome, recipients: workers \}\)/)
+  assert.match(html, /api\('PUT', `\/api\/agent-keys\/\$\{encodeURIComponent\(nome\)\}`, \{ sealed: r\.sealed \}\)/)
+})
+
+test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
+  assert.deepEqual(m.contributes.pages[0].secrets, { seal: true })
+  assert.equal(m.engines.vvpost, '>=0.5.16-beta')
+})
+
 test('chat.thread: o agora da execução rodando, com os arquivos escritos, e só as linhas novas a cada volta', async () => {
   let volta = 0
   const logs = (url) => {
