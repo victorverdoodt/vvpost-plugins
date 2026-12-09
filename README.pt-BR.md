@@ -32,23 +32,23 @@
 _Mantidos pela equipe do VVPost em [`official/`](official), montados e assinados com a chave da curadoria a cada merge_
 
 - **[Extrator .NET](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código .NET (C#, F#) e o appsettings.json para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permiss  
-  `v2.2.1` · 🔒 ✍️ · Apache-2.0
+  `v2.3.0` · 🔒 ✍️ · Apache-2.0
 - **[Extrator de contratos](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o que não é de uma linguagem para a documentação do backend: as tabelas, migrations e enums em SQL, o schema do Prisma, os serviços gRPC do .proto, as operações do GraphQL, as variáveis do .env.exa  
-  `v2.2.1` · 🔒 ✍️ · Apache-2.0
+  `v2.3.0` · 🔒 ✍️ · Apache-2.0
 - **[Extrator Go](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Go para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites por  
-  `v2.2.1` · 🔒 ✍️ · Apache-2.0
+  `v2.3.0` · 🔒 ✍️ · Apache-2.0
 - **[Extrator IaC](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê a infraestrutura como código para a documentação do backend: Terraform, CloudFormation/SAM, Kubernetes e Helm (para o C4), as agendas, as flags por ambiente, os alertas do Prometheus, os dashboards  
-  `v2.2.1` · 🔒 ✍️ · Apache-2.0
+  `v2.3.0` · 🔒 ✍️ · Apache-2.0
 - **[Extrator Java](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Java e Kotlin e o application.yml para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissõ  
-  `v2.2.1` · 🔒 ✍️ · Apache-2.0
+  `v2.3.0` · 🔒 ✍️ · Apache-2.0
 - **[Extrator Node.js](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Node.js (TypeScript e JavaScript) para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissõ  
-  `v2.2.1` · 🔒 ✍️ · Apache-2.0
+  `v2.3.0` · 🔒 ✍️ · Apache-2.0
 - **[Extrator PHP](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código PHP para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites po  
-  `v2.2.1` · 🔒 ✍️ · Apache-2.0
+  `v2.3.0` · 🔒 ✍️ · Apache-2.0
 - **[Extrator Python](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Python para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites  
-  `v2.2.1` · 🔒 ✍️ · Apache-2.0
+  `v2.3.0` · 🔒 ✍️ · Apache-2.0
 - **[Extrator Ruby](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites p  
-  `v2.2.1` · 🔒 ✍️ · Apache-2.0
+  `v2.3.0` · 🔒 ✍️ · Apache-2.0
 - **[MongoDB](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md)** por [@victorverdoodt](https://github.com/victorverdoodt): Driver do MongoDB (o driver oficial empacotado): find, aggregate e outros comandos com parâmetros :nome no banco do conector, com limite de documentos e dados pessoais mascarados.  
   `v1.0.1` · 🌐 🔑 ✍️ · Apache-2.0
 - **[MySQL e MariaDB](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md)** por [@victorverdoodt](https://github.com/victorverdoodt): Driver do MySQL e do MariaDB: consulta SQL com parâmetros :nome no banco do conector, só leitura quando o comando só lê, com limite de linhas e dados pessoais mascarados.  
