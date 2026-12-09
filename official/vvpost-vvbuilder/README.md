@@ -13,7 +13,17 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
 - Na execução, as mensagens do canal em que Planner, Coder, Revisor e Fixer falam entre si, ao vivo, com a pergunta
   aberta destacada. Você manda mensagem para todos ou para um papel, e responde a pergunta no meio da execução.
 - Ações conforme o estado: revisar no painel Git, aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
-  novo e **Trazer a branch**; na conversa, virar execução e encerrar.
+  novo, **Assumir no terminal** e **Trazer a branch**; na conversa, virar execução e encerrar.
+
+## Assumir no terminal
+
+Um job que parou nos gates, falhou ou espera aprovação ganha **Assumir no terminal** (no chat e em Últimas entregas): o
+orquestrador marca o job como seu e o aviso traz a linha para colar no terminal, na pasta do repositório. Ela cria a
+pasta de trabalho `../<repo>-job-<id>` (branch `vvbuilder/job-<id>`) com o que os agentes fizeram e abre a CLI do job
+(Claude Code, Codex, Gemini ou OpenCode) com o seu login e o contexto do job (pedido, plano, o que os gates e o Revisor
+acusaram e as últimas ações do agente). Quando terminar, `python3 assumir.py devolver` na pasta de trabalho manda o que
+mudou, e o job volta nos gates. Enquanto está com você, o chat mostra só **Soltar sem mudar**. Precisa do
+vvbuilder-community 0.8.0 ou mais novo.
 
 ## Revisar no painel Git
 
