@@ -10,6 +10,10 @@ ambiente escolhido no topo da tela.
 O balão do canto, ao lado do log do agente, ganha a aba **VVBuilder**: uma conversa por execução e por conversa aberta,
 com as que esperam você primeiro e a contagem no balão fechado (e um aviso do sistema quando chega uma nova).
 
+- Pedir começa no próprio balão: sem conversa, ele mostra a caixa **Peça algo ao VVBuilder** no repositório do
+  workspace; com conversas, o botão **Novo pedido**. **Executar** abre uma execução na esteira e **Conversar** abre uma
+  conversa com o agente antes; os dois mandam os commits que faltam e abrem a conversa nova no balão.
+
 - As execuções que terminaram nas últimas 6 horas continuam no chat, com o resultado (entregue, falhou, gates falharam)
   no selo e na cor. A que foi entregue ou falhou depois que o VVPost abriu chega como as que esperam você: aviso do
   sistema, contagem no balão e o resultado na barra de status, até você abrir a conversa dela. Cancelar e recusar não
@@ -25,13 +29,14 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
 - Na execução, as mensagens do canal em que Planner, Coder, Revisor e Fixer falam entre si, ao vivo, com a pergunta
   aberta destacada. Você manda mensagem para todos ou para um papel, e responde a pergunta no meio da execução.
 - Ações conforme o estado: revisar no painel Git, aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
-  novo, **Assumir no terminal** e **Trazer a branch**; na conversa, virar execução e encerrar.
+  novo, **Assumir no terminal** e **Trazer a branch**; na conversa, virar execução e encerrar. Recusar, cancelar,
+  encerrar e aprovar sem ter lido o diff pedem um segundo clique.
 
 ## Assumir no terminal
 
 Uma execução que parou nos gates, falhou ou espera aprovação ganha **Assumir no terminal** (no chat e em Terminadas): o
-orquestrador a marca como sua e a linha para colar no terminal, na pasta do repositório, vem no aviso e fica na
-mensagem fixa da conversa da execução, para copiar depois. Ela cria a
+orquestrador a marca como sua e o balão abre na conversa da execução com a linha para colar no terminal, na pasta do
+repositório, num bloco com **Copiar** que não some; ela também fica na mensagem fixa da conversa. Ela cria a
 pasta de trabalho `../<repo>-job-<id>` (branch `vvbuilder/job-<id>`) com o que os agentes fizeram e abre a CLI do job
 (Claude Code, Codex, Gemini ou OpenCode) com o seu login e o contexto do job (pedido, plano, o que os gates e o Revisor
 acusaram e as últimas ações do agente). Quando terminar, `python3 assumir.py devolver` na pasta de trabalho manda o que
@@ -66,8 +71,9 @@ esteira aprendeu) e o **Índice do código**, só leitura, com o workspace abert
 
 ## Botão direito e barra de status
 
-- **Pedir ao VVBuilder** no menu de arquivo, conector, endpoint, cenário e fluxo: cria uma execução com esse alvo no
-  contexto.
+- **Pedir ao VVBuilder** no menu de arquivo, conector, endpoint, cenário e fluxo: abre o balão com o pedido sugerido
+  para esse alvo, para você dizer o que quer antes de mandar; a execução abre com o título do item. (Num VVPost sem a
+  caixa de pedido, abre a execução na hora, com o pedido sugerido.)
 - A barra de status mostra "VVBuilder: N esperam você", o resultado que você ainda não viu ("1 falhou · 1 entregue",
   até abrir a conversa), "N rodando", "livre" ou "sem worker".
 
