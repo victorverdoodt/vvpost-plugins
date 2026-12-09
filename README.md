@@ -49,8 +49,8 @@ _Maintained by the VVPost team in [`official/`](official), built and signed by t
   `v2.2.1` · 🔒 ✍️ · Apache-2.0
 - **[Extrator Ruby](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** by [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites p  
   `v2.2.1` · 🔒 ✍️ · Apache-2.0
-- **[VVBuilder](https://github.com/victorverdoodt/vvbuilder-community)** by [@victorverdoodt](https://github.com/victorverdoodt): Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, e a conversa com o agente.  
-  `v0.2.0` · 🔒 ✍️ · Apache-2.0
+- **[VVBuilder](https://github.com/victorverdoodt/vvbuilder-community)** by [@victorverdoodt](https://github.com/victorverdoodt): Liga o VVBuilder community ao VVPost: chat das execuções no balão do canto, esteira no Explorador, regras nos Documentos, "Pedir ao VVBuilder" no botão direito e estado na barra de status.  
+  `v0.4.0` · 🔒 ✍️ · Apache-2.0
 
 ## How it works
 
@@ -65,6 +65,8 @@ Each plugin then runs in its own sandboxed process, with only the network it dec
 4. **Publish** updates `index.json` (signed) and this README.
 
 Official plugins live in [`official/`](official) in this repository: after a merge, **Official** builds the new version from the commit, signs it with the curator key and adds it to the index.
+
+An organization can keep its own **private index** with this layout: `vvpost plugin index init` creates it, with a CI that calls the reusable [`indice-privado.yml`](.github/workflows/indice-privado.yml) workflow, and `vvpost plugin index mirror <id>` copies approved Community versions into it, with the authors' signatures.
 
 ## Submit a plugin
 

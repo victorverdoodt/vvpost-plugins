@@ -52,7 +52,9 @@ const T = {
       '3. A maintainer reviews the first submission and any version that asks for more. New versions from an owner, with the same key and no new permissions, are merged automatically.',
       '4. **Publish** updates `index.json` (signed) and this README.',
       '',
-      'Official plugins live in [`official/`](official) in this repository: after a merge, **Official** builds the new version from the commit, signs it with the curator key and adds it to the index.'
+      'Official plugins live in [`official/`](official) in this repository: after a merge, **Official** builds the new version from the commit, signs it with the curator key and adds it to the index.',
+      '',
+      'An organization can keep its own **private index** with this layout: `vvpost plugin index init` creates it, with a CI that calls the reusable [`indice-privado.yml`](.github/workflows/indice-privado.yml) workflow, and `vvpost plugin index mirror <id>` copies approved Community versions into it, with the authors\' signatures.'
     ],
     submitText: 'Read [CONTRIBUTING.md](CONTRIBUTING.md). In short: `vvpost plugin keygen`, `vvpost plugin build . --key <key>`, then a pull request with `plugins/<id>.json`, `owners/<id>.json` and the signature.',
     footer: 'This README is generated from <code>plugins/</code> by <code>scripts/readme.mjs</code>. Don\'t edit it by hand.',
@@ -88,7 +90,9 @@ const T = {
       '3. Um mantenedor revisa a primeira submissão e toda versão que pede mais. Versão nova de um dono, com a mesma chave e sem permissão nova, entra sozinha.',
       '4. O **Publicar** atualiza o `index.json` (assinado) e este README.',
       '',
-      'Os plugins oficiais moram em [`official/`](official), neste repositório: depois do merge, o **Oficiais** monta a versão nova a partir do commit, assina com a chave da curadoria e põe no índice.'
+      'Os plugins oficiais moram em [`official/`](official), neste repositório: depois do merge, o **Oficiais** monta a versão nova a partir do commit, assina com a chave da curadoria e põe no índice.',
+      '',
+      'Uma organização pode ter o próprio **índice privado** neste layout: `vvpost plugin index init` cria, com o CI que chama o workflow reutilizável [`indice-privado.yml`](.github/workflows/indice-privado.yml), e `vvpost plugin index mirror <id>` copia para ele as versões aprovadas da Comunidade, com as assinaturas dos autores.'
     ],
     submitText: 'Leia o [CONTRIBUTING.pt-BR.md](CONTRIBUTING.pt-BR.md). Em resumo: `vvpost plugin keygen`, `vvpost plugin build . --key <chave>` e um pull request com `plugins/<id>.json`, `owners/<id>.json` e a assinatura.',
     footer: 'Este README é gerado de <code>plugins/</code> pelo <code>scripts/readme.mjs</code>. Não edite à mão.',
