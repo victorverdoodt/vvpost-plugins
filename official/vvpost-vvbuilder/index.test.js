@@ -419,3 +419,65 @@ test('assumir: a resposta e a conversa dizem execução, e sem a linha do orques
   const r = await plugin.pages.console.call(ctx({ '/api/jobs/7/assumir': { comando: null } }, 'assumir', { job: 7 }))
   assert.match(r.message, /^A execução #7 está com você\. O orquestrador não devolveu a linha/)
 })
+
+// ---- Frente D da auditoria: preparo (V4), tom de rodando (V8) e etapas (V9) ----------------------------------------
+
+test('chat.threads: o preparo vem do /api/state, com o que fazer em cada passo que falta', async () => {
+  const pronto = { workers: [{ online: true }], agents: [{ id: 'claude-code', installed: true, configured: true }] }
+  const r = await plugin.pages.console.call(ctx({ ...fila, '/api/state': pronto, '/api/conversas': [] }, 'chat.threads'))
+  assert.deepEqual(r.setup.map((s) => [s.id, s.done]), [['orquestrador', true], ['worker', true], ['agente', true]])
+  assert.ok(r.threads.length > 0)
+  const falta = await plugin.pages.console.call(ctx({ ...fila, '/api/state': { workers: [{ online: false }], agents: [{ id: 'auto', installed: true, configured: true }, { id: 'codex', installed: true, configured: false }] } }, 'chat.threads'))
+  const de = (id) => falta.setup.find((s) => s.id === id)
+  assert.equal(de('worker').done, false)
+  assert.deepEqual(de('worker').action, { label: 'Ver o ao vivo', route: 'aovivo' })
+  assert.equal(de('agente').done, false)
+  assert.deepEqual(de('agente').action, { label: 'Agentes e login', doc: 'agentes' })
+})
+
+test('chat.threads: orquestrador fora vira só o preparo; erro HTTP de quem respondeu segue com as conversas', async () => {
+  const fora = { method: 'chat.threads', http: { async send() { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'NETWORK' }) } } }
+  const r = await plugin.pages.console.call(fora)
+  assert.deepEqual(r.threads, [])
+  assert.equal(r.setup[0].id, 'orquestrador')
+  assert.equal(r.setup[0].done, false)
+  assert.match(r.setup[0].detail, /ECONNREFUSED/)
+  const semState = await plugin.pages.console.call(ctx({ ...fila }, 'chat.threads'))
+  assert.equal(semState.setup, undefined)
+  assert.ok(semState.threads.length > 0)
+})
+
+test('tom: rodando tem o próprio (running), diferente do entregue', async () => {
+  const c = ctx({
+    '/api/state': { workers: [], agents: [] },
+    '/api/jobs/page': (url) => (url.includes('running') ? { total: 1, rows: [{ id: 8, title: 'Busca', status: 'running', repo: 'loja' }] } : { total: 0, rows: [] }),
+    '/api/jobs/8/canal': [],
+    '/api/conversas': []
+  }, 'chat.threads')
+  const r = await plugin.pages.console.call(c)
+  assert.equal(r.threads.find((t) => t.id === 'job:8').tone, 'running')
+  const s = await plugin.pages.console.call(ctx({ '/api/state': { workers: [{ online: true }] }, '/api/jobs/page': (url) => (url.includes('running') ? { total: 2, rows: [] } : { total: 0, rows: [] }) }, 'status'))
+  assert.equal(s.tone, 'running')
+})
+
+test('chat.thread: as etapas da esteira, a atual com o início da tarefa e a que falhou', async () => {
+  const tasks = [
+    { key: 'plan', status: 'done', claimed_at: '2026-12-09T10:00:00Z' },
+    { key: 'code', status: 'done', claimed_at: '2026-12-09T10:05:00Z' },
+    { key: 'gates-1', status: 'running', claimed_at: '2026-12-09T10:20:00Z' }
+  ]
+  const rodando = await plugin.pages.console.call(ctx({ '/api/jobs/9': { job: { id: 9, title: 'X', status: 'running', current_step: 'gates-1' }, tasks }, '/api/jobs/9/canal': [] }, 'chat.thread', { id: 'job:9' }))
+  assert.deepEqual(rodando.steps, [
+    { label: 'Planner', state: 'done' },
+    { label: 'Coder', state: 'done' },
+    { label: 'Gates', state: 'current', since: '2026-12-09T10:20:00Z' },
+    { label: 'Revisor', state: 'todo' },
+    { label: 'Entrega', state: 'todo' }
+  ])
+  const falhou = await plugin.pages.console.call(ctx({ '/api/jobs/9': { job: { id: 9, title: 'X', status: 'gates_failed', current_step: null }, tasks }, '/api/jobs/9/canal': [] }, 'chat.thread', { id: 'job:9' }))
+  assert.deepEqual(falhou.steps.map((s) => s.state), ['done', 'done', 'failed', 'todo', 'todo'])
+  const entregue = await plugin.pages.console.call(ctx({ '/api/jobs/9': { job: { id: 9, title: 'X', status: 'delivered' }, tasks }, '/api/jobs/9/canal': [] }, 'chat.thread', { id: 'job:9' }))
+  assert.ok(entregue.steps.every((s) => s.state === 'done'))
+  const semTarefas = await plugin.pages.console.call(ctx({ '/api/jobs/9': { job: { id: 9, title: 'X', status: 'queued' } }, '/api/jobs/9/canal': [] }, 'chat.thread', { id: 'job:9' }))
+  assert.equal(semTarefas.steps, undefined)
+})

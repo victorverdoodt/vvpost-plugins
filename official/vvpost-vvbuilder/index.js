@@ -91,8 +91,8 @@ const job = (j) => ({
   tone: tom(j.status),
   route: 'execucoes/' + j.id
 })
-/** Esperar alguém é âmbar, rodar é verde, o resultado tem a cor dele. */
-const tom = (status) => (PEDEM_ALGUEM.includes(status) ? 'warning' : TOM[status] || (status === 'running' ? 'success' : 'muted'))
+/** Esperar alguém é âmbar, rodar tem o tom próprio (running), o resultado tem a cor dele. */
+const tom = (status) => (PEDEM_ALGUEM.includes(status) ? 'warning' : TOM[status] || (status === 'running' ? 'running' : 'muted'))
 
 // ---- O resultado de cada execução ----------------------------------------------------------------------------------
 // Entrega e falha não podem chegar em silêncio: a execução que terminou há pouco continua no chat, e a que terminou
@@ -214,7 +214,7 @@ async function explorer(ctx) {
       // O que aguarda aprovação ganha "Revisar no painel Git" (botão direito): o diff da prévia antes de decidir.
       items: (esperando.rows || []).map((j) => (j.status === 'awaiting_approval' ? { ...job(j), action: { label: 'Revisar no painel Git', method: 'revisar', params: { job: j.id } } } : job(j)))
     },
-    grupo('rodando', 'Rodando', rodando, (rodando.total || 0) > 0 ? { tone: 'success' } : {}),
+    grupo('rodando', 'Rodando', rodando, (rodando.total || 0) > 0 ? { tone: 'running' } : {}),
     { id: 'terminadas', label: 'Terminadas', route: 'execucoes', items: entregas },
     {
       id: 'projetos', label: 'Projetos', badge: String(projetos.length), route: 'projetos',
@@ -356,7 +356,47 @@ const ehVoce = (de) => de === 'pessoa' || de === 'pessoa:vvpost'
 const PARA = [{ value: 'todos', label: 'Todos' }, { value: 'planner', label: 'Planner' }, { value: 'coder', label: 'Coder' }, { value: 'revisor', label: 'Revisor' }, { value: 'fixer', label: 'Fixer' }]
 const ATIVO = ['queued', 'running', 'paused', ...PEDEM_ALGUEM]
 
+// ---- Preparo: o que falta para a integração funcionar -------------------------------------------------------------
+// O conector o VVPost confere antes de chamar o plugin. O resto vem do /api/state: o orquestrador respondendo, ao menos
+// um worker online e um agente com login. Enquanto falta um passo, o balão mostra a lista no lugar das conversas.
+
+/** Os passos do preparo a partir do /api/state (ou do erro de chegar nele). */
+function preparo(estado, erro) {
+  if (!estado) {
+    return [
+      { id: 'orquestrador', label: 'Orquestrador respondendo', done: false, detail: `O VVBuilder não respondeu pelo conector vvbuilder${erro ? ': ' + String(erro).slice(0, 160) : ''}. Suba o orquestrador ou confira a baseUrl do ambiente.` },
+      { id: 'worker', label: 'Worker online', done: false },
+      { id: 'agente', label: 'Agente com login', done: false }
+    ]
+  }
+  const online = (estado.workers || []).filter((w) => w.online).length
+  const prontos = (estado.agents || []).filter((a) => a.id !== 'auto' && a.id !== 'simulado' && a.installed && a.configured)
+  return [
+    { id: 'orquestrador', label: 'Orquestrador respondendo', done: true },
+    {
+      id: 'worker',
+      label: 'Worker online',
+      done: online > 0,
+      ...(online ? {} : { detail: 'Nenhum worker conectado ao orquestrador. Ligue um worker (python3 worker.py na máquina dele).', action: { label: 'Ver o ao vivo', route: 'aovivo' } })
+    },
+    {
+      id: 'agente',
+      label: 'Agente com login',
+      done: prontos.length > 0,
+      ...(prontos.length ? {} : { detail: 'Nenhuma CLI de agente pronta nos workers: entre uma vez no terminal do worker.', action: { label: 'Agentes e login', doc: 'agentes' } })
+    }
+  ]
+}
+
 async function chatThreads(ctx) {
+  // Sem resposta (ou o 502/503/504 de quem está na frente dele), o orquestrador está fora: só o preparo. Com outro erro
+  // HTTP ele respondeu, e o preparo fica de fora.
+  let setup
+  try {
+    setup = preparo(await json(ctx, '/api/state'))
+  } catch (e) {
+    if (!/^HTTP_/.test(String(e && e.code)) || [502, 503, 504].includes(e.status)) return { threads: [], setup: preparo(null, e && e.message) }
+  }
   const [esperando, rodando, conversas, terminadas] = await Promise.all([
     json(ctx, '/api/jobs/page?page=0&size=30&status=' + PEDEM_ALGUEM.join(',')),
     json(ctx, '/api/jobs/page?page=0&size=30&status=running,queued,paused'),
@@ -383,14 +423,54 @@ async function chatThreads(ctx) {
     if (pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: ['pergunta para você', j.repo, j.current_step].filter(Boolean).join(' · '), badge: 'pergunta para você', tone: 'warning', waiting: true })
   })
   rodam.forEach((j, i) => {
-    if (!pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'success' })
+    if (!pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'running' })
   })
   for (const t of terminadas) if (!t.nova) threads.push(resultado(t))
   for (const c of conversas) {
     if (!['conversa', 'running'].includes(c.status)) continue
-    threads.push({ id: 'conversa:' + c.id, title: String(c.titulo || 'Conversa #' + c.id), detail: ['conversa', c.repo].filter(Boolean).join(' · '), tone: c.status === 'running' ? 'success' : 'muted' })
+    threads.push({ id: 'conversa:' + c.id, title: String(c.titulo || 'Conversa #' + c.id), detail: ['conversa', c.repo].filter(Boolean).join(' · '), tone: c.status === 'running' ? 'running' : 'muted' })
   }
-  return { threads }
+  return { threads, ...(setup && { setup }) }
+}
+
+// ---- Etapas: em que ponto da esteira a execução está ---------------------------------------------------------------
+// As tarefas do job (key "plan", "code", "gates-2", "fix-1", "critique-1-r2"...) viram cinco etapas na ordem da esteira.
+
+const ETAPAS = [
+  { label: 'Planner', chaves: ['plan', 'discover', 'replan', 'fluxo'] },
+  { label: 'Coder', chaves: ['code', 'fix', 'external'] },
+  { label: 'Gates', chaves: ['gates', 'smoke', 'evidence', 'auditoria'] },
+  { label: 'Revisor', chaves: ['critique', 'score', 'review'] },
+  { label: 'Entrega', chaves: ['deliver', 'release', 'production', 'docs'] }
+]
+const etapaDe = (key) => {
+  const base = String(key || '').split('-', 1)[0]
+  return ETAPAS.findIndex((e) => e.chaves.includes(base))
+}
+
+/** As etapas da execução, pela tarefa mais adiantada e pelo estado do job; sem tarefas, nada (o topo fica como era). */
+function etapas(j, tasks) {
+  const lista = (tasks || []).filter((t) => etapaDe(t.key) >= 0)
+  if (!lista.length) return undefined
+  const ultima = lista[lista.length - 1]
+  let atual = etapaDe(j.current_step || ultima.key)
+  if (atual < 0) atual = etapaDe(ultima.key)
+  if (j.status === 'awaiting_approval') atual = 3
+  if (j.status === 'awaiting_production') atual = 4
+  const desde = (i) => {
+    const t = [...lista].reverse().find((x) => etapaDe(x.key) === i)
+    return t && (t.claimed_at || t.created_at)
+  }
+  const entregue = ['delivered', 'done'].includes(j.status)
+  const falhou = FALHOU.includes(j.status)
+  const parou = ['cancelled', 'rejected'].includes(j.status)
+  return ETAPAS.map((e, i) => {
+    if (entregue || i < atual) return { label: e.label, state: 'done' }
+    if (i > atual || parou) return { label: e.label, state: 'todo' }
+    if (falhou) return { label: e.label, state: 'failed' }
+    const since = j.status === 'awaiting_approval' ? j.updated_at : desde(i)
+    return { label: e.label, state: 'current', ...(since && { since: String(since) }) }
+  })
 }
 
 const alvo = (id) => {
@@ -465,12 +545,14 @@ async function chatThread(ctx) {
   if (['queued', 'running', 'paused'].includes(j.status)) actions.push({ id: 'cancelar', label: 'Cancelar' })
   if (['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) actions.push({ id: 'tentar', label: 'Tentar de novo' })
   if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
+  const steps = etapas(j, d.tasks)
   return {
     title: `#${j.id} ${j.title || ''}`.trim(),
     detail: [ROTULO[j.status] || j.status, j.repo, j.current_step && 'passo ' + j.current_step].filter(Boolean).join(' · '),
     route: 'execucoes/' + j.id,
     messages,
     actions,
+    ...(steps && { steps }),
     ...(ATIVO.includes(j.status) && { compose: { placeholder: 'Escreva para os agentes desta execução. Chega aos próximos passos.', to: PARA } })
   }
 }
@@ -643,7 +725,7 @@ async function status(ctx) {
     return { text, tone: nFalhou ? 'danger' : nEsperam ? 'warning' : 'success', title }
   }
   if (!online) return { text: 'VVBuilder: sem worker', tone: 'danger', title }
-  if (nRodando) return { text: `VVBuilder: ${nRodando} rodando`, tone: 'success', title }
+  if (nRodando) return { text: `VVBuilder: ${nRodando} rodando`, tone: 'running', title }
   return { text: 'VVBuilder: livre', tone: 'muted', title }
 }
 
@@ -744,7 +826,7 @@ async function historyEndpoint(ctx) {
         .filter(Boolean)
         .join(' · '),
       state: ROTULO[j.status] || j.status,
-      tone: PEDEM_ALGUEM.includes(j.status) ? 'warning' : TOM[j.status] || (j.status === 'running' ? 'success' : 'muted'),
+      tone: tom(j.status),
       ...(j.updated_at && { at: String(j.updated_at) }),
       chat: 'job:' + j.id,
       route: 'execucoes/' + j.id
