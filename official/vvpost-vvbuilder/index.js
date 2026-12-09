@@ -476,6 +476,8 @@ async function explorerDoVVBuilder(ctx) {
       return { ...item, action: { label: 'Trazer a branch ' + volta.branch, method: 'trazer', params: { job: j.id, branch: volta.branch, ...projeto } } }
     })
   )
+  // O que cada execução rodando já mexeu: só as linhas novas do log do passo (o resto fica guardado), no máximo 5.
+  await Promise.all((rodando.rows || []).filter((j) => j.status === 'running').slice(0, 5).map((j) => agoraDoJob(ctx, j).catch(() => undefined)))
   const grupo = (id, label, d, extra) => ({ id, label, badge: String(d.total ?? (d.rows || []).length), route: 'execucoes', items: (d.rows || []).map(job), ...extra })
   const items = []
   for (const g of ws.grupos) {
@@ -488,7 +490,14 @@ async function explorerDoVVBuilder(ctx) {
       // O que aguarda aprovação ganha "Revisar no painel Git" (botão direito): o diff da prévia antes de decidir.
       items: (esperando.rows || []).map((j) => (j.status === 'awaiting_approval' ? { ...job(j), action: { label: 'Revisar no painel Git', method: 'revisar', params: { job: j.id } } } : job(j)))
     },
-    grupo('rodando', 'Rodando', rodando, (rodando.total || 0) > 0 ? { tone: 'running' } : {}),
+    {
+      ...grupo('rodando', 'Rodando', rodando, (rodando.total || 0) > 0 ? { tone: 'running' } : {}),
+      // A execução rodando mostra os arquivos que o agente já mexeu (o que o balão leu do log), enquanto ele trabalha.
+      items: (rodando.rows || []).map((j) => {
+        const arquivos = arquivosDoJob(j.id)
+        return arquivos.length ? { ...job(j), items: arquivos.map((f) => ({ id: 'arquivo:' + f, label: f, detail: 'mexido pelo agente nesta execução', tone: 'running' })) } : job(j)
+      })
+    },
     { id: 'terminadas', label: 'Terminadas', route: 'execucoes', items: entregas },
     {
       id: 'projetos', label: 'Projetos', badge: String(projetos.length), route: 'projetos',
@@ -814,6 +823,77 @@ function etapas(j, tasks) {
   })
 }
 
+// ---- O agora da execução (chat.thread em live) -----------------------------------------------------------------------
+// O balão mostra o que o agente faz neste momento e os arquivos que ele já mexeu, lidos do log do passo atual
+// (/api/jobs/{id}/logs?step=, só as linhas novas a cada volta: o que já foi lido fica guardado por job e passo).
+
+const PAPEL_DO_PASSO = [[/^plan/, 'Planner'], [/^spec/, 'Spec'], [/^code/, 'Coder'], [/^fix/, 'Fixer'], [/^gates/, 'Gates'], [/^evidence/, 'Provas'], [/^critique/, 'Revisor'], [/^review/, 'Revisão'], [/^deliver/, 'Entrega']]
+const ESCREVE = /^(write|edit|multiedit|notebookedit|write_file|edit_file|create_file|str_replace\w*|apply_patch)$/i
+const VERBO = [[ESCREVE, 'editando'], [/^(read|read_file|view|notebookread)$/i, 'lendo'], [/^(bash|shell|run_shell_command|exec\w*)$/i, 'rodando'],
+  [/^(grep|glob|search\w*|find\w*|ls|list\w*)$/i, 'procurando'], [/^(webfetch|websearch|fetch)$/i, 'consultando'], [/^(task|agent)$/i, 'delegando'], [/^todowrite$/i, 'planejando']]
+const agoras = new Map()
+
+/** O caminho do arquivo dentro do repositório: tira o /data/work/job-N/repo/ do sandbox do worker. */
+function noRepo(caminho) {
+  const s = String(caminho || '').trim()
+  const m = /\/job-\d+\/repo\/(.+)$/.exec(s)
+  return (m ? m[1] : s.replace(/^\.\//, '')).slice(0, 200)
+}
+
+/** Uma linha do log de ferramenta ("[claude] → Edit /data/work/job-2/repo/src/app.js"): a ferramenta e o argumento. */
+function ferramenta(texto) {
+  const m = /^\[[^\]]+\]\s+(?:\s*)→\s+(\S+)\s*(.*)$/.exec(String(texto || ''))
+  if (!m) return null
+  const nome = m[1].replace(/^mcp__/, '')
+  return { nome, arg: m[2] }
+}
+
+/** A frase do agora: "Coder: editando src/app.js", "Spec: VVPost backend_contract" ou a linha do log, curta. */
+function fraseDoAgora(papel, texto) {
+  const f = ferramenta(texto)
+  if (f) {
+    if (/^vvpost__/.test(f.nome)) return `${papel}: VVPost ${f.nome.slice(8)}`
+    const v = VERBO.find(([re]) => re.test(f.nome))
+    const arg = /^(editando|lendo)$/.test(v && v[1]) ? noRepo(f.arg) : f.arg
+    return `${papel}: ${v ? v[1] : f.nome}${arg ? ' ' + arg.slice(0, 120) : ''}`
+  }
+  const linha = String(texto || '').replace(/^\[[^\]]+\]\s*/, '').replace(/\s+/g, ' ').trim()
+  return `${papel}: ${linha.slice(0, 160)}`
+}
+
+/** O agora de um job rodando: lê só as linhas novas do passo atual e guarda a última e os arquivos escritos. */
+async function agoraDoJob(ctx, j) {
+  const passo = j.current_step
+  if (j.status !== 'running' || !passo) return undefined
+  const chave = j.id + ':' + passo
+  let a = agoras.get(chave)
+  if (!a) {
+    for (const k of agoras.keys()) if (k.startsWith(j.id + ':')) agoras.delete(k)
+    a = { depois: 0, ultima: null, arquivos: [] }
+    agoras.set(chave, a)
+  }
+  const linhas = await json(ctx, `/api/jobs/${j.id}/logs?step=${encodeURIComponent(passo)}&after=${a.depois}`).catch(() => [])
+  for (const e of linhas) {
+    a.depois = Math.max(a.depois, Number(e.id) || 0)
+    if (!e.text || /^\s*←/.test(String(e.text).replace(/^\[[^\]]+\]\s*/, ''))) continue
+    a.ultima = { text: e.text, at: e.at }
+    const f = ferramenta(e.text)
+    if (f && ESCREVE.test(f.nome) && f.arg) {
+      const arq = noRepo(f.arg.split(/\s+/)[0])
+      a.arquivos = [arq, ...a.arquivos.filter((x) => x !== arq)].slice(0, 30)
+    }
+  }
+  if (!a.ultima) return undefined
+  const papel = (PAPEL_DO_PASSO.find(([re]) => re.test(passo)) || [null, passo])[1]
+  return { text: fraseDoAgora(papel, a.ultima.text), ...(a.ultima.at && { at: String(a.ultima.at) }), ...(a.arquivos.length && { files: a.arquivos }) }
+}
+
+/** Os arquivos que a execução rodando já mexeu, para o nó dela no Explorador (sem ler o log: o que o balão já leu). */
+function arquivosDoJob(id) {
+  for (const [k, a] of agoras) if (k.startsWith(id + ':') && a.arquivos.length) return a.arquivos
+  return []
+}
+
 const alvo = (id) => {
   const m = /^(job|conversa):(\d+)$/.exec(String(id || ''))
   if (!m) throw Object.assign(new Error('conversa desconhecida: ' + id), { code: 'BAD_PARAMS' })
@@ -912,6 +992,7 @@ async function conversaOuExecucao(ctx) {
   if (['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) actions.push({ id: 'tentar', label: 'Tentar de novo' })
   if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
   const steps = etapas(j, d.tasks)
+  const live = await agoraDoJob(ctx, j).catch(() => undefined)
   return {
     title: `#${j.id} ${j.title || ''}`.trim(),
     detail: [ROTULO[j.status] || j.status, j.repo, j.current_step && 'passo ' + j.current_step].filter(Boolean).join(' · '),
@@ -919,6 +1000,7 @@ async function conversaOuExecucao(ctx) {
     messages,
     actions,
     ...(steps && { steps }),
+    ...(live && { live }),
     ...(ATIVO.includes(j.status) && { compose: { placeholder: 'Escreva para os agentes desta execução. Chega aos próximos passos.', to: PARA } })
   }
 }
@@ -1287,7 +1369,7 @@ const COMANDOS = require('./comandos')({ json, send, status, ROTULO })
 
 module.exports = {
   /** Para os testes: cada um começa sem leituras guardadas. */
-  _esquecer: () => { esquecerLeituras(); cadastrados.clear() },
+  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear() },
   _validade: (fator) => { escala = fator },
   commands: COMANDOS,
   PEDEM_ALGUEM,
