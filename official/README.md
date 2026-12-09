@@ -36,3 +36,12 @@ official/<id>/
 A change without a `version` bump reaches no one: the index pins each version to a commit.
 
 Try it locally: `vvpost plugin build official/<id> --out /tmp/build` (with a clean tree it builds from the commit).
+
+## Database drivers
+
+The `vvpost-driver-*` folders are the database drivers VVPost downloads on demand. VVPost also pins each version by
+the SHA-256 of its package (`packages/core/src/database/drivers.ts` in
+[vvpost-community](https://github.com/victorverdoodt/vvpost-community)), so the files here must be the same as in
+`drivers/<id>` there, where the tests run against real databases. A driver change bumps the version in both
+repositories with the same files: the build here then has the hash pinned in VVPost. A newer version from this index
+keeps serving queries in VVPost; an older one is replaced by the pinned version.
