@@ -35,18 +35,6 @@
   .events { max-height:320px; overflow:auto; }
   .msg { border-left:3px solid var(--line); padding:4px 8px; margin:6px 0; }
   .msg.pessoa { border-color:var(--accent); }
-  .conversa { max-height:420px; overflow:auto; display:flex; flex-direction:column; gap:6px; margin:4px 0 8px; }
-  .bolha { border:1px solid var(--line); border-radius:var(--radius-card); background:var(--bg); padding:6px 10px; max-width:92%; }
-  .bolha.pessoa { align-self:flex-end; border-color:var(--accent); }
-  .bolha.aberta { border-color:var(--warn); }
-  .bolha .quem { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; margin-bottom:2px; font-size:12px; }
-  .bolha .hora { margin-left:auto; font-size:11px; }
-  .bolha .citada { font-size:12px; border-left:2px solid var(--line); padding-left:6px; margin-bottom:4px; }
-  .bolha pre { font:13px/1.45 var(--font); }
-  .bolha .anexos { margin:4px 0 0; }
-  .bolha button { margin-top:4px; }
-  .log { font-size:12px; color:var(--muted); padding:0 10px; }
-  .compor textarea { min-height:56px; }
   #aviso { display:none; margin:12px; }
   #aviso.on { display:block; }
   a { color:var(--accent); }
@@ -58,9 +46,7 @@
     <button role="tab" data-tab="execucoes" aria-selected="true">Execuções</button>
     <button role="tab" data-tab="aovivo">Ao vivo</button>
     <button role="tab" data-tab="projetos">Projetos</button>
-    <button role="tab" data-tab="repos">Repositórios e regras</button>
     <button role="tab" data-tab="uso">Uso e custo</button>
-    <button role="tab" data-tab="conversa">Conversa</button>
     <button role="tab" data-tab="achados">Achados</button>
   </nav>
 </header>
@@ -195,7 +181,7 @@ async function novaExecucao(main) {
 }
 
 async function execucao(main, id) {
-  const [d, canal] = await Promise.all([get('/api/jobs/' + id), get(`/api/jobs/${id}/canal`).catch(() => [])])
+  const d = await get('/api/jobs/' + id)
   const j = d.job
   const nota = el('textarea', { placeholder: 'Comentário (obrigatório para pedir mudança)', 'aria-label': 'Comentário' })
   const acoes = []
@@ -232,87 +218,10 @@ async function execucao(main, id) {
     el('div', { class: 'card' }, el('b', {}, 'Pedido'), el('pre', {}, j.issue || '')),
     el('div', { class: 'card' }, el('b', {}, 'Passos'), el('table', {}, el('tbody', {}, d.tasks.map((t) => el('tr', {},
       el('td', {}, t.key), el('td', {}, pill(t.status)), el('td', { class: 'muted' }, t.worker || ''), el('td', { class: 'err' }, t.error || '')))))),
-    conversaDoJob(main, id, canal || [], d.events || [], ativo))
-  rolarConversa(main, id)
-  // O canal chega em tempo real enquanto a execução anda; quem está escrevendo não perde o texto nem o lugar.
-  if (ativo) repetir(async () => { if (aba === 'execucoes' && !document.activeElement?.matches('textarea, select')) await execucao(main, id) }, 4000)
-}
-
-// ---- A conversa da execução ---------------------------------------------------------------------------------------
-// O canal do job (vvbuilder decisão 2): os passos conversam entre si (perguntas, achados, passagem, evidências), o
-// orquestrador posta, e a pessoa entra no meio, para todos ou para um papel, ou respondendo uma pergunta. O log do
-// worker entra na mesma linha do tempo quando se pede ("Mostrar o log").
-const PAPEL = { planner: 'Planner', coder: 'Coder', revisor: 'Revisor', reviewer: 'Revisor', critique: 'Revisor', fixer: 'Fixer', fix: 'Fixer', orquestrador: 'Orquestrador', sistema: 'Orquestrador' }
-const TIPO = { pergunta: 'pergunta', resposta: 'resposta', achado: 'achado', passagem: 'passagem', evidencia: 'evidência', nota: 'nota' }
-const PARA = [['todos', 'Todos'], ['planner', 'Planner'], ['coder', 'Coder'], ['revisor', 'Revisor'], ['fixer', 'Fixer']]
-const rascunho = {}   // por execução: { texto, para, responde }
-let comLog = false
-const colado = {}     // por execução: a conversa estava no fim (segue as mensagens novas)
-function quem(de) {
-  const s = String(de || '')
-  if (s === 'pessoa') return 'Você'
-  if (s.startsWith('pessoa:')) return s.slice(7) === 'vvpost' ? 'Você' : 'Pessoa (' + s.slice(7) + ')'
-  return PAPEL[s.split(/[:\-]/)[0]] || s || 'Agente'
-}
-const ehPessoa = (de) => String(de || '').startsWith('pessoa')
-const tamanho = (b) => (b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' B')
-function conversaDoJob(main, id, canal, eventos, ativo) {
-  const r = (rascunho[id] ||= { texto: '', para: 'todos', responde: null })
-  const respondidas = new Set(canal.filter((m) => m.responde_a).map((m) => m.responde_a))
-  const porId = new Map(canal.map((m) => [m.id, m]))
-  const itens = canal.map((m) => ({ t: Date.parse(m.criado_em) || 0, m }))
-  if (comLog) itens.push(...eventos.slice(-300).map((e) => ({ t: Date.parse(e.at) || 0, e })))
-  itens.sort((a, b) => a.t - b.t)
-  const linhas = itens.map(({ m, e }) => {
-    if (e) return el('div', { class: 'log' }, el('span', { class: 'muted' }, `${quando(e.at)} ${e.step || ''}`), el('pre', {}, e.text))
-    const aberta = m.tipo === 'pergunta' && !respondidas.has(m.id) && m.estado !== 'respondida'
-    const citada = m.responde_a ? porId.get(m.responde_a) : null
-    return el('div', { class: 'bolha' + (ehPessoa(m.de) ? ' pessoa' : '') + (aberta ? ' aberta' : ''), 'data-id': m.id },
-      el('div', { class: 'quem' }, el('b', {}, quem(m.de)),
-        m.para && m.para !== 'todos' ? el('span', { class: 'muted' }, '→ ' + quem(m.para)) : null,
-        TIPO[m.tipo] && m.tipo !== 'nota' ? el('span', { class: 'pill' + (aberta ? ' warn' : '') }, aberta ? 'pergunta aberta' : TIPO[m.tipo]) : null,
-        m.passo ? el('span', { class: 'muted' }, m.passo) : null,
-        el('span', { class: 'muted hora' }, quando(m.criado_em))),
-      citada ? el('div', { class: 'citada muted' }, 'em resposta a ' + quem(citada.de) + ': ' + String(citada.texto || '').slice(0, 140)) : null,
-      el('pre', {}, m.texto || ''),
-      (m.anexos || []).length ? el('div', { class: 'row anexos' }, m.anexos.map((a) => el('span', { class: 'pill', title: a.sha256 || '' },
-        (a.nome || String(a.sha256 || '').slice(0, 12)) + (a.bytes ? ' · ' + tamanho(a.bytes) : '') + (a.expirado_em ? ' · expirou' : '')))) : null,
-      aberta && ativo ? el('button', { class: 'act', onclick: () => { r.responde = m.id; r.para = String(m.de || 'todos'); execucao(main, id).catch(falha) } }, 'Responder') : null)
-  })
-  const caixa = el('textarea', { placeholder: 'Escreva para os agentes desta execução. Chega aos próximos passos.', 'aria-label': 'Mensagem para a execução', oninput: (ev) => { r.texto = ev.target.value } })
-  caixa.value = r.texto
-  const para = el('select', { 'aria-label': 'Para quem', onchange: (ev) => { r.para = ev.target.value } },
-    PARA.map(([v, t]) => el('option', { value: v, selected: v === r.para }, t)))
-  const respondendo = r.responde ? porId.get(r.responde) : null
-  const enviar = async () => {
-    const texto = caixa.value.trim()
-    if (!texto) return
-    const corpo = { texto, para: r.para || 'todos', por: 'vvpost', ...(respondendo && { responde_a: respondendo.id }) }
-    if (await post(`/api/jobs/${id}/canal`, corpo).catch(falha)) {
-      rascunho[id] = { texto: '', para: r.para, responde: null }
-      colado[id] = true
-      execucao(main, id).catch(falha)
-    }
-  }
-  caixa.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); enviar() } })
-  const lista = el('div', { class: 'conversa', role: 'log', 'aria-label': 'Conversa da execução', onscroll: (ev) => {
-    const n = ev.target
-    colado[id] = n.scrollTop + n.clientHeight >= n.scrollHeight - 24
-  } }, linhas.length ? linhas : el('p', { class: 'muted' }, ativo ? 'Ninguém falou ainda. O que os agentes trocarem aparece aqui.' : 'Esta execução não teve conversa.'))
-  return el('div', { class: 'card' },
-    el('div', { class: 'row' }, el('b', {}, 'Conversa'), el('span', { class: 'muted' }, `${canal.length} mensage${canal.length === 1 ? 'm' : 'ns'}`),
-      el('label', { class: 'muted' }, el('input', { type: 'checkbox', checked: comLog, onchange: (ev) => { comLog = ev.target.checked; colado[id] = true; execucao(main, id).catch(falha) } }), ' Mostrar o log')),
-    lista,
-    ativo ? el('div', { class: 'compor' },
-      respondendo ? el('div', { class: 'row muted' }, 'Respondendo a ' + quem(respondendo.de) + ': ' + String(respondendo.texto || '').slice(0, 100),
-        el('button', { class: 'act', onclick: () => { r.responde = null; execucao(main, id).catch(falha) } }, 'Cancelar')) : null,
-      caixa,
-      el('div', { class: 'row' }, respondendo ? null : para, el('button', { class: 'act primary', onclick: enviar }, respondendo ? 'Responder' : 'Enviar'),
-        el('span', { class: 'muted' }, 'Ctrl+Enter envia'))) : null)
-}
-function rolarConversa(main, id) {
-  const n = main.querySelector('.conversa')
-  if (n && colado[id] !== false) n.scrollTop = n.scrollHeight
+    el('p', { class: 'muted' }, 'A conversa desta execução (os agentes entre si, perguntas e mensagens) fica no chat do VVBuilder, no balão do canto do VVPost.'),
+    el('div', { class: 'card' }, el('b', {}, 'Eventos'), el('div', { class: 'events' }, d.events.slice(-200).map((e) =>
+      el('div', {}, el('span', { class: 'muted' }, `${quando(e.at)} ${e.step || ''} `), el('pre', {}, e.text))))))
+  if (ativo) repetir(async () => { if (aba === 'execucoes') await execucao(main, id) }, 8000)
 }
 async function trazer(id, branch) {
   try {
@@ -383,63 +292,10 @@ async function projeto(main, id) {
         el('td', {}, i.job ? el('a', { href: '#', onclick: (e) => { e.preventDefault(); mostrar('execucoes', i.job) } }, '#' + i.job) : '–'))))))
 }
 
-// ---- Repositórios e regras ---------------------------------------------------------------------------------------
+// ---- O repositório do workspace ---------------------------------------------------------------------------------
+// O VVPost cadastra o repositório do workspace e manda os commits sozinho (a seção do Explorador). Aqui só se lê o nome.
 /** vvpost.repo só existe no VVPost que traz o Git do workspace às páginas, e com repo no manifesto. */
 const podeRepo = () => !!(window.vvpost.repo && vvpost.context() && vvpost.context().repo)
-
-/** O workspace aberto no VVPost como repositório do VVBuilder: cadastra e manda o que mudou desde a última vez. */
-async function enviarWorkspace(info) {
-  const nome = info.name
-  await post('/api/repos/vvpost', { name: nome, default_branch: info.defaultBranch || 'main', ...(info.remote && { remote: info.remote }) })
-  const estado = await get(`/api/repos/${encodeURIComponent(nome)}/vvpost`)
-  const url = `/api/repos/${encodeURIComponent(nome)}/vvpost`
-  let r
-  try {
-    r = await vvpost.repo.send(url, { ref: estado.default_branch, since: estado.head })
-  } catch (e) {
-    if (!/HTTP 409/.test(String(e && e.message))) throw e
-    r = await vvpost.repo.send(url, { ref: estado.default_branch }) // a corrente quebrou (rebase, outra história): vai tudo
-  }
-  return (r.parts ? `${nome}: ${r.ref} @ ${r.head.slice(0, 10)} enviado (${num(r.bytes)} bytes${r.since ? ', só o que mudou' : ''}).`
-    : `${nome}: o VVBuilder já tem ${r.ref} @ ${r.head.slice(0, 10)}.`)
-}
-
-async function cartaoWorkspace() {
-  if (!podeRepo()) return null
-  const info = await vvpost.repo.info().catch((e) => ({ erro: e.message }))
-  if (info.erro) return el('div', { class: 'card' }, el('b', {}, 'Este workspace'), el('p', { class: 'muted' }, info.erro))
-  return el('div', { class: 'card' }, el('b', {}, `Este workspace: ${info.name}`),
-    el('p', { class: 'muted' }, `Branch ${info.branch || '(sem branch)'}, principal ${info.defaultBranch || '–'}`,
-      info.changes ? `, ${info.changes} arquivo(s) sem commit (não vão)` : '', '. O VVBuilder recebe o histórico commitado da principal, sem GitHub.'),
-    el('button', { class: 'act primary', onclick: async () => {
-      try { const feito = await enviarWorkspace(info); await mostrar('repos'); aviso(feito, true) } catch (e) { falha(e) }
-    } }, 'Enviar o repositório'))
-}
-
-async function repos(main, nome) {
-  const lista = await get('/api/repos')
-  const partes = [await cartaoWorkspace(), el('table', {}, el('thead', {}, el('tr', {}, ['Repositório', 'GitHub', 'Workspace VVPost', 'Execuções', ''].map((h) => el('th', {}, h)))),
-    el('tbody', {}, lista.map((r) => el('tr', {}, el('td', {}, r.name), el('td', { class: 'muted' }, r.full_name || ''),
-      el('td', { class: 'muted' }, [r.vvpost_workspace, r.vvpost_project, r.vvpost_environment].filter(Boolean).join(' · ')), el('td', {}, num(r.jobs)),
-      el('td', {}, el('button', { class: 'act', onclick: () => mostrar('repos', r.name) }, 'Regras'))))))]
-  if (!lista.length) partes.push(el('p', { class: 'muted' }, 'Nenhum repositório cadastrado. O cadastro vem da conexão do GitHub (POST /api/repos) ou do workspace aberto no VVPost (Enviar o repositório).'))
-  if (nome) {
-    const regras = await get(`/api/repos/${encodeURIComponent(nome)}/memory`)
-    const texto = el('textarea', { placeholder: 'Uma regra que vale em toda execução deste repositório', 'aria-label': 'Nova regra' })
-    const ativas = (regras.entries || []).filter((m) => !m.valid_to)
-    const linha = (m) => el('li', {}, m.text, el('span', { class: 'muted' }, ` – ${m.author || 'esteira'}, ${quando(m.created_at)} `),
-      el('button', { class: 'act', onclick: async () => { if (await api('DELETE', `/api/memory/${m.id}?by=vvpost`).catch(falha) !== undefined) mostrar('repos', nome) } }, 'Encerrar'))
-    const convencoes = ativas.filter((m) => m.kind === 'convencao')
-    const aprendido = ativas.filter((m) => m.kind !== 'convencao')
-    partes.push(el('div', { class: 'card' }, el('b', {}, 'Regras de ' + nome),
-      convencoes.length ? el('ul', {}, convencoes.map(linha)) : el('p', { class: 'muted' }, 'Nenhuma regra escrita pela equipe ainda.'),
-      aprendido.length ? [el('b', {}, 'O que a esteira aprendeu'), el('ul', {}, aprendido.map(linha))] : null,
-      texto, el('button', { class: 'act primary', onclick: async () => {
-        if (await post(`/api/repos/${encodeURIComponent(nome)}/memory`, { text: texto.value, by: 'vvpost' }).catch(falha)) mostrar('repos', nome)
-      } }, 'Adicionar regra')))
-  }
-  pintar(main, partes)
-}
 
 // ---- Uso e custo -------------------------------------------------------------------------------------------------
 let dias = 30
@@ -462,44 +318,6 @@ async function uso(main) {
       el('td', { style: 'width:90px' }, x.day), el('td', {}, el('div', { style: `height:10px;border-radius:3px;background:var(--accent);width:${Math.max(1, Math.round(100 * (Number(x.cost_usd) || 0) / max))}%`, title: usd(x.cost_usd) })),
       el('td', { style: 'width:70px' }, usd(x.cost_usd))))))),
     quebra('Por agente', d.by_agent), quebra('Por repositório', d.by_repo), quebra('Por passo', d.by_step))
-}
-
-// ---- Conversa ----------------------------------------------------------------------------------------------------
-async function conversa(main, id) {
-  if (id) return conversaAberta(main, id)
-  const [lista, estado] = await Promise.all([get('/api/conversas?limit=50'), get('/api/state')])
-  const repo = el('select', { 'aria-label': 'Repositório' }, estado.repos.map((r) => el('option', { value: r }, r)))
-  const modo = el('select', { 'aria-label': 'Modo' }, el('option', { value: 'edicao' }, 'Pode editar'), el('option', { value: 'leitura' }, 'Só leitura'))
-  const msg = el('textarea', { placeholder: 'Primeira mensagem', 'aria-label': 'Mensagem' })
-  pintar(main, 
-    el('div', { class: 'card' }, el('b', {}, 'Nova conversa'), el('div', { class: 'row' }, repo, modo), msg,
-      el('button', { class: 'act primary', onclick: async () => {
-        const c = await post('/api/conversas', { repo: repo.value, modo: modo.value, mensagem: msg.value, por: 'vvpost' }).catch(falha)
-        if (c) mostrar('conversa', c.id)
-      } }, 'Começar')),
-    el('table', {}, el('tbody', {}, lista.map((c) => el('tr', { class: 'click', onclick: () => mostrar('conversa', c.id) },
-      el('td', {}, '#' + c.id), el('td', {}, c.titulo || '(sem título)'), el('td', {}, c.repo), el('td', {}, pill(c.status)), el('td', { class: 'muted' }, quando(c.atualizada)))))),
-    lista.length ? null : el('p', { class: 'muted' }, 'Nenhuma conversa ainda.'))
-}
-async function conversaAberta(main, id) {
-  const desenhar = async () => {
-    const c = await get('/api/conversas/' + id)
-    const texto = el('textarea', { placeholder: 'Mensagem', 'aria-label': 'Mensagem' })
-    const aberta = !['done', 'cancelled', 'fechada'].includes(c.status)
-    pintar(main, 
-      el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => mostrar('conversa') }, '← Conversas'),
-        aberta ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/conversas/${id}/virar-job`).catch(falha)) desenhar().catch(falha) } }, 'Virar execução') : null,
-        aberta ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/conversas/${id}/encerrar`).catch(falha)) desenhar().catch(falha) } }, 'Encerrar') : null),
-      el('h2', {}, `#${c.id} ${c.titulo || ''}`),
-      el('div', { class: 'row' }, pill(c.status), el('span', { class: 'muted' }, c.repo), c.diff_stat ? el('code', {}, c.diff_stat) : null),
-      el('div', {}, (c.mensagens || []).map((m) => el('div', { class: 'msg ' + (m.autor === 'pessoa' ? 'pessoa' : '') },
-        el('div', { class: 'muted' }, `${m.autor}${m.por ? ' (' + m.por + ')' : ''} · ${quando(m.at)}`), el('pre', {}, m.texto)))),
-      aberta ? el('div', { class: 'card' }, texto, el('button', { class: 'act primary', onclick: async () => {
-        if (await post(`/api/conversas/${id}/mensagens`, { texto: texto.value, por: 'vvpost' }).catch(falha)) desenhar().catch(falha)
-      } }, 'Enviar')) : null)
-  }
-  await desenhar()
-  repetir(async () => { if (aba === 'conversa' && !document.activeElement?.matches('textarea')) await desenhar() }, 6000)
 }
 
 // ---- Achados -----------------------------------------------------------------------------------------------------
@@ -539,7 +357,7 @@ async function achados(main) {
   const repo = el('select', { 'aria-label': 'Repositório' }, estado.repos.map((r) => el('option', { value: r, selected: !!info && r === info.name }, r)))
   const linha = (f, rotulo) => {
     const botao = el('button', { class: 'act', onclick: async () => {
-      if (!repo.value) return aviso('Cadastre o repositório primeiro (Repositórios e regras: Enviar o repositório).')
+      if (!repo.value) return aviso('Nenhum repositório no VVBuilder ainda: com o workspace aberto, o VVPost cadastra o repositório sozinho (seção VVBuilder do Explorador).')
       botao.disabled = true
       try {
         const issue = await issueDoAchado(f)
@@ -567,7 +385,7 @@ async function achados(main) {
 
 const TELAS = {
   execucoes: (main, id) => (id ? execucao(main, id) : execucoes(main)),
-  aovivo: aoVivo, projetos, repos, uso, conversa, achados
+  aovivo: aoVivo, projetos, uso, achados
 }
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => mostrar(b.dataset.tab))
 

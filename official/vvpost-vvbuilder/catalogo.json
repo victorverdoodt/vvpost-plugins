@@ -1,6 +1,8 @@
 {
-  "summary": "Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, e a conversa com o agente.",
-  "categories": ["outro"],
+  "summary": "Liga o VVBuilder community ao VVPost: chat das execuções no balão do canto, esteira no Explorador, regras nos Documentos, \"Pedir ao VVBuilder\" no botão direito e estado na barra de status.",
+  "categories": [
+    "outro"
+  ],
   "license": "Apache-2.0",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community"
 }
