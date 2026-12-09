@@ -17,6 +17,11 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
 - Quando uma ação falha, a mensagem é a do orquestrador ou uma explicação pelo status ("a execução mudou de estado
   enquanto isso: recarregue e tente de novo"), sem método nem caminho da API.
 
+- Enquanto a integração não está pronta, a aba mostra o que falta no lugar das conversas: o conector `vvbuilder` no
+  workspace (com "Importar o contrato"), o orquestrador respondendo, ao menos um worker online (abre o ao vivo) e um
+  agente com login (abre "Agentes e login"). Cada passo com o estado em palavras; a lista some quando tudo está pronto.
+- No topo da execução, as etapas da esteira (Planner, Coder, Gates, Revisor, Entrega), a atual em destaque e há quanto
+  tempo ela roda. Rodando tem cor própria, diferente do entregue, no chat, no Explorador e na barra de status.
 - Na execução, as mensagens do canal em que Planner, Coder, Revisor e Fixer falam entre si, ao vivo, com a pergunta
   aberta destacada. Você manda mensagem para todos ou para um papel, e responde a pergunta no meio da execução.
 - Ações conforme o estado: revisar no painel Git, aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
