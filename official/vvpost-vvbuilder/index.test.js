@@ -77,6 +77,12 @@ test('explorer: repositório em dia não pede sync; sem Git no workspace, nem ap
   assert.equal(semGit.items[0].id, 'esperam')
 })
 
+test('explorer: com outra branch aberta, manda a principal que o orquestrador já tem cadastrada', async () => {
+  const outra = { ...repo, branch: 'feature/x', defaultBranch: 'feature/x' }
+  const r = await plugin.pages.console.call(ctx({ ...fila, '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: repo.head, default_branch: 'main' } }, 'explorer', { repo: outra }))
+  assert.deepEqual(r.sync, { url: '/api/repos/loja/vvpost', ref: 'main', since: repo.head })
+})
+
 test('trazer: pede ao app a branch do job', async () => {
   const r = await plugin.pages.console.call(ctx({}, 'trazer', { job: 4, branch: 'vvbuilder/job-4' }))
   assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4' })

@@ -87,7 +87,9 @@ async function repositorio(ctx) {
   await send(ctx, 'POST', '/api/repos/vvpost', { name: nome, default_branch: principal, ...(info.remote && { remote: info.remote }) })
   const estado = await json(ctx, `/api/repos/${encodeURIComponent(nome)}/vvpost`)
   const url = `/api/repos/${encodeURIComponent(nome)}/vvpost`
-  return { nome, principal, info, estado, sync: { url, ref: principal, ...(estado.head && { since: estado.head }) } }
+  // O repositório já cadastrado recebe só a branch principal dele, mesmo com outra branch aberta no workspace.
+  const ref = estado.default_branch || principal
+  return { nome, principal: ref, info, estado, sync: { url, ref, ...(estado.head && { since: estado.head }) } }
 }
 
 // ---- Explorador ----------------------------------------------------------------------------------------------------
@@ -140,7 +142,8 @@ async function explorer(ctx) {
     { id: 'uso', label: 'Uso e custo', route: 'uso' }
   )
   const out = { items }
-  if (repo && !repo.erro && repo.estado.head !== repo.info.head) out.sync = repo.sync
+  // Com outra branch aberta, o head local não diz nada da principal: o app confere (since igual ao head não manda nada).
+  if (repo && !repo.erro && (repo.estado.head !== repo.info.head || repo.info.branch !== repo.principal)) out.sync = repo.sync
   return out
 }
 
