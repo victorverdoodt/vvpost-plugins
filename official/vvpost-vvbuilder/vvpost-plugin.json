@@ -2,13 +2,13 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
-  "version": "0.2.0",
-  "description": "Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, a conversa com o agente e os achados do workspace (teste vermelho, contrato, documentação) virando execução, pelo conector vvbuilder do workspace.",
+  "version": "0.3.0",
+  "description": "Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, a conversa com o agente, os achados do workspace (teste vermelho, contrato, documentação) virando execução e a esteira no Explorador, pelo conector vvbuilder do workspace.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
   "main": "index.js",
   "apiVersion": 1,
-  "engines": { "vvpost": ">=0.5.4" },
+  "engines": { "vvpost": ">=0.5.6" },
   "contributes": {
     "pages": [
       {
@@ -18,7 +18,9 @@
         "file": "ui/console.html",
         "connector": "vvbuilder",
         "repo": { "branches": "vvbuilder/" },
-        "findings": ["history", "contract", "docs"]
+        "findings": ["history", "contract", "docs"],
+        "icon": "workflow",
+        "explorer": { "title": "VVBuilder", "refreshSeconds": 20 }
       }
     ]
   }

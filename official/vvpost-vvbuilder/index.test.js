@@ -38,3 +38,28 @@ test('erro HTTP vira erro com código; método desconhecido também', async () =
   await assert.rejects(plugin.pages.console.call(ctx({})), (e) => e.code === 'HTTP_404')
   await assert.rejects(plugin.pages.console.call(ctx({}, 'outro')), (e) => e.code === 'UNKNOWN_METHOD')
 })
+
+test('explorer: a esteira (esperam, rodando, últimas), projetos e conversas, com a rota de cada item', async () => {
+  const c = ctx(
+    {
+      '/api/jobs/page': (url) =>
+        url.includes('awaiting') ? { total: 1, rows: [{ id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja' }] }
+        : url.includes('running') ? { total: 0, rows: [] }
+        : { total: 1, rows: [{ id: 3, title: 'CSV', status: 'gates_failed', repo: 'loja' }] },
+      '/api/projetos': [{ id: 2, objetivo: 'Checkout com Pix', status: 'ativo', feitos: 1, total: 4 }],
+      '/api/conversas': [{ id: 9, titulo: 'Como o worker escolhe o agente?', repo: 'loja' }]
+    },
+    'explorer'
+  )
+  const { items } = await plugin.pages.console.call(c)
+  const de = (id) => items.find((i) => i.id === id)
+  assert.deepEqual(items.map((i) => i.id), ['esperam', 'rodando', 'terminadas', 'projetos', 'conversas', 'uso', 'achados'])
+  assert.equal(de('esperam').badge, '1')
+  assert.equal(de('esperam').tone, 'warning')
+  assert.deepEqual(de('esperam').items[0], { id: 'job-5', label: '#5 Paginação', detail: 'aguarda aprovação · loja', tone: 'warning', route: 'execucoes/5' })
+  assert.equal(de('rodando').tone, undefined)
+  assert.equal(de('terminadas').items[0].tone, 'danger')
+  assert.equal(de('projetos').items[0].route, 'projetos/2')
+  assert.equal(de('conversas').items[0].route, 'conversa/9')
+  assert.ok(c.urls.every((u) => u.startsWith('/api/')), 'só URLs relativas ao conector')
+})
