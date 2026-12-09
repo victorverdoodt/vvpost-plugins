@@ -2,14 +2,14 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Liga o VVBuilder community ao VVPost e o instala: sobe o orquestrador e o worker no Docker ou no Rancher Desktop desta máquina com um clique; o chat das execuções no balão do canto (aprovar, pedir mudança, responder ao Planner), o diff da execução no painel Git antes de aprovar, com notas na linha que voltam ao Fixer, a esteira e as branches entregues no Explorador, regras e índice do código nos Documentos, \"Pedir ao VVBuilder\" no botão direito, o estado na barra de status, os cenários dos gates no Histórico (com o job e o link para o chat), a história de cada endpoint no Catálogo e o console com execuções, esteira ao vivo, projetos, uso e achados, pelo conector vvbuilder do workspace.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
   "main": "index.js",
   "apiVersion": 1,
   "engines": {
-    "vvpost": ">=0.5.9"
+    "vvpost": ">=0.5.10-beta"
   },
   "contributes": {
     "pages": [
@@ -31,8 +31,8 @@
           "project": "vvbuilder-local",
           "compose": "setup/compose.yml",
           "images": [
-            "ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.11.0",
-            "ghcr.io/victorverdoodt/vvbuilder-worker:v0.11.0",
+            "ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.15.1",
+            "ghcr.io/victorverdoodt/vvbuilder-worker:v0.15.1",
             "pgvector/pgvector:pg16-trixie"
           ],
           "secrets": [
@@ -47,7 +47,38 @@
           },
           "socketGroup": {
             "variable": "DOCKER_GID",
-            "image": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.11.0"
+            "image": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.15.1"
+          },
+          "login": {
+            "home": "WORKER_LOGIN_HOME",
+            "agents": "WORKER_LOGIN_CLI",
+            "options": [
+              {
+                "id": "claude-code",
+                "dir": ".claude",
+                "label": "Claude Code"
+              },
+              {
+                "id": "codex",
+                "dir": ".codex",
+                "label": "Codex CLI"
+              },
+              {
+                "id": "gemini",
+                "dir": ".gemini",
+                "label": "Gemini CLI"
+              },
+              {
+                "id": "acp-copilot",
+                "dir": ".copilot",
+                "label": "GitHub Copilot CLI"
+              },
+              {
+                "id": "opencode",
+                "dir": ".local/share/opencode",
+                "label": "OpenCode (GitHub Copilot)"
+              }
+            ]
           }
         },
         "icon": "workflow",

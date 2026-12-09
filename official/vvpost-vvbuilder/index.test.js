@@ -578,3 +578,23 @@ test('instalação: o Compose do plugin usa só as imagens do manifesto, os segr
   // A versão das imagens do VVBuilder é uma só.
   assert.equal(new Set(c.images.filter((i) => i.includes('vvbuilder-')).map((i) => i.split(':')[1])).size, 1)
 })
+
+test('instalação: o login das CLIs grava as variáveis que o Compose passa ao worker, com as pastas do login_cli.py', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const manifesto = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
+  const c = manifesto.contributes.pages[0].containers
+  const compose = fs.readFileSync(path.join(__dirname, c.compose), 'utf8')
+  for (const v of [c.login.home, c.login.agents]) assert.match(compose, new RegExp(`^\\s+${v}: \\$\\{${v}:-\\}$`, 'm'), v)
+  // Os ids e as pastas são os de LOGINS em worker/vvbuilder_worker/login_cli.py.
+  assert.deepEqual(Object.fromEntries(c.login.options.map((o) => [o.id, o.dir])), {
+    'claude-code': '.claude',
+    codex: '.codex',
+    gemini: '.gemini',
+    'acp-copilot': '.copilot',
+    opencode: '.local/share/opencode'
+  })
+  // A página mostra o comando de entrar de cada uma.
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  for (const o of c.login.options) assert.ok(html.includes(`'${o.id}':`) || html.includes(` ${o.id}:`), o.id)
+})

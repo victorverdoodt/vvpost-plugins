@@ -20,7 +20,10 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
   **Parar** e **Remover** mantêm os dados.
 - **Ligar o conector nesta máquina** cria o conector `vvbuilder` no workspace aberto; **Usar este endereço** liga a um
   VVBuilder que já roda em outro lugar.
-- Depois, entre num agente em Documentos → VVBuilder → Agentes e login.
+- **Agentes com o login desta máquina** (VVPost 0.5.10-beta ou mais novo) lista o Claude Code, o Codex, o Gemini, o
+  Copilot e o OpenCode, com o que já tem login na sua pasta de usuário. Marque os que o VVBuilder deve usar e **Salvar
+  e subir de novo**: a pasta de login vai montada no sandbox e o VVBuilder usa a sua assinatura sem chave de API. A
+  página nunca vê o caminho da sua pasta; sem login, a linha mostra o comando para entrar uma vez no terminal.
 
 O Compose é o `setup/compose.yml`, gerado por `scripts/compose_vvpost.py` do vvbuilder-community na versão fixada.
 
@@ -90,7 +93,7 @@ A seção **VVBuilder**, relida a cada 20 s:
 
 ## Documentos
 
-Em **Documentos**, **Agentes e login** mostra as CLIs dos workers: pronta, sem credencial ou no login da própria CLI, com o
+Debaixo do conector `vvbuilder` no Explorador (ou em **Documentos**, num VVPost anterior ao 0.5.10-beta), **Agentes e login** mostra as CLIs dos workers: pronta, sem credencial ou no login da própria CLI, com o
 comando para entrar (a sua assinatura do Claude, ChatGPT, Copilot ou Google, sem chave de API). Cada repositório do VVBuilder traz **Regras e aprendizados** (as escritas pela equipe e as que a
 esteira aprendeu) e o **Índice do código**, só leitura, com o workspace aberto primeiro.
 

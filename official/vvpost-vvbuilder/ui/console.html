@@ -389,6 +389,30 @@ async function achados(main) {
 }
 
 // ---- Instalação ---------------------------------------------------------------------------------------------------
+// O comando que a pessoa roda uma vez no terminal desta máquina para entrar em cada CLI (login_cli.py do worker).
+const ENTRAR = { 'claude-code': 'claude, e depois /login', codex: 'codex login --device-auth', gemini: 'gemini, e escolha Login with Google', 'acp-copilot': 'copilot login --device-code', opencode: 'opencode auth login, e escolha GitHub Copilot' }
+
+/** As CLIs com login nesta máquina: marcar grava no .env (vvpost.containers.login) e sobe de novo quando já roda. */
+function cartaoLogin(opcoes, rodando, travado) {
+  const caixas = opcoes.map((o) => {
+    const box = el('input', { type: 'checkbox', value: o.id, checked: o.chosen, disabled: !o.found || travado })
+    return { o, box, linha: el('label', { class: 'row' }, box, el('span', {}, el('b', {}, o.label),
+      o.found ? null : el('span', { class: 'muted' }, ' · sem login nesta máquina: no terminal, ', el('code', {}, ENTRAR[o.id] || o.id)))) }
+  })
+  const salvar = el('button', { class: 'act primary', disabled: travado, onclick: async () => {
+    const ids = caixas.filter((c) => c.box.checked).map((c) => c.o.id)
+    try {
+      await vvpost.containers.login(ids)
+      if (rodando) await vvpost.containers.up()
+      aviso(ids.length ? (rodando ? 'Login gravado. Subindo de novo para o worker ver as CLIs.' : 'Login gravado. Vale quando subir.') : 'Nenhuma CLI com o login desta máquina.', true)
+      mostrar('instalacao')
+    } catch (e) { aviso(e.message || String(e)) }
+  } }, rodando ? 'Salvar e subir de novo' : 'Salvar')
+  return el('div', { class: 'card' }, el('b', {}, 'Agentes com o login desta máquina'),
+    el('p', { class: 'muted' }, 'A pasta de login da CLI vai montada no sandbox de cada execução: o VVBuilder usa a sua assinatura sem chave de API e nunca lê o token. Sem login? Entre uma vez no terminal desta máquina e volte aqui.'),
+    caixas.map((c) => c.linha), el('div', { class: 'row' }, salvar))
+}
+
 // O VVPost sobe o orquestrador, o worker e o banco no Docker desta máquina (vvpost.containers, VVPost 0.5.9 ou mais
 // novo): acha o runtime, gera o .env, baixa as imagens da versão que o plugin fixa e cria o conector vvbuilder.
 const temInstalacao = () => !!(window.vvpost && vvpost.containers && contexto && contexto.containers)
@@ -448,6 +472,10 @@ async function instalacao(main) {
     el('details', {}, el('summary', { class: 'muted' }, 'Imagens'), el('ul', {}, spec.images.map((i) => el('li', {}, el('code', {}, i))))),
     linhasServicos, botoes))
 
+  // 2b. Os agentes com o login desta máquina (VVPost 0.5.10 ou mais novo): a pasta de login de cada CLI vai montada no
+  // sandbox, e o VVBuilder usa a sua assinatura sem chave de API. A página só vê se a pasta existe, nunca o caminho.
+  if (st.login && vvpost.containers.login) partes.push(cartaoLogin(st.login, rodando, ocupado || !!r.problem))
+
   // 3. A operação em andamento ou a última
   if (op) {
     const titulo = op.running ? `${PASSO[op.step] || op.step}…` : op.error ? 'Falhou' : op.kind === 'up' ? 'Subiu' : 'Feito'
@@ -473,7 +501,9 @@ async function instalacao(main) {
       } }, 'Usar este endereço'))))
   } else if (rodando) {
     partes.push(el('div', { class: 'card' }, el('b', {}, 'Próximo passo'),
-      el('p', {}, 'Entre num agente em Documentos → VVBuilder → Agentes e login (a sua assinatura do Claude, ChatGPT, Copilot ou Google), e as execuções aparecem em Execuções.')))
+      el('p', {}, st.login && st.login.some((o) => o.chosen)
+        ? 'Peça algo no balão do VVBuilder (canto da janela) e acompanhe em Execuções.'
+        : 'Escolha acima as CLIs com login nesta máquina (a sua assinatura do Claude, ChatGPT, Copilot ou Google). A situação de cada agente fica em Agentes e login, debaixo do conector vvbuilder no Explorador.')))
   }
   pintar(main, partes)
   // Enquanto sobe, a tela se atualiza sozinha (sem o "Carregando…" do mostrar).
