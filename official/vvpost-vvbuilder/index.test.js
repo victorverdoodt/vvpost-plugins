@@ -99,6 +99,18 @@ test('chat.threads: o que espera você primeiro, depois o que roda e as conversa
   assert.equal(threads[1].waiting, undefined)
 })
 
+test('chat.threads: execução rodando com pergunta aberta para você vai para o grupo que espera', async () => {
+  const c = ctx({
+    '/api/jobs/page': (url) => (url.includes('awaiting') ? { rows: [] } : { rows: [{ id: 7, title: 'Webhook', status: 'running', repo: 'loja', current_step: 'gates' }, { id: 8, title: 'Outro', status: 'running', repo: 'loja' }] }),
+    '/api/jobs/7/canal': [{ id: 41, de: 'gates', para: 'pessoa', tipo: 'pergunta', estado: 'aberta', texto: 'faltam `API_TOKEN`' }],
+    '/api/jobs/8/canal': [{ id: 42, de: 'revisor', para: 'fixer', tipo: 'achado', estado: 'aberta', texto: 'x' }],
+    '/api/conversas': []
+  }, 'chat.threads')
+  const { threads } = await plugin.pages.console.call(c)
+  assert.deepEqual(threads.map((t) => [t.id, !!t.waiting]), [['job:7', true], ['job:8', false]])
+  assert.equal(threads[0].badge, 'pergunta para você')
+})
+
 test('chat.thread: o canal da execução, com a pergunta aberta, a citação e as ações de aprovação', async () => {
   const c = ctx({
     '/api/jobs/5': { job: { id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja' } },
@@ -146,6 +158,25 @@ test('docs: regras e aprendizados de cada repositório, o do workspace primeiro'
   assert.match(pages[0].markdown, /lint quebra _\(visto 3 vezes\)_/)
   assert.doesNotMatch(pages[0].markdown, /velha/)
   assert.match(pages[2].markdown, /Nada registrado/)
+})
+
+test('docs: a página Agentes e login mostra o comando para entrar e o aviso de risco, sem token nenhum', async () => {
+  const c = ctx({
+    '/api/repos': [],
+    '/api/state': { agents: [
+      { id: 'claude-code', label: 'Claude Code', installed: true, configured: true, login_cli: true, entrar: 'claude, e depois /login', keys: [] },
+      { id: 'gemini', label: 'Gemini CLI', installed: true, configured: true, login_cli: true, pasta: false, entrar: 'gemini', risco: 'O Google suspende contas' },
+      { id: 'opencode', label: 'OpenCode', installed: true, configured: true, keys: ['DEEPSEEK_API_KEY'] },
+      { id: 'auto', label: 'Automático', installed: true, configured: true }
+    ] }
+  }, 'docs', {})
+  const { pages } = await plugin.pages.console.call(c)
+  assert.equal(pages[0].id, 'agentes')
+  assert.match(pages[0].markdown, /\| Claude Code \| pronta \| login da CLI .* \| `claude, e depois \/login` \|/)
+  assert.match(pages[0].markdown, /\| Gemini CLI \| falta entrar \|/)
+  assert.match(pages[0].markdown, /\| OpenCode \| pronta \| chave \|/)
+  assert.match(pages[0].markdown, /> \*\*Gemini CLI:\*\* O Google suspende contas/)
+  assert.doesNotMatch(pages[0].markdown, /Automático/)
 })
 
 test('menu: abre a execução com o contexto do item e manda os commits que faltam', async () => {
