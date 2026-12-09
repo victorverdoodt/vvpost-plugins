@@ -804,3 +804,33 @@ test('pedir: usa o único repositório; com vários, pede --repo; --conversar ab
 test('erro do orquestrador chega em texto claro ao comando', async () => {
   await assert.rejects(plugin.commands.cancelar.run(cmd({}, { id: 99 })), (err) => err.code === 'HTTP_404' && /não achou/.test(err.message))
 })
+
+test('remoto no GitHub já conectado ao VVBuilder (App): usa o cadastro, sem mandar commits', async () => {
+  const c = ctx({ ...fila, '/api/repos': [{ id: 9, name: 'x/loja', kind: 'github', full_name: 'X/Loja', default_branch: 'main' }] }, 'explorer', { repo })
+  const r = await plugin.pages.console.call(c)
+  const ws = r.items.find((i) => i.id === 'repo')
+  assert.equal(ws.label, 'x/loja')
+  assert.equal(ws.badge, 'GitHub')
+  assert.equal(r.sync, undefined)
+  assert.ok(!c.urls.includes('/api/repos/vvpost'), 'não cadastra uma cópia local')
+  const pedido = ctx({ '/api/repos': [{ id: 9, name: 'x/loja', kind: 'github', full_name: 'x/loja' }], '/api/jobs': { id: 12 } }, 'chat.create', { repo, text: 'Exportar CSV', action: 'executar' })
+  const out = await plugin.pages.console.call(pedido)
+  assert.equal(pedido.pedidos.find((p) => p.url === '/api/jobs').body.repo, 'x/loja')
+  assert.equal(out.sync, undefined)
+})
+
+test('remoto no GitHub sem App (modo local): segue mandando os commits e diz que push e PR saem do painel Git', async () => {
+  const c = ctx({ ...fila, '/api/repos': [], '/api/repos/vvpost': { id: 1 }, '/api/repos/loja/vvpost': { head: 'a'.repeat(40) } }, 'explorer', { repo })
+  const r = await plugin.pages.console.call(c)
+  const ws = r.items.find((i) => i.id === 'repo')
+  assert.equal(ws.label, 'loja')
+  assert.match(ws.detail, /remoto x\/loja: push e PR pelo painel Git/)
+  assert.ok(r.sync)
+})
+
+test('doGitHub: https, ssh e outros hosts', () => {
+  const { doGitHub } = plugin
+  assert.equal(doGitHub('https://github.com/a/b.git'), 'a/b')
+  assert.equal(doGitHub('git@github.com:a/b.git'), 'a/b')
+  assert.equal(doGitHub('https://gitlab.com/a/b.git'), null)
+})
