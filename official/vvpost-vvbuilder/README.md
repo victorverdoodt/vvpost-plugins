@@ -12,7 +12,7 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
 
 - Na execução, as mensagens do canal em que Planner, Coder, Revisor e Fixer falam entre si, ao vivo, com a pergunta
   aberta destacada. Você manda mensagem para todos ou para um papel, e responde a pergunta no meio da execução.
-- Ações conforme o estado: aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
+- Ações conforme o estado: revisar no painel Git, aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
   novo, **Assumir no terminal** e **Trazer a branch**; na conversa, virar execução e encerrar.
 
 ## Assumir no terminal
@@ -24,6 +24,15 @@ pasta de trabalho `../<repo>-job-<id>` (branch `vvbuilder/job-<id>`) com o que o
 acusaram e as últimas ações do agente). Quando terminar, `python3 assumir.py devolver` na pasta de trabalho manda o que
 mudou, e o job volta nos gates. Enquanto está com você, o chat mostra só **Soltar sem mudar**. Precisa do
 vvbuilder-community 0.8.0 ou mais novo.
+
+## Revisar no painel Git
+
+Antes de aprovar, leia o diff no painel Git do VVPost, e não um resumo em texto. A cada gates, o worker manda a prévia do
+job (o que ele fez até ali); numa execução que aguarda aprovação, **Revisar no painel Git** (no chat, ou no botão direito
+do item em **Esperam você**) abre o painel Git na revisão: os commits e o diff lado a lado de cada arquivo contra a
+branch principal. Aprovar, pedir mudança (com o comentário) e recusar ficam ali mesmo. A prévia fica numa ref escondida
+do workspace, não numa branch, e some quando a revisão fecha; depois da entrega, **Trazer a branch** traz a branch como
+antes. A decisão vale só para a prévia que você leu: se o job andou, a revisão pede para abrir de novo.
 
 ## Explorador
 
@@ -65,4 +74,4 @@ A página precisa do conector `vvbuilder` no workspace:
 Sem o conector, nada faz requisição. Cada chamada passa pelo VVPost, com a baseUrl e a auth do conector. As permissões
 do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu e status.
 
-Precisa do VVPost 0.5.7 ou mais novo.
+Precisa do VVPost 0.5.8 ou mais novo (o painel Git com revisão) e do VVBuilder community com a prévia da execução.
