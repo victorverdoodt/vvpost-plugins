@@ -1,8 +1,19 @@
 # VVBuilder
 
-Opera o [VVBuilder community](https://github.com/victorverdoodt/vvbuilder-community) de dentro do VVPost. A página
-**VVBuilder** aparece em **Páginas de plugins** e fala com o orquestrador pelo conector `vvbuilder` do workspace, no
-ambiente escolhido no topo da página.
+Opera o [VVBuilder community](https://github.com/victorverdoodt/vvbuilder-community) de dentro do VVPost. O **VVBuilder**
+vira um módulo da barra lateral (em Integrações) e fala com o orquestrador pelo conector `vvbuilder` do workspace, no
+ambiente escolhido no topo da tela. A tela usa as cores, a fonte e os cantos do VVPost: parece parte do app.
+
+## No Explorador
+
+O Explorador ganha a seção **VVBuilder**, ao lado de Conectores e Fluxos, relida a cada 20 s:
+
+- **Esperam você**: o que aguarda aprovação, resposta ou liberação, com a contagem;
+- **Rodando**: o que está na fila ou rodando;
+- **Últimas entregas**, **Projetos** e **Conversas**;
+- **Uso e custo**, **Achados do workspace** e o conector `vvbuilder`.
+
+Clicar num item abre o módulo já nele (a execução, o projeto ou a conversa).
 
 | Aba | O que faz |
 | --- | --- |
@@ -44,4 +55,4 @@ o que o lint acusa no contrato (rota do código fora do `.obk`, rota sem cenári
 da execução que falhou vai junto como evidência, sem os segredos. As permissões do plugin mostram que a página lê os
 achados do workspace.
 
-Precisa do VVPost 0.5.4 ou mais novo (páginas de plugin com o Git e os achados do workspace).
+Precisa do VVPost 0.5.6 ou mais novo (página como módulo, tema do app e seção no Explorador).

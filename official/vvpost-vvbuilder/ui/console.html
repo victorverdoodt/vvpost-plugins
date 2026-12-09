@@ -4,33 +4,34 @@
 <meta charset="utf-8">
 <title>VVBuilder</title>
 <style>
-  :root { --bg:#fff; --fg:#1d1f24; --muted:#5f6672; --line:#d9dde3; --card:#f6f7f9; --accent:#2f6fde; --ok:#1d7a46; --warn:#9a6200; --err:#b3261e; }
-  :root.dark { --bg:#17191d; --fg:#e7e9ee; --muted:#a3aab6; --line:#30343b; --card:#1f2228; --accent:#7aa7ff; --ok:#5cc98b; --warn:#e3b04b; --err:#ff8a80; }
+  /* As cores, a fonte e os cantos vêm do VVPost (--vvpost-*, que a ponte da página põe no documento): a tela tem a cara
+     do app. Os valores depois da vírgula só valem num VVPost antigo, que não manda o tema. */
+  :root { --bg:var(--vvpost-surface, #fff); --fg:var(--vvpost-fg, #1d1f24); --muted:var(--vvpost-muted, #5f6672); --faint:var(--vvpost-faint, #8a909b); --line:var(--vvpost-border, #d9dde3); --card:var(--vvpost-panel, #f6f7f9); --accent:var(--vvpost-accent, #2f6fde); --ok:var(--vvpost-success, #1d7a46); --warn:var(--vvpost-warning, #9a6200); --err:var(--vvpost-danger, #b3261e); --radius:var(--vvpost-radius-control, 6px); --radius-card:var(--vvpost-radius-card, 8px); --font:var(--vvpost-font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); --mono:var(--vvpost-font-mono, ui-monospace, Consolas, monospace); }
+  :root.dark { --bg:var(--vvpost-surface, #17191d); --fg:var(--vvpost-fg, #e7e9ee); --muted:var(--vvpost-muted, #a3aab6); --faint:var(--vvpost-faint, #7b818c); --line:var(--vvpost-border, #30343b); --card:var(--vvpost-panel, #1f2228); --accent:var(--vvpost-accent, #7aa7ff); --ok:var(--vvpost-success, #5cc98b); --warn:var(--vvpost-warning, #e3b04b); --err:var(--vvpost-danger, #ff8a80); }
   * { box-sizing: border-box; }
-  body { margin:0; font:13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
-  header { display:flex; align-items:center; gap:4px; padding:8px 12px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  header h1 { font-size:14px; margin:0 12px 0 0; }
-  nav button { background:none; border:0; color:var(--muted); padding:6px 10px; border-radius:6px; cursor:pointer; font:inherit; }
-  nav button[aria-selected="true"] { color:var(--fg); background:var(--card); font-weight:600; }
+  body { margin:0; font:13px/1.45 var(--font); background:var(--bg); color:var(--fg); -webkit-font-smoothing:antialiased; }
+  header { display:flex; align-items:stretch; gap:2px; padding:0 12px; height:36px; border-bottom:1px solid var(--line); background:var(--card); }
+  nav { display:flex; align-items:stretch; } nav button { background:none; border:0; border-bottom:2px solid transparent; color:var(--muted); padding:0 10px; cursor:pointer; font:inherit; font-size:12px; } nav button:hover { color:var(--fg); }
+  nav button[aria-selected="true"] { color:var(--fg); border-bottom-color:var(--accent); }
   main { padding:12px; }
   table { width:100%; border-collapse:collapse; }
   th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { color:var(--muted); font-weight:500; }
+  th { color:var(--faint); font-weight:500; font-size:11px; text-transform:uppercase; letter-spacing:.03em; }
   tr.click { cursor:pointer; } tr.click:hover td { background:var(--card); }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:var(--radius-card); padding:10px 12px; margin-bottom:12px; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:8px; margin-bottom:12px; }
   .stat b { display:block; font-size:18px; }
   .muted { color:var(--muted); }
-  .pill { display:inline-block; padding:1px 8px; border-radius:10px; border:1px solid var(--line); font-size:12px; white-space:nowrap; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:999px; border:1px solid var(--line); font-size:11px; white-space:nowrap; }
   .s-done,.s-pronto,.ok { color:var(--ok); } .s-failed,.s-error,.s-gates_failed,.err { color:var(--err); }
   .s-awaiting_approval,.s-awaiting_answer,.s-awaiting_production,.warn { color:var(--warn); }
-  input, select, textarea { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  input, select, textarea { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:var(--radius); padding:5px 8px; } input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline:1px solid var(--accent); outline-offset:0; }
   textarea { width:100%; min-height:70px; }
-  button.act { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:6px; padding:5px 10px; cursor:pointer; }
+  button.act { font:inherit; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:var(--radius); padding:4px 10px; cursor:pointer; } button.act:hover { border-color:var(--faint); }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
   button:disabled { opacity:.5; cursor:default; }
-  pre { white-space:pre-wrap; word-break:break-word; margin:0; font:12px/1.4 ui-monospace, Consolas, monospace; }
+  pre { white-space:pre-wrap; word-break:break-word; margin:0; font:12px/1.4 var(--mono); }
   .events { max-height:320px; overflow:auto; }
   .msg { border-left:3px solid var(--line); padding:4px 8px; margin:6px 0; }
   .msg.pessoa { border-color:var(--accent); }
@@ -41,7 +42,6 @@
 </head>
 <body>
 <header>
-  <h1>VVBuilder</h1>
   <nav role="tablist" aria-label="Seções">
     <button role="tab" data-tab="execucoes" aria-selected="true">Execuções</button>
     <button role="tab" data-tab="aovivo">Ao vivo</button>
@@ -74,7 +74,7 @@ function pintar(n, ...kids) {
   n.replaceChildren(...kids.flat(Infinity).filter((k) => k !== undefined && k !== null && k !== false))
 }
 const STATUS = {
-  queued: 'na fila', running: 'rodando', done: 'concluída', failed: 'falhou', cancelled: 'cancelada', error: 'erro',
+  queued: 'na fila', running: 'rodando', done: 'concluída', delivered: 'entregue', failed: 'falhou', cancelled: 'cancelada', error: 'erro',
   awaiting_approval: 'aguarda aprovação', awaiting_answer: 'aguarda resposta', awaiting_production: 'aguarda produção',
   gates_failed: 'gates falharam', conversa: 'conversa', rejected: 'recusada', paused: 'pausada'
 }
@@ -481,11 +481,25 @@ const TELAS = {
 }
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => mostrar(b.dataset.tab))
 
+// Um item do Explorador do VVPost (pages.console.call com method "explorer"): "<aba>" ou "<aba>/<id>".
+let rotaInicial = false
+function abrirRota(rota) {
+  const [nome, id] = String(rota).split('/')
+  if (!TELAS[nome]) return mostrar(aba)
+  return id ? mostrar(nome, Number(id)) : mostrar(nome)
+}
+if (vvpost.onRoute) vvpost.onRoute(abrirRota)
+
 // O contexto chega logo depois de abrir e de novo a cada troca de ambiente: a aba aberta recarrega no ambiente novo.
 vvpost.onContext((ctx) => {
   document.documentElement.classList.toggle('dark', ctx.colorScheme === 'dark')
+  if (ctx.route && !rotaInicial) {
+    rotaInicial = true
+    return abrirRota(ctx.route)
+  }
   mostrar(aba)
 })
+
 </script>
 </body>
 </html>
