@@ -64,6 +64,7 @@ test('explorer: o repositório do workspace, a esteira com "Trazer a branch" nas
   assert.deepEqual(c.pedidos.find((p) => p.url === '/api/repos/vvpost').body, { name: 'loja', default_branch: 'main', remote: 'https://github.com/x/loja.git' })
   assert.deepEqual(de('esperam').items[0], { id: 'job-5', label: '#5 Paginação', detail: 'aguarda aprovação · loja', tone: 'warning', route: 'execucoes/5', action: { label: 'Revisar no painel Git', method: 'revisar', params: { job: 5 } } })
   assert.equal(de('terminadas').items[0].tone, 'danger')
+  assert.deepEqual(de('terminadas').items[0].action, { label: 'Assumir no terminal', method: 'assumir', params: { job: 3 } })
   assert.deepEqual(de('terminadas').items[1].action, { label: 'Trazer a branch vvbuilder/job-4', method: 'trazer', params: { job: 4, branch: 'vvbuilder/job-4' } })
   assert.equal(de('projetos').items[0].route, 'projetos/2')
   assert.ok(c.urls.every((u) => u.startsWith('/api/')), 'só URLs relativas ao conector')
@@ -127,7 +128,7 @@ test('chat.thread: o canal da execução, com a pergunta aberta, a citação e a
   assert.equal(v.messages[1].quote, 'Fixer: O 409 repete?')
   assert.deepEqual(v.messages[1].attachments, [{ name: 'log.txt', size: 10 }])
   assert.equal(v.messages[2].open, true)
-  assert.deepEqual(v.actions.map((a) => a.id), ['aprovar', 'pedir-mudanca', 'recusar'])
+  assert.deepEqual(v.actions.map((a) => a.id), ['aprovar', 'pedir-mudanca', 'recusar', 'assumir'])
   assert.equal(v.compose.to[0].value, 'todos')
 })
 
@@ -197,6 +198,28 @@ test('status: o que espera você vem antes do resto', async () => {
   assert.equal(livre.text, 'VVBuilder: livre')
 })
 
+test('assumir: o orquestrador marca o job e a resposta traz a linha do terminal', async () => {
+  const comando = 'curl -fsS http://localhost:8090/api/assumir.py | python3 - 3 --url http://localhost:8090 --por VVPost'
+  const c = ctx({ '/api/jobs/3/assumir': { comando } }, 'assumir', { job: 3 })
+  const r = await plugin.pages.console.call(c)
+  assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/jobs/3/assumir', body: { por: 'VVPost' } })
+  assert.ok(r.message.includes(comando))
+})
+
+test('chat.thread: job com alguém no terminal só mostra quem está com ele e o Soltar', async () => {
+  const c = ctx({
+    '/api/jobs/5': { job: { id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja', result: { assumido: { por: 'VVPost', desde: '2026-12-09T01:00:00-03:00' } } } },
+    '/api/jobs/5/canal': []
+  }, 'chat.thread', { id: 'job:5' })
+  const v = await plugin.pages.console.call(c)
+  assert.deepEqual(v.actions.map((a) => a.id), ['soltar'])
+  assert.ok(v.messages.at(-1).text.startsWith('Com VVPost no terminal'))
+  assert.equal(v.compose, undefined)
+  const s = ctx({ '/api/jobs/5/assumir': { ok: true } }, 'chat.action', { id: 'job:5', action: 'soltar' })
+  assert.equal((await plugin.pages.console.call(s)).message, 'O job #5 foi solto e ficou como estava.')
+  assert.equal(s.pedidos[0].method, 'DELETE')
+})
+
 const aguardando = (extra = {}) => ({
   job: { id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja', score: 92, result: { previa_vvpost: { head: 'c'.repeat(40), base: 'main', bytes: 10 } }, ...extra }
 })
@@ -221,11 +244,11 @@ test('revisar: abre a prévia do job no painel Git com as decisões; sem prévia
 test('chat: com prévia, "Revisar no painel Git" vem primeiro e a ação abre a revisão', async () => {
   const respostas = { '/api/jobs/5': aguardando(), '/api/jobs/5/canal': [] }
   const v = await plugin.pages.console.call(ctx(respostas, 'chat.thread', { id: 'job:5' }))
-  assert.deepEqual(v.actions.map((a) => [a.id, !!a.primary]), [['revisar', true], ['aprovar', false], ['pedir-mudanca', false], ['recusar', false]])
+  assert.deepEqual(v.actions.map((a) => [a.id, !!a.primary]), [['revisar', true], ['aprovar', false], ['pedir-mudanca', false], ['recusar', false], ['assumir', false]])
   const r = await plugin.pages.console.call(ctx(respostas, 'chat.action', { id: 'job:5', action: 'revisar' }))
   assert.equal(r.review.key, '5')
   const sem = await plugin.pages.console.call(ctx({ '/api/jobs/5': aguardando({ result: {} }), '/api/jobs/5/canal': [] }, 'chat.thread', { id: 'job:5' }))
-  assert.deepEqual(sem.actions.map((a) => [a.id, !!a.primary]), [['aprovar', true], ['pedir-mudanca', false], ['recusar', false]])
+  assert.deepEqual(sem.actions.map((a) => [a.id, !!a.primary]), [['aprovar', true], ['pedir-mudanca', false], ['recusar', false], ['assumir', false]])
 })
 
 test('review.action: decide a prévia lida, com o comentário; prévia trocada ou job que andou é recusado', async () => {
