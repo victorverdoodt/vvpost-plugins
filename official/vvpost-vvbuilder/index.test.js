@@ -598,3 +598,19 @@ test('instalação: o login das CLIs grava as variáveis que o Compose passa ao 
   const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
   for (const o of c.login.options) assert.ok(html.includes(`'${o.id}':`) || html.includes(` ${o.id}:`), o.id)
 })
+
+test('console: a aba Etapas monta roteador.etapas e recusa o que não é cli:modelo', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  assert.match(html, /data-tab="etapas"/)
+  const trecho = html.slice(html.indexOf('const CANDIDATO ='), html.indexOf('async function etapasTela'))
+  const etapasDoFormulario = new Function(`${trecho}; return etapasDoFormulario`)()
+  assert.deepEqual(etapasDoFormulario([
+    { etapa: 'plan', modo: 'fixo', texto: 'codex:gpt-5, claude-code:claude-sonnet-5-5' },
+    { etapa: 'code', modo: 'dificuldade', texto: 'codex' },
+    { etapa: 'fix', modo: 'cota', texto: 'claude-code:claude-opus-5-5,codex:gpt-5' }
+  ]), { plan: { modo: 'fixo', candidatos: ['codex:gpt-5', 'claude-code:claude-sonnet-5-5'] }, fix: { modo: 'cota', candidatos: ['claude-code:claude-opus-5-5', 'codex:gpt-5'] } })
+  assert.throws(() => etapasDoFormulario([{ etapa: 'plan', modo: 'fixo', texto: 'cursor:x' }]), /não é cli:modelo/)
+  assert.throws(() => etapasDoFormulario([{ etapa: 'plan', modo: 'cota', texto: '' }]), /precisa de ao menos uma CLI/)
+})

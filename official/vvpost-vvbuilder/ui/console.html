@@ -48,6 +48,7 @@
     <button role="tab" data-tab="projetos">Projetos</button>
     <button role="tab" data-tab="uso">Uso e custo</button>
     <button role="tab" data-tab="achados">Achados</button>
+    <button role="tab" data-tab="etapas">Etapas</button>
     <button role="tab" data-tab="instalacao" hidden>Instalação</button>
   </nav>
 </header>
@@ -356,6 +357,61 @@ async function uso(main) {
     quebra('Por agente', d.by_agent), quebra('Por repositório', d.by_repo), quebra('Por passo', d.by_step))
 }
 
+// ---- Etapas ------------------------------------------------------------------------------------------------------
+// A CLI e o modelo de cada etapa (roteador.etapas do orquestrador): pela dificuldade (o padrão), por uma lista fixa ou
+// pela folga da cota do plano. Vale com o agente Automático. Junto, o teto de gasto por execução, que também cobre o que
+// uma etapa delega a outra no chat (canal_delegar); vazio é sem teto.
+const ETAPAS = [['plan', 'Planejar'], ['spec', 'Especificar'], ['code', 'Codificar'], ['fix', 'Corrigir'], ['critique', 'Revisar'], ['conversa', 'Responder e fazer tarefas no chat']]
+const MODOS = [['dificuldade', 'Pela dificuldade'], ['fixo', 'Definição fixa'], ['cota', 'Pela cota (mais folga primeiro)']]
+const CANDIDATO = /^(claude-code|codex|gemini|opencode|simulado|acp-[a-z0-9][\w.-]{0,40})(:[\w.:/@-]{1,100})?$/
+
+/** As listas da tela para o corpo do PUT /api/settings: etapa sem lista volta para a dificuldade. Erro com o motivo. */
+function etapasDoFormulario(linhas) {
+  const etapas = {}
+  for (const { etapa, modo, texto } of linhas) {
+    const candidatos = String(texto || '').split(',').map((c) => c.trim()).filter(Boolean)
+    const ruim = candidatos.find((c) => !CANDIDATO.test(c))
+    if (ruim) throw new Error(`${etapa}: "${ruim}" não é cli:modelo (claude-code, codex, gemini, opencode ou acp-<nome>)`)
+    if (modo !== 'dificuldade' && !candidatos.length) throw new Error(`${etapa}: o modo ${modo} precisa de ao menos uma CLI`)
+    if (modo !== 'dificuldade') etapas[etapa] = { modo, candidatos }
+  }
+  return etapas
+}
+
+async function etapasTela(main) {
+  const [s, st] = await Promise.all([get('/api/settings'), get('/api/state').catch(() => ({ agents: [] }))])
+  const atuais = (s.roteador && s.roteador.etapas) || {}
+  const prontas = (st.agents || []).filter((a) => a.installed && a.configured && a.id !== 'auto').map((a) => a.id)
+  const linhas = ETAPAS.map(([id, nome]) => {
+    const e = atuais[id] || {}
+    const modo = el('select', { 'aria-label': 'Modo de ' + nome }, MODOS.map(([v, r]) => el('option', { value: v, selected: (e.modo || 'dificuldade') === v }, r)))
+    const lista = el('input', { 'aria-label': 'CLIs de ' + nome, style: 'width:100%', placeholder: 'claude-code:claude-sonnet-5-5, codex:gpt-5', value: (e.candidatos || []).join(', ') })
+    return { id, nome, modo, lista }
+  })
+  const teto = el('input', { type: 'number', min: '0', step: '0.5', 'aria-label': 'Teto por execução em US$', style: 'width:120px', placeholder: 'sem teto',
+    value: Number(s.job_budget_usd) > 0 ? String(s.job_budget_usd) : '' })
+  const salvar = el('button', { class: 'act primary', onclick: async () => {
+    try {
+      const etapas = etapasDoFormulario(linhas.map((l) => ({ etapa: l.id, modo: l.modo.value, texto: l.lista.value })))
+      const valor = Number(teto.value)
+      await api('PUT', '/api/settings', { roteador: { ...(s.roteador || {}), etapas }, job_budget_usd: teto.value.trim() && valor > 0 ? valor : 0 })
+      mostrar('etapas')
+    } catch (e) { falha(e) }
+  } }, 'Salvar')
+  const auto = s.default_agent === 'auto'
+  pintar(main,
+    auto ? null : el('div', { class: 'card warn' }, 'As etapas valem nas execuções com o agente Automático; hoje o padrão é ', el('b', {}, s.default_agent || '?'), '. ',
+      el('button', { class: 'act', onclick: async () => { try { await api('PUT', '/api/settings', { default_agent: 'auto' }); mostrar('etapas') } catch (e) { falha(e) } } }, 'Usar o Automático')),
+    el('div', { class: 'card' },
+      el('p', { class: 'muted' }, 'Cada etapa escolhe a CLI e o modelo: pela dificuldade da tarefa, por uma lista fixa (a primeira pronta vale) ou pela cota (a assinatura com mais folga na janela do plano primeiro). Escreva as CLIs como cli:modelo, separadas por vírgula. As etapas conversam no chat da execução e podem perguntar ou delegar trabalho umas às outras; quem responde roda na CLI da etapa dela.'),
+      prontas.length ? el('p', { class: 'muted' }, 'CLIs prontas agora: ' + prontas.join(', ')) : null,
+      el('table', {}, el('thead', {}, el('tr', {}, ['Etapa', 'Modo', 'CLIs (cli:modelo)'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, linhas.map((l) => el('tr', {}, el('td', {}, l.nome), el('td', {}, l.modo), el('td', {}, l.lista)))))),
+    el('div', { class: 'card' }, el('div', { class: 'row' }, el('label', {}, 'Teto de gasto por execução (US$) '), teto,
+      el('span', { class: 'muted' }, 'Vazio: sem teto. O que uma etapa delega a outra conta no teto da execução.'))),
+    el('div', { class: 'row' }, salvar))
+}
+
 // ---- Achados -----------------------------------------------------------------------------------------------------
 // O que está errado no workspace aberto (vvpost.findings): teste vermelho ou instável no Histórico, contrato e
 // documentação. Cada achado vira uma execução, com a evidência na issue.
@@ -544,7 +600,7 @@ async function instalacao(main) {
 
 const TELAS = {
   execucoes: (main, id) => (id ? execucao(main, id) : execucoes(main)),
-  aovivo: aoVivo, projetos, uso, achados, instalacao
+  aovivo: aoVivo, projetos, uso, achados, instalacao, etapas: etapasTela
 }
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => mostrar(b.dataset.tab))
 

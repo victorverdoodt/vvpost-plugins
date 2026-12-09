@@ -367,7 +367,7 @@ async function revisaoAcao(ctx) {
 // os passos conversando entre si, e a pessoa entrando no meio.
 
 const PAPEL = { planner: 'Planner', coder: 'Coder', revisor: 'Revisor', reviewer: 'Revisor', critique: 'Revisor', fixer: 'Fixer', fix: 'Fixer', orquestrador: 'Orquestrador', sistema: 'Orquestrador' }
-const TIPO = { pergunta: 'pergunta', resposta: 'resposta', achado: 'achado', passagem: 'passagem', evidencia: 'evidência' }
+const TIPO = { pergunta: 'pergunta', resposta: 'resposta', achado: 'achado', passagem: 'passagem', evidencia: 'evidência', tarefa: 'tarefa' }
 const quem = (de) => {
   const s = String(de || '')
   if (s === 'pessoa' || s === 'pessoa:vvpost') return 'Você'
