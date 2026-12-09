@@ -347,7 +347,23 @@ async function docs(ctx) {
       pages.push({ id: `codigo:${nome}`, title: 'Índice do código', group: nome, markdown: linhas.join('\n') })
     }
   }
+  const estado = await json(ctx, '/api/state').catch(() => null)
+  if (estado) pages.unshift({ id: 'agentes', title: 'Agentes e login', group: 'VVBuilder', markdown: paginaAgentes(estado.agents || []) })
   return { pages }
+}
+
+/** As CLIs dos workers: com chave, com o login da própria CLI (o comando para entrar) ou sem nada. */
+function paginaAgentes(agentes) {
+  const linhas = ['# Agentes e login', '', 'As CLIs de agente dos workers. No login da própria CLI, o agente usa a sua assinatura (Claude, ChatGPT, Copilot, Google) sem chave de API: a pasta de login vai montada no sandbox e o VVBuilder nunca lê o token. Entre uma vez, no terminal da máquina do worker, com o comando da tabela.', '',
+    '| Agente | Estado | Como | Para entrar |', '| --- | --- | --- | --- |']
+  for (const a of agentes.filter((x) => x.id !== 'auto' && x.id !== 'simulado')) {
+    const estado = !a.installed ? 'não instalada' : a.login_cli && a.pasta === false ? 'falta entrar' : a.configured ? 'pronta' : 'sem credencial'
+    const como = a.login_cli ? 'login da CLI (plano pessoal, 2 passos por vez)' : (a.keys || []).length ? 'chave' : a.login ? 'login montado' : '—'
+    linhas.push(`| ${md(a.label || a.id)} | ${estado} | ${como} | ${a.entrar ? '`' + String(a.entrar).replace(/`/g, '') + '`' : ''} |`)
+  }
+  const riscos = agentes.filter((a) => a.risco)
+  if (riscos.length) linhas.push('', ...riscos.map((a) => `> **${md(a.label || a.id)}:** ${md(a.risco)}`))
+  return linhas.join('\n')
 }
 
 // ---- Menu de contexto e barra de status ----------------------------------------------------------------------------

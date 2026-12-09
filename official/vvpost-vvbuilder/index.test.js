@@ -148,6 +148,25 @@ test('docs: regras e aprendizados de cada repositório, o do workspace primeiro'
   assert.match(pages[2].markdown, /Nada registrado/)
 })
 
+test('docs: a página Agentes e login mostra o comando para entrar e o aviso de risco, sem token nenhum', async () => {
+  const c = ctx({
+    '/api/repos': [],
+    '/api/state': { agents: [
+      { id: 'claude-code', label: 'Claude Code', installed: true, configured: true, login_cli: true, entrar: 'claude, e depois /login', keys: [] },
+      { id: 'gemini', label: 'Gemini CLI', installed: true, configured: true, login_cli: true, pasta: false, entrar: 'gemini', risco: 'O Google suspende contas' },
+      { id: 'opencode', label: 'OpenCode', installed: true, configured: true, keys: ['DEEPSEEK_API_KEY'] },
+      { id: 'auto', label: 'Automático', installed: true, configured: true }
+    ] }
+  }, 'docs', {})
+  const { pages } = await plugin.pages.console.call(c)
+  assert.equal(pages[0].id, 'agentes')
+  assert.match(pages[0].markdown, /\| Claude Code \| pronta \| login da CLI .* \| `claude, e depois \/login` \|/)
+  assert.match(pages[0].markdown, /\| Gemini CLI \| falta entrar \|/)
+  assert.match(pages[0].markdown, /\| OpenCode \| pronta \| chave \|/)
+  assert.match(pages[0].markdown, /> \*\*Gemini CLI:\*\* O Google suspende contas/)
+  assert.doesNotMatch(pages[0].markdown, /Automático/)
+})
+
 test('menu: abre a execução com o contexto do item e manda os commits que faltam', async () => {
   const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: null }, '/api/jobs': { id: 12 } }, 'menu', { repo, target: { kind: 'endpoint', name: 'Listar pedidos', connectorId: 'api', endpointId: 'listar' } })
   const r = await plugin.pages.console.call(c)
