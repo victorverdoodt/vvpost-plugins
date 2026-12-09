@@ -1,7 +1,7 @@
 {
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
-  "summary": "Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, e a conversa com o agente.",
+  "summary": "Liga o VVBuilder community ao VVPost: chat das execuções no balão do canto, esteira no Explorador, regras nos Documentos, \"Pedir ao VVBuilder\" no botão direito e estado na barra de status.",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -50,6 +50,20 @@
       "apiVersion": 1,
       "vvpost": ">=0.5.6",
       "artifactSha256": "45a0640993a367f9be9494575edad50038352b383b9fd118b4b60be079ffebcc",
+      "contributes": {
+        "pages": [
+          "console"
+        ]
+      }
+    },
+    {
+      "version": "0.4.0",
+      "commit": "45d201de0489d271b3aaa306bb68576fd51f8eab",
+      "path": "official/vvpost-vvbuilder",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.7",
+      "artifactSha256": "31d6b9856616f9f9ff2d8b820909ab823d80d3b79de9edcb54741044a9a6c3bc",
       "contributes": {
         "pages": [
           "console"
