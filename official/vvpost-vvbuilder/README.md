@@ -27,7 +27,8 @@ A seção **VVBuilder**, relida a cada 20 s:
 
 ## Documentos
 
-Em **Documentos**, cada repositório do VVBuilder traz **Regras e aprendizados** (as escritas pela equipe e as que a
+Em **Documentos**, **Agentes e login** mostra as CLIs dos workers: pronta, sem credencial ou no login da própria CLI, com o
+comando para entrar (a sua assinatura do Claude, ChatGPT, Copilot ou Google, sem chave de API). Cada repositório do VVBuilder traz **Regras e aprendizados** (as escritas pela equipe e as que a
 esteira aprendeu) e o **Índice do código**, só leitura, com o workspace aberto primeiro.
 
 ## Botão direito e barra de status

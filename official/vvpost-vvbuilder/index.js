@@ -179,7 +179,16 @@ async function chatThreads(ctx) {
   ])
   const threads = []
   for (const j of esperando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '), badge: ROTULO[j.status] || j.status, tone: 'warning', waiting: true })
-  for (const j of rodando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'success' })
+  // Rodando, mas com uma pergunta aberta para a pessoa no canal (um segredo que falta, por exemplo): também espera você.
+  const rodam = rodando.rows || []
+  const perguntas = await Promise.all(rodam.map((j) => (j.status === 'running' ? json(ctx, '/api/jobs/' + j.id + '/canal').catch(() => []) : [])))
+  const pede = rodam.map((_, i) => (Array.isArray(perguntas[i]) ? perguntas[i] : []).some((m) => m.tipo === 'pergunta' && m.estado === 'aberta' && m.para === 'pessoa'))
+  rodam.forEach((j, i) => {
+    if (pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: ['pergunta para você', j.repo, j.current_step].filter(Boolean).join(' · '), badge: 'pergunta para você', tone: 'warning', waiting: true })
+  })
+  rodam.forEach((j, i) => {
+    if (!pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'success' })
+  })
   for (const c of conversas) {
     if (!['conversa', 'running'].includes(c.status)) continue
     threads.push({ id: 'conversa:' + c.id, title: String(c.titulo || 'Conversa #' + c.id), detail: ['conversa', c.repo].filter(Boolean).join(' · '), tone: c.status === 'running' ? 'success' : 'muted' })
@@ -347,7 +356,23 @@ async function docs(ctx) {
       pages.push({ id: `codigo:${nome}`, title: 'Índice do código', group: nome, markdown: linhas.join('\n') })
     }
   }
+  const estado = await json(ctx, '/api/state').catch(() => null)
+  if (estado) pages.unshift({ id: 'agentes', title: 'Agentes e login', group: 'VVBuilder', markdown: paginaAgentes(estado.agents || []) })
   return { pages }
+}
+
+/** As CLIs dos workers: com chave, com o login da própria CLI (o comando para entrar) ou sem nada. */
+function paginaAgentes(agentes) {
+  const linhas = ['# Agentes e login', '', 'As CLIs de agente dos workers. No login da própria CLI, o agente usa a sua assinatura (Claude, ChatGPT, Copilot, Google) sem chave de API: a pasta de login vai montada no sandbox e o VVBuilder nunca lê o token. Entre uma vez, no terminal da máquina do worker, com o comando da tabela.', '',
+    '| Agente | Estado | Como | Para entrar |', '| --- | --- | --- | --- |']
+  for (const a of agentes.filter((x) => x.id !== 'auto' && x.id !== 'simulado')) {
+    const estado = !a.installed ? 'não instalada' : a.login_cli && a.pasta === false ? 'falta entrar' : a.configured ? 'pronta' : 'sem credencial'
+    const como = a.login_cli ? 'login da CLI (plano pessoal, 2 passos por vez)' : (a.keys || []).length ? 'chave' : a.login ? 'login montado' : '—'
+    linhas.push(`| ${md(a.label || a.id)} | ${estado} | ${como} | ${a.entrar ? '`' + String(a.entrar).replace(/`/g, '') + '`' : ''} |`)
+  }
+  const riscos = agentes.filter((a) => a.risco)
+  if (riscos.length) linhas.push('', ...riscos.map((a) => `> **${md(a.label || a.id)}:** ${md(a.risco)}`))
+  return linhas.join('\n')
 }
 
 // ---- Menu de contexto e barra de status ----------------------------------------------------------------------------
