@@ -397,7 +397,7 @@ const LINKS = [
   ['Rancher Desktop', 'https://rancherdesktop.io', 'gratuito, inclusive para empresas; escolha o motor dockerd (moby) na instalação'],
   ['Docker Desktop', 'https://www.docker.com/products/docker-desktop/', 'gratuito para uso pessoal e empresas pequenas']
 ]
-const PASSO = { detectar: 'detectando o Docker', conferir: 'conferindo o Compose', 'baixar as imagens': 'baixando as imagens', 'ler o grupo do socket': 'lendo o grupo do socket', subir: 'subindo os contêineres', parar: 'parando', remover: 'removendo', pronto: 'pronto' }
+const PASSO = { 'apagar os dados': 'apagando os dados antigos', detectar: 'detectando o Docker', conferir: 'conferindo o Compose', 'baixar as imagens': 'baixando as imagens', 'ler o grupo do socket': 'lendo o grupo do socket', subir: 'subindo os contêineres', parar: 'parando', remover: 'removendo', pronto: 'pronto' }
 const ESTADO_SERVICO = { running: 'rodando', exited: 'parado', created: 'criado', restarting: 'reiniciando', paused: 'pausado', dead: 'parado com erro' }
 
 async function instalacao(main) {
@@ -453,6 +453,9 @@ async function instalacao(main) {
     const titulo = op.running ? `${PASSO[op.step] || op.step}…` : op.error ? 'Falhou' : op.kind === 'up' ? 'Subiu' : 'Feito'
     partes.push(el('div', { class: 'card' }, el('b', { class: op.error ? 'err' : op.running ? '' : 'ok' }, titulo),
       op.error ? el('p', { class: 'err' }, op.error) : null,
+      op.code === 'stale-volumes' ? el('div', { class: 'row' }, el('button', { class: 'act', onclick: async () => {
+        try { await vvpost.containers.reset(); mostrar('instalacao') } catch (e) { aviso(e.message || String(e)) }
+      } }, 'Apagar os dados antigos e começar do zero')) : null,
       el('pre', { class: 'events' }, op.lines.slice(-15).join('\n'))))
   }
 
