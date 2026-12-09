@@ -17,7 +17,7 @@ Clicar num item abre o módulo já nele (a execução, o projeto ou a conversa).
 
 | Aba | O que faz |
 | --- | --- |
-| Execuções | Lista com filtro por status, repositório e busca; nova execução; o detalhe com passos e eventos, aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar e tentar de novo |
+| Execuções | Lista com filtro por status, repositório e busca; nova execução; o detalhe com os passos e a **conversa da execução** (o canal em que Planner, Coder, Revisor e Fixer falam entre si, ao vivo, com perguntas abertas destacadas; você manda mensagem para todos ou para um papel e responde uma pergunta no meio da execução; o log do worker entra na mesma linha com "Mostrar o log"), aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar e tentar de novo |
 | Ao vivo | Workers e agentes, o que está rodando e o que espera alguém, atualizado a cada 5 s |
 | Projetos | Lista com itens feitos e gasto contra o teto; novo projeto; retomar e cancelar |
 | Repositórios e regras | Os repositórios do VVBuilder e as regras de cada um (escritas pela equipe e aprendidas pela esteira): adicionar e encerrar |
