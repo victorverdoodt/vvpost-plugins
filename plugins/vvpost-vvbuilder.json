@@ -1,7 +1,7 @@
 {
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
-  "summary": "Liga o VVBuilder community ao VVPost: chat das execuções no balão do canto, esteira no Explorador, regras nos Documentos, \"Pedir ao VVBuilder\" no botão direito e estado na barra de status.",
+  "summary": "Liga o VVBuilder community ao VVPost: chat das execuções no balão, esteira no Explorador, regras nos Documentos, \"Pedir ao VVBuilder\", estado na barra de status e os gates no Histórico.",
   "author": {
     "name": "VVPost",
     "github": "victorverdoodt"
@@ -106,6 +106,20 @@
       "apiVersion": 1,
       "vvpost": ">=0.5.8",
       "artifactSha256": "2c32af76c6f4ed98500940f9a67ba0e03c09cb822e6ff4270fc451cacb85b11a",
+      "contributes": {
+        "pages": [
+          "console"
+        ]
+      }
+    },
+    {
+      "version": "0.6.1",
+      "commit": "33935bef4961ca8e2003cb1ed66eed50dd741ea4",
+      "path": "official/vvpost-vvbuilder",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.8",
+      "artifactSha256": "add1d2c7b640b98fafe336cc65ff0aea4f733bcea0c08c7b57250be5404bf7f9",
       "contributes": {
         "pages": [
           "console"
