@@ -179,7 +179,16 @@ async function chatThreads(ctx) {
   ])
   const threads = []
   for (const j of esperando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '), badge: ROTULO[j.status] || j.status, tone: 'warning', waiting: true })
-  for (const j of rodando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'success' })
+  // Rodando, mas com uma pergunta aberta para a pessoa no canal (um segredo que falta, por exemplo): também espera você.
+  const rodam = rodando.rows || []
+  const perguntas = await Promise.all(rodam.map((j) => (j.status === 'running' ? json(ctx, '/api/jobs/' + j.id + '/canal').catch(() => []) : [])))
+  const pede = rodam.map((_, i) => (Array.isArray(perguntas[i]) ? perguntas[i] : []).some((m) => m.tipo === 'pergunta' && m.estado === 'aberta' && m.para === 'pessoa'))
+  rodam.forEach((j, i) => {
+    if (pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: ['pergunta para você', j.repo, j.current_step].filter(Boolean).join(' · '), badge: 'pergunta para você', tone: 'warning', waiting: true })
+  })
+  rodam.forEach((j, i) => {
+    if (!pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'success' })
+  })
   for (const c of conversas) {
     if (!['conversa', 'running'].includes(c.status)) continue
     threads.push({ id: 'conversa:' + c.id, title: String(c.titulo || 'Conversa #' + c.id), detail: ['conversa', c.repo].filter(Boolean).join(' · '), tone: c.status === 'running' ? 'success' : 'muted' })
