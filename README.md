@@ -66,6 +66,8 @@ Each plugin then runs in its own sandboxed process, with only the network it dec
 
 Official plugins live in [`official/`](official) in this repository: after a merge, **Official** builds the new version from the commit, signs it with the curator key and adds it to the index.
 
+An organization can keep its own **private index** with this layout: `vvpost plugin index init` creates it, with a CI that calls the reusable [`indice-privado.yml`](.github/workflows/indice-privado.yml) workflow, and `vvpost plugin index mirror <id>` copies approved Community versions into it, with the authors' signatures.
+
 ## Submit a plugin
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md). In short: `vvpost plugin keygen`, `vvpost plugin build . --key <key>`, then a pull request with `plugins/<id>.json`, `owners/<id>.json` and the signature.

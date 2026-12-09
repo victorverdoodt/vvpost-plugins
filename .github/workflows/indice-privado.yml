@@ -1,0 +1,61 @@
+name: Índice privado
+
+# Workflow reutilizável para o índice privado de uma organização (criado por `vvpost plugin index init`):
+# confere as entradas e o revoked.json, recusa versão publicada que mudou de commit ou hash e monta, do commit
+# fixado, cada versão nova desde a base com `vvpost plugin index check`.
+# Plugins em repositórios privados: o índice passa o segredo PLUGINS_TOKEN (leitura nesses repositórios).
+on:
+  workflow_call:
+    inputs:
+      vvpost-ref:
+        description: Branch ou tag do vvpost-community que monta os plugins
+        type: string
+        default: main
+      all:
+        description: Monta todas as versões, não só as novas desde a base
+        type: boolean
+        default: false
+    secrets:
+      PLUGINS_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Acesso aos repositórios privados dos plugins
+        env:
+          PLUGINS_TOKEN: ${{ secrets.PLUGINS_TOKEN }}
+        run: |
+          if [ -n "$PLUGINS_TOKEN" ]; then
+            git config --global url."https://x-access-token:${PLUGINS_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+      - name: CLI do VVPost
+        env:
+          VVPOST_REF: ${{ inputs.vvpost-ref }}
+        run: |
+          git clone --depth 1 --branch "$VVPOST_REF" https://github.com/victorverdoodt/vvpost-community "$RUNNER_TEMP/vvpost"
+          cd "$RUNNER_TEMP/vvpost"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Conferir o índice
+        env:
+          BASE: origin/${{ github.base_ref || github.event.repository.default_branch }}
+          BASE_REF: ${{ github.base_ref }}
+          ALL: ${{ inputs.all }}
+        run: |
+          if [ "$ALL" = "true" ] || [ -z "$BASE_REF" ]; then
+            node "$RUNNER_TEMP/vvpost/out/main/cli.js" plugin index check . --all
+          else
+            node "$RUNNER_TEMP/vvpost/out/main/cli.js" plugin index check . --base "$BASE"
+          fi
