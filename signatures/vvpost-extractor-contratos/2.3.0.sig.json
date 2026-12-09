@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "algorithm": "ed25519",
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "plugin": {
+    "id": "vvpost-extractor-contratos",
+    "version": "2.3.0"
+  },
+  "files": {
+    "catalogo.json": "9e5ed1ce994703204340b3aa856fb378ac4cd812d766f6e4700b9f21400fb1df",
+    "index.js": "4aa86e94f8c184a8ea554fb9b436f70508d68ab817a8ba5f46e430a29177dc55",
+    "vvpost-plugin.json": "d77df082b233a719a2632f56f576f6012b5ab1c9b6c238226d79c539ec131999"
+  },
+  "signature": "rbsArpkJiK33wFToHgVFux/xz92FA6SHbp7ZMB7DdTrv/YMNyM39TU7WBSVjBP/DqA5lm/Ezn90KoTi09dxTCw=="
+}
