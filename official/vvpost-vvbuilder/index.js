@@ -249,11 +249,10 @@ async function assumir(ctx) {
   if (!Number.isInteger(id)) throw Object.assign(new Error('assumir: job é obrigatório'), { code: 'BAD_PARAMS' })
   const p = await send(ctx, 'POST', `/api/jobs/${id}/assumir`, { por: 'VVPost' })
   if (p && p.comando) comandos.set(id, p.comando)
-  return {
-    message: p && p.comando
-      ? `A execução #${id} está com você. Cole no terminal, na pasta do repositório: ${p.comando} (a linha também fica na conversa da execução, no chat).`
-      : `A execução #${id} está com você. ${SEM_COMANDO}`
-  }
+  // A linha vai em copy (um bloco com Copiar, que não some) e a conversa da execução abre no balão: a linha também fica
+  // na mensagem fixa dela.
+  if (p && p.comando) return { message: `A execução #${id} está com você.`, copy: { label: 'Cole no terminal, na pasta do repositório', text: p.comando }, chat: 'job:' + id }
+  return { message: `A execução #${id} está com você. ${SEM_COMANDO}`, tone: 'warning', chat: 'job:' + id }
 }
 
 async function soltar(ctx) {
@@ -286,7 +285,7 @@ async function trazer(ctx) {
 const DECISOES = [
   { id: 'aprovar', label: 'Aprovar', primary: true, text: 'optional' },
   { id: 'pedir-mudanca', label: 'Pedir mudança', text: 'required' },
-  { id: 'recusar', label: 'Recusar', text: 'optional' }
+  { id: 'recusar', label: 'Recusar', text: 'optional', confirm: 'Clique de novo para recusar' }
 ]
 
 /** A revisão que o app abre no painel Git para um job com prévia; null sem prévia. */
@@ -430,7 +429,14 @@ async function chatThreads(ctx) {
     if (!['conversa', 'running'].includes(c.status)) continue
     threads.push({ id: 'conversa:' + c.id, title: String(c.titulo || 'Conversa #' + c.id), detail: ['conversa', c.repo].filter(Boolean).join(' · '), tone: c.status === 'running' ? 'running' : 'muted' })
   }
-  return { threads, ...(setup && { setup }) }
+  // O pedido novo do balão (chat.create): só com o workspace num repositório Git, que é onde o VVBuilder trabalha.
+  const nome = nomeDoRepo(ctx.params && ctx.params.repo)
+  const create = nome && {
+    placeholder: 'O que você quer? Ex.: cubra o endpoint de login com cenários e faça passar.',
+    detail: `No repositório ${nome}. Executar abre uma execução na esteira; Conversar fala com o agente antes.`,
+    actions: [{ id: 'executar', label: 'Executar', primary: true }, { id: 'conversar', label: 'Conversar' }]
+  }
+  return { threads, ...(setup && { setup }), ...(create && { create }) }
 }
 
 // ---- Etapas: em que ponto da esteira a execução está ---------------------------------------------------------------
@@ -489,7 +495,7 @@ async function chatThread(ctx) {
       detail: [c.repo, c.modo, c.status === 'running' ? 'o agente está respondendo' : null].filter(Boolean).join(' · '),
       route: 'conversa/' + c.id,
       messages: (c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor }) })),
-      actions: aberta ? [{ id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar' }] : [],
+      actions: aberta ? [{ id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
       ...(aberta && { compose: { placeholder: 'Escreva para o agente' } })
     }
   }
@@ -537,12 +543,14 @@ async function chatThread(ctx) {
   }
   const actions = []
   if (j.status === 'awaiting_approval') {
-    if (revisao(j)) actions.push({ id: 'revisar', label: 'Revisar no painel Git', primary: true })
-    actions.push({ ...DECISOES[0], primary: !revisao(j) }, DECISOES[1], DECISOES[2])
+    // Com prévia, aprovar sem ter lido o diff pede o segundo clique; recusar sempre pede.
+    if (revisao(j)) actions.push({ id: 'revisar', label: 'Revisar no painel Git', primary: true }, { ...DECISOES[0], primary: false, confirm: 'Aprovar sem ver o diff?' })
+    else actions.push(DECISOES[0])
+    actions.push(DECISOES[1], DECISOES[2])
   }
   if (ASSUMIVEL.includes(j.status)) actions.push({ id: 'assumir', label: 'Assumir no terminal' })
   if (j.status === 'awaiting_answer') actions.push({ id: 'responder-planner', label: 'Responder ao Planner', primary: true, text: 'required' })
-  if (['queued', 'running', 'paused'].includes(j.status)) actions.push({ id: 'cancelar', label: 'Cancelar' })
+  if (['queued', 'running', 'paused'].includes(j.status)) actions.push({ id: 'cancelar', label: 'Cancelar', confirm: 'Clique de novo para cancelar' })
   if (['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) actions.push({ id: 'tentar', label: 'Tentar de novo' })
   if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
   const steps = etapas(j, d.tasks)
@@ -686,17 +694,54 @@ const ALVO = {
   markdown: (t) => [`Documentação ${t.file}`, `Atualize a página \`${t.file}\` da documentação VVPost para refletir o código de agora: corrija o que o lint da documentação acusar e o que estiver desatualizado.`]
 }
 
-/** "Pedir ao VVBuilder" no clique direito: abre uma execução com o contexto do item, no repositório do workspace. */
+/**
+ * "Pedir ao VVBuilder" no clique direito. Com params.draft (o app mostra o pedido para a pessoa editar), devolve só o
+ * pedido sugerido: a execução abre pelo chat.create, com o texto dela. Sem draft (app antigo), abre a execução na hora.
+ */
 async function menu(ctx) {
   const t = (ctx.params && ctx.params.target) || {}
   const montar = ALVO[t.kind]
   if (!montar) throw Object.assign(new Error('item desconhecido: ' + t.kind), { code: 'BAD_PARAMS' })
+  if (ctx.params.draft) return { draft: montar(t)[1] }
   const repo = await repositorio(ctx)
   if (!repo) throw Object.assign(new Error('O workspace aberto não é um repositório Git com commits: o VVBuilder trabalha sobre o histórico commitado.'), { code: 'NO_REPO' })
   const [titulo, pedido] = montar(t)
   const issue = `${pedido}\n\nPedido pelo VVPost (clique direito em ${titulo}).`
   const r = await send(ctx, 'POST', '/api/jobs', { title: titulo.slice(0, 200), issue, repo: repo.nome })
-  const out = { message: `Execução #${r && r.id} aberta no VVBuilder: ${titulo}. Acompanhe pelo chat.` }
+  const out = { message: `Execução #${r && r.id} aberta no VVBuilder: ${titulo}.`, ...(r && r.id && { chat: 'job:' + r.id }) }
+  if (repo.estado.head !== repo.info.head) out.sync = repo.sync
+  return out
+}
+
+/** O título da execução pedida no balão: o do item do menu ou a primeira linha do pedido. */
+function tituloDoPedido(texto, t) {
+  const montar = t && ALVO[t.kind]
+  if (montar) return montar(t)[0]
+  const linha = texto.split('\n').map((l) => l.trim()).find(Boolean) || texto
+  return linha.length > 80 ? linha.slice(0, 77).trimEnd() + '...' : linha
+}
+
+/**
+ * O pedido novo do balão (chat.create): "executar" abre uma execução na esteira e "conversar" uma conversa com o agente,
+ * os dois no repositório do workspace; a resposta abre a conversa no balão (chat).
+ */
+async function chatCreate(ctx) {
+  const p = ctx.params || {}
+  const texto = String(p.text || '').trim()
+  if (!texto) throw Object.assign(new Error('Escreva o pedido na caixa.'), { code: 'BAD_PARAMS' })
+  const repo = await repositorio(ctx)
+  if (!repo) throw Object.assign(new Error('O workspace aberto não é um repositório Git com commits: o VVBuilder trabalha sobre o histórico commitado.'), { code: 'NO_REPO' })
+  const titulo = tituloDoPedido(texto, p.target).padEnd(3, '.').slice(0, 200)
+  let out
+  if (p.action === 'conversar') {
+    const r = await send(ctx, 'POST', '/api/conversas', { repo: repo.nome, titulo, mensagem: texto, por: 'vvpost' })
+    out = { message: `Conversa aberta: ${titulo}. O agente responde aqui.`, ...(r && r.id && { chat: 'conversa:' + r.id }) }
+  } else {
+    const origem = p.target && ALVO[p.target.kind] ? `\n\nPedido pelo VVPost (clique direito em ${titulo}).` : '\n\nPedido pelo VVPost.'
+    const r = await send(ctx, 'POST', '/api/jobs', { title: titulo, issue: (texto + origem).slice(0, 20000), repo: repo.nome })
+    out = { message: `Execução #${r && r.id} aberta: o Planner começa por aqui.`, ...(r && r.id && { chat: 'job:' + r.id }) }
+  }
+  // O VVBuilder só vê o que está commitado: manda os commits novos antes de o Planner ler.
   if (repo.estado.head !== repo.info.head) out.sync = repo.sync
   return out
 }
@@ -844,6 +889,7 @@ const METODOS = {
   'chat.thread': chatThread,
   'chat.send': chatSend,
   'chat.action': chatAction,
+  'chat.create': chatCreate,
   assumir,
   soltar,
   docs,
