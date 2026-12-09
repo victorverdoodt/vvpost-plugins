@@ -137,6 +137,30 @@ const marcarVista = (id) => {
 // principal; o app faz o bundle e o envio pelo conector, sem a página aberta.
 
 const NOME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+/** O texto da pergunta do Planner: o orquestrador grava result.question como {text, asked, pacote}; antes era texto. */
+const perguntaDoPlanner = (j) => {
+  const q = j && j.result && (j.result.pergunta || j.result.question)
+  if (!q) return ''
+  return typeof q === 'string' ? q : String(q.text || q.texto || '')
+}
+
+/** As opções fechadas da pergunta: as do pacote (o orquestrador as acha quando vêm uma por linha) ou, no texto corrido,
+ * as marcadas "(a) …; (b) …; ou (c) …". Até 4, cada uma com a letra e o texto. */
+function opcoesDaPergunta(j) {
+  const q = j && j.result && (j.result.pergunta || j.result.question)
+  const pacote = q && typeof q === 'object' ? q.pacote : null
+  const prontas = pacote && Array.isArray(pacote.opcoes) ? pacote.opcoes.map(String).filter(Boolean) : []
+  if (prontas.length >= 2) return prontas.slice(0, 4).map((texto, i) => ({ letra: 'abcd'[i], texto }))
+  const corrido = perguntaDoPlanner(j)
+  const achadas = [...corrido.matchAll(/\(([a-d])\)\s*([\s\S]*?)(?=\s*;?\s*(?:ou\s+)?\([a-d]\)|\s*$)/g)]
+    .map((m) => ({ letra: m[1], texto: m[2].replace(/[;.\s]+$/, '').trim() }))
+    .filter((o) => o.texto)
+  return achadas.length >= 2 ? achadas.slice(0, 4) : []
+}
+const rotuloOpcao = (o) => {
+  const t = `(${o.letra}) ${o.texto}`
+  return t.length > 60 ? t.slice(0, 59).trimEnd() + '…' : t
+}
 const nomeDoRepo = (info) => {
   const n = String((info && info.name) || '').replace(/\.git$/, '').replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '')
   return NOME.test(n) ? n : null
@@ -608,8 +632,7 @@ async function chatThread(ctx) {
   })
   // A pergunta do Planner (aguarda resposta) não passa pelo canal: entra no fim, como pergunta aberta.
   if (j.status === 'awaiting_answer') {
-    const pergunta = (j.result && (j.result.pergunta || j.result.question)) || 'O Planner fez uma pergunta.'
-    messages.push({ id: 'pergunta-planner', from: 'Planner', kind: 'pergunta', text: String(pergunta), open: true })
+    messages.push({ id: 'pergunta-planner', from: 'Planner', kind: 'pergunta', text: perguntaDoPlanner(j) || 'O Planner fez uma pergunta.', open: true })
   }
   const volta = j.result && j.result.delivery && j.result.delivery.vvpost
   const comVoce = j.result && j.result.assumido
@@ -633,7 +656,11 @@ async function chatThread(ctx) {
     actions.push(DECISOES[1], DECISOES[2])
   }
   if (ASSUMIVEL.includes(j.status)) actions.push({ id: 'assumir', label: 'Assumir no terminal' })
-  if (j.status === 'awaiting_answer') actions.push({ id: 'responder-planner', label: 'Responder ao Planner', primary: true, text: 'required' })
+  if (j.status === 'awaiting_answer') {
+    // Pergunta com opções: um botão por opção responde na hora (o comentário da caixa vai junto); a resposta livre segue.
+    opcoesDaPergunta(j).forEach((o) => actions.push({ id: 'opcao-' + o.letra, label: rotuloOpcao(o), text: 'optional' }))
+    actions.push({ id: 'responder-planner', label: 'Responder ao Planner', primary: true, text: 'required' })
+  }
   if (['queued', 'running', 'paused'].includes(j.status)) actions.push({ id: 'cancelar', label: 'Cancelar', confirm: 'Clique de novo para cancelar' })
   if (['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) actions.push({ id: 'tentar', label: 'Tentar de novo' })
   if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
@@ -689,6 +716,15 @@ async function chatAction(ctx) {
       return decisao({ approved: false, changes: true }).then(() => ({ message: 'Mudança pedida: o Fixer corrige e volta para a revisão.' }))
     }
     if (acao === 'recusar') return decisao({ approved: false }).then(() => ({ message: 'Recusada.' }))
+    const opcao = /^opcao-([a-d])$/.exec(acao || '')
+    if (opcao) {
+      const d = await json(ctx, '/api/jobs/' + a.id)
+      const o = opcoesDaPergunta(d.job).find((x) => x.letra === opcao[1])
+      if (!o) throw Object.assign(new Error('A pergunta mudou: recarregue a conversa.'), { code: 'BAD_PARAMS' })
+      const resposta = `(${o.letra}) ${o.texto}` + (texto ? `\n\n${texto}` : '')
+      await send(ctx, 'POST', `/api/jobs/${a.id}/answer`, { answer: resposta, by: 'vvpost' })
+      return { message: `Resposta enviada ao Planner: (${o.letra}).` }
+    }
     if (acao === 'responder-planner') {
       if (!texto) throw Object.assign(new Error('Escreva a resposta na caixa.'), { code: 'BAD_PARAMS' })
       await send(ctx, 'POST', `/api/jobs/${a.id}/answer`, { answer: texto, by: 'vvpost' })
@@ -963,8 +999,17 @@ async function historyEndpoint(ctx) {
   return { items }
 }
 
+/** A pergunta do Planner para a Console: o texto e as opções, lidos como no balão. */
+async function pergunta(ctx) {
+  const id = Number((ctx.params || {}).job)
+  if (!Number.isInteger(id)) throw Object.assign(new Error('pergunta: job é obrigatório'), { code: 'BAD_PARAMS' })
+  const d = await json(ctx, '/api/jobs/' + id)
+  return { texto: perguntaDoPlanner(d.job), opcoes: opcoesDaPergunta(d.job) }
+}
+
 const METODOS = {
   aoVivo,
+  pergunta,
   explorer,
   trazer,
   trazerPrincipal,
@@ -988,6 +1033,9 @@ module.exports = {
   PEDEM_ALGUEM,
   esquecerVistas,
   aoVivo,
+  pergunta,
+  opcoesDaPergunta,
+  perguntaDoPlanner,
   explorer,
   nomeDoRepo,
   pages: {
