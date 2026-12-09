@@ -36,6 +36,15 @@ esteira aprendeu) e o **Índice do código**, só leitura, com o workspace abert
   contexto.
 - A barra de status mostra "VVBuilder: N esperam você", "N rodando", "livre" ou "sem worker".
 
+## Histórico e Catálogo
+
+- Os cenários que o VVBuilder roda no gate do contrato de cada job entram no **Histórico** do VVPost, uma execução por
+  rodada de gates, com o selo e o filtro **VVBuilder** ao lado de Agente. O inspector diz "Rodado pelo VVBuilder,
+  job #12" e abre a conversa do job no chat do balão. São lidos com o Histórico aberto, no máximo a cada minuto.
+- No **Catálogo**, a aba **História** de cada endpoint mostra as execuções do Histórico que passaram por ele (as do
+  VVBuilder também) e as execuções do VVBuilder que mexeram nele: as que rodaram cenários dele e as pedidas nele pelo
+  botão direito, com o estado de agora e o link para o chat.
+
 ## Console
 
 O módulo **VVBuilder** (em Integrações) continua com Execuções, Ao vivo, Projetos, Uso e custo e **Achados** (os testes
@@ -52,6 +61,6 @@ A página precisa do conector `vvbuilder` no workspace:
   e a baseUrl do orquestrador.
 
 Sem o conector, nada faz requisição. Cada chamada passa pelo VVPost, com a baseUrl e a auth do conector. As permissões
-do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu e status.
+do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu, status e Histórico.
 
-Precisa do VVPost 0.5.7 ou mais novo.
+Precisa do VVPost 0.5.8 ou mais novo.
