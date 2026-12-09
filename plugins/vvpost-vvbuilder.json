@@ -153,6 +153,20 @@
           "console"
         ]
       }
+    },
+    {
+      "version": "0.9.0",
+      "commit": "cc06b6e18c7de562498ba2170045b18612682760",
+      "path": "official/vvpost-vvbuilder",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.8",
+      "artifactSha256": "0cba5a60e8bf1947a7eb5d0be9042dd56d1880276c45ca00bd66bedbee5657e7",
+      "contributes": {
+        "pages": [
+          "console"
+        ]
+      }
     }
   ]
 }
