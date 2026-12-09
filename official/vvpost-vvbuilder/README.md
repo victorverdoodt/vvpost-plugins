@@ -55,6 +55,11 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
 - Na Console, a execução entregue que não volta ao workspace diz onde os arquivos ficaram (repositório, branch e PR),
   já que o Explorador mostra só a pasta aberta. Os Eventos se atualizam sem perder a rolagem (colados no fim, se
   estavam no fim) nem o comentário que você está digitando.
+- A pergunta do Planner aparece com o texto e, quando ela traz opções ("(a) …; (b) …" ou uma por linha), um botão por
+  opção, no balão e na Console: o botão responde na hora, com o comentário da caixa junto; a resposta livre continua.
+- Na Instalação, depois de atualizar o plugin, um aviso quando a pilha ainda roda as imagens da versão anterior
+  (VVPost 0.5.12-beta ou mais novo), com o botão de subir de novo. O ao vivo se atualiza a cada 10 s e o balão a cada
+  15 s, dentro do limite de requisições por minuto da página.
 - Ações conforme o estado: revisar no painel Git, aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
   novo, **Assumir no terminal** e **Trazer a branch**; na conversa, virar execução e encerrar. Recusar, cancelar,
   encerrar e aprovar sem ter lido o diff pedem um segundo clique.

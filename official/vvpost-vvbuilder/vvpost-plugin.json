@@ -87,7 +87,8 @@
           "refreshSeconds": 20
         },
         "chat": {
-          "title": "VVBuilder"
+          "title": "VVBuilder",
+          "refreshSeconds": 15
         },
         "docs": {
           "title": "VVBuilder"

@@ -698,6 +698,45 @@ test('chat.threads: workspace fora do Git e balão vazio ganha o passo que expli
   assert.equal(comLista.setup.find((s) => s.id === 'repositorio'), undefined)
 })
 
+test('chat.thread: a pergunta do Planner gravada como objeto ({text, asked, pacote}) aparece pelo texto', async () => {
+  const texto = 'Este job parte de qual base? (a) integrar antes; (b) montar sobre o job #1; (c) do zero.'
+  const c = ctx({
+    '/api/jobs/9': { job: { id: 9, title: 'Etiquetas', status: 'awaiting_answer', repo: 'demo-api', result: { question: { text: texto, asked: 1, pacote: {} } } } },
+    '/api/jobs/9/canal': []
+  }, 'chat.thread', { id: 'job:9' })
+  const v = await plugin.pages.console.call(c)
+  const p = v.messages.find((m) => m.id === 'pergunta-planner')
+  assert.equal(p.text, texto)
+  // E na Console, a mesma leitura.
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  assert.doesNotMatch(html, /el\('pre', \{\}, \(j\.result && \(j\.result\.pergunta \|\| j\.result\.question\)\) \|\| ''\)/)
+})
+
+test('pergunta do Planner: opções do texto corrido viram botões no balão e respondem com a opção', async () => {
+  const texto = 'Decisão: este job parte de qual base? (a) integrar antes `vvbuilder/job-1` em `main`; (b) montar este job sobre `origin/vvbuilder/job-1` agora; ou (c) criar a API do zero sobre `main`.'
+  const job = { id: 4, title: 'Etiquetas', status: 'awaiting_answer', repo: 'demo-api', result: { question: { text: texto, asked: 1, pacote: { pergunta: texto, opcoes: [] } } } }
+  assert.deepEqual(plugin.opcoesDaPergunta(job).map((o) => o.letra), ['a', 'b', 'c'])
+  assert.equal(plugin.opcoesDaPergunta(job)[1].texto, 'montar este job sobre `origin/vvbuilder/job-1` agora')
+  // As do pacote (uma por linha) valem primeiro.
+  assert.deepEqual(plugin.opcoesDaPergunta({ result: { question: { text: 'x', pacote: { opcoes: ['sim', 'não'] } } } }).map((o) => o.texto), ['sim', 'não'])
+  assert.deepEqual(plugin.opcoesDaPergunta({ result: { question: 'Qual o nome?' } }), [])
+  const respostas = { '/api/jobs/4': { job }, '/api/jobs/4/canal': [], '/api/jobs/4/answer': {} }
+  const v = await plugin.pages.console.call(ctx(respostas, 'chat.thread', { id: 'job:4' }))
+  assert.deepEqual(v.actions.filter((a) => a.id.startsWith('opcao-')).map((a) => a.id), ['opcao-a', 'opcao-b', 'opcao-c'])
+  assert.ok(v.actions.every((a) => a.label.length <= 60))
+  const c = ctx(respostas, 'chat.action', { id: 'job:4', action: 'opcao-b', text: 'o PR fica dependente' })
+  const r = await plugin.pages.console.call(c)
+  assert.match(r.message, /\(b\)/)
+  const enviado = c.pedidos.find((p) => p.url === '/api/jobs/4/answer')
+  assert.equal(enviado.body.answer, '(b) montar este job sobre `origin/vvbuilder/job-1` agora\n\no PR fica dependente')
+  // A Console lê o mesmo pelo método pergunta.
+  const q = await plugin.pages.console.call(ctx(respostas, 'pergunta', { job: 4 }))
+  assert.equal(q.texto, texto)
+  assert.equal(q.opcoes.length, 3)
+})
+
 // ---- Comandos da CLI e do MCP (contributes.commands) ---------------------------------------------------------------
 
 const fs = require('node:fs')

@@ -255,9 +255,16 @@ async function execucao(main, id) {
         el('button', { class: 'act', onclick: () => decidir(id, { approved: false, note: nota.value }) }, 'Recusar'))))
   }
   if (j.status === 'awaiting_answer') {
-    const resp = el('textarea', { placeholder: 'Resposta ao Planner', 'aria-label': 'Resposta' })
-    acoes.push(el('div', { class: 'card' }, el('b', {}, 'O Planner fez uma pergunta.'), el('pre', {}, (j.result && (j.result.pergunta || j.result.question)) || ''), resp,
-      el('button', { class: 'act primary', onclick: async () => { if (await post(`/api/jobs/${id}/answer`, { answer: resp.value }).catch(falha)) mostrar('execucoes', id) } }, 'Responder')))
+    // O texto e as opções vêm do plugin (o orquestrador grava a pergunta como {text, pacote}): um botão por opção
+    // responde na hora, com o que estiver na caixa junto; a resposta livre segue no Responder.
+    const q = await vvpost.call('pergunta', { job: id }).catch(() => ({ texto: '', opcoes: [] }))
+    const resp = el('textarea', { placeholder: 'Resposta ao Planner (ou um comentário junto da opção)', 'aria-label': 'Resposta' })
+    const responder = async (texto) => { if (await post(`/api/jobs/${id}/answer`, { answer: texto }).catch(falha)) mostrar('execucoes', id) }
+    acoes.push(el('div', { class: 'card' }, el('b', {}, 'O Planner fez uma pergunta.'), el('pre', {}, q.texto || ''),
+      q.opcoes.length ? el('div', { class: 'row' }, q.opcoes.map((o) => el('button', { class: 'act', title: o.texto,
+        onclick: () => responder(`(${o.letra}) ${o.texto}` + (resp.value.trim() ? `\n\n${resp.value.trim()}` : '')) }, `(${o.letra}) ${o.texto.length > 70 ? o.texto.slice(0, 69) + '…' : o.texto}`))) : null,
+      resp,
+      el('button', { class: 'act primary', onclick: () => resp.value.trim() ? responder(resp.value) : aviso('Escreva a resposta na caixa ou escolha uma opção.') }, 'Responder')))
   }
   const ativo = ['queued', 'running', 'awaiting_approval', 'awaiting_answer'].includes(j.status)
   const fim = ['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)
@@ -321,11 +328,12 @@ async function aoVivo(main) {
         el('div', {}, d.workers.length ? d.workers.map((w) => el('div', {}, el('span', { class: w.online ? 'ok' : 'muted' }, w.online ? '● ' : '○ '), w.name, el('span', { class: 'muted' }, ' visto ' + quando(w.last_seen))))
           : el('p', { class: 'muted' }, 'Nenhum worker conectado. Suba a pilha com ./setup.sh --local.')),
         el('div', { class: 'row' }, d.agentes.map((a) => el('span', { class: 'pill ' + (a.pronto ? 'ok' : 'muted'), title: a.nota || '' }, a.label || a.id)))),
-      el('p', { class: 'muted' }, 'Atualiza a cada 4 s.'))
+      el('p', { class: 'muted' }, 'Atualiza a cada 10 s.'))
   }
   await desenhar()
-  // 4 s, abaixo dos 5 s em que o orquestrador fecha a conexão parada: a leitura reaproveita a conexão antes de ela cair.
-  repetir(async () => { if (aba === 'aovivo') await desenhar() }, 4000)
+  // 10 s: a página divide com o balão, o Explorador e a barra de status o limite de 120 requisições por minuto do VVPost,
+  // e o ao vivo pede três. A conexão que o orquestrador fecha depois de 5 s parada cai no repetir, que tenta de novo uma vez.
+  repetir(async () => { if (aba === 'aovivo') await desenhar() }, 10000)
 }
 
 // ---- Início ------------------------------------------------------------------------------------------------------
@@ -717,6 +725,14 @@ async function instalacao(main) {
   botoes.append(acao(rodando ? 'Subir de novo' : 'Subir', () => vvpost.containers.up(), !rodando))
   if (rodando) botoes.append(acao('Parar', () => vvpost.containers.stop()))
   if (st.configured) botoes.append(acao('Remover (mantém os dados)', () => vvpost.containers.down()))
+  // O plugin foi atualizado e a pilha segue nas imagens de antes (VVPost 0.5.12 ou mais novo marca outdated): as execuções
+  // rodam a versão anterior até subir de novo.
+  const antigas = st.services.filter((x) => x.outdated)
+  if (antigas.length && !ocupado) {
+    partes.push(el('div', { class: 'card' }, el('b', { class: 'warn' }, 'A pilha roda as imagens da versão anterior do plugin.'),
+      el('p', {}, `${antigas.map((x) => `${x.name} (${x.image})`).join(', ')}. As execuções usam essa versão até você subir de novo, o que baixa as imagens novas.`),
+      el('div', { class: 'row' }, acao('Subir de novo com as imagens novas', () => vvpost.containers.up(), true))))
+  }
   partes.push(el('div', { class: 'card' }, el('b', {}, 'Orquestrador, worker e banco'),
     el('p', { class: 'muted' }, `Projeto ${spec.project}` + (st.url ? ` · ${st.url}` : spec.port ? ` · porta ${spec.port} (ou a próxima livre)` : '')),
     el('details', {}, el('summary', { class: 'muted' }, 'Imagens'), el('ul', {}, spec.images.map((i) => el('li', {}, el('code', {}, i))))),
