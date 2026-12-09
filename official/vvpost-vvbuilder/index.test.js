@@ -736,3 +736,71 @@ test('pergunta do Planner: opções do texto corrido viram botões no balão e r
   assert.equal(q.texto, texto)
   assert.equal(q.opcoes.length, 3)
 })
+
+// ---- Comandos da CLI e do MCP (contributes.commands) ---------------------------------------------------------------
+
+const fs = require('node:fs')
+const path = require('node:path')
+
+function cmd(respostas, args) {
+  const c = ctx(respostas)
+  return Object.assign(c, { args })
+}
+
+test('comandos: cada item do manifesto tem o run, e o run só existe para o que o manifesto declara', () => {
+  const manifesto = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
+  const nomes = manifesto.contributes.commands.items.map((c) => c.name)
+  assert.deepEqual(Object.keys(plugin.commands).sort(), [...nomes].sort())
+  for (const n of nomes) assert.equal(typeof plugin.commands[n].run, 'function', n)
+  const acesso = Object.fromEntries(manifesto.contributes.commands.items.map((c) => [c.name, c.access]))
+  assert.deepEqual([acesso.aprovar, acesso.recusar, acesso.cancelar, acesso.jobs], ['destructive', 'destructive', 'destructive', 'read'])
+})
+
+test('jobs: o grupo vira os estados na query, e o texto tem uma linha por execução', async () => {
+  const c = cmd({ '/api/jobs/page': { rows: [{ id: 3, status: 'awaiting_approval', title: 'Filtro', repo: 'demo' }], total: 1 } }, { status: 'esperam', limite: 5 })
+  const r = await plugin.commands.jobs.run(c)
+  assert.match(c.urls[0], /size=5&status=awaiting_approval,awaiting_answer,awaiting_production$/)
+  assert.match(r.text, /^#3 {2}aguarda aprovação\s+Filtro {2}\(demo\)$/)
+  assert.deepEqual(r.execucoes[0], { id: 3, titulo: 'Filtro', estado: 'awaiting_approval', rotulo: 'aguarda aprovação', repo: 'demo', passo: null, atualizado: null })
+})
+
+test('job: a pergunta do Planner e o comando para responder; --eventos traz o canal', async () => {
+  const c = cmd(
+    {
+      '/api/jobs/9': { job: { id: 9, status: 'awaiting_answer', title: 'Cupom', repo: 'demo', result: { pergunta: 'Desconto em % ou R$?' } } },
+      '/api/jobs/9/canal': [{ de: 'planner', tipo: 'pergunta', texto: 'Desconto em % ou R$?', criado_em: 'x' }]
+    },
+    { id: 9, eventos: true }
+  )
+  const r = await plugin.commands.job.run(c)
+  assert.equal(r.pergunta, 'Desconto em % ou R$?')
+  assert.match(r.text, /vvpost vvbuilder responder 9 --texto/)
+  assert.equal(r.mensagens.length, 1)
+})
+
+test('aprovar, pedir mudança e recusar mandam a decisão; pedir mudança sem comentário falha antes', async () => {
+  const c = cmd({ '/api/jobs/4/decision': { ok: true } }, { id: 4, nota: 'ok' })
+  assert.equal((await plugin.commands.aprovar.run(c)).text, '#4: aprovada.')
+  assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/jobs/4/decision', body: { by: 'vvpost-cli', note: 'ok', approved: true } })
+  const m = cmd({ '/api/jobs/4/decision': {} }, { id: 4, comentario: 'falta o teste' })
+  await plugin.commands['pedir-mudanca'].run(m)
+  assert.deepEqual(m.pedidos[0].body, { by: 'vvpost-cli', note: 'falta o teste', approved: false, changes: true })
+  await assert.rejects(plugin.commands['pedir-mudanca'].run(cmd({}, { id: 4 })), /precisa do --comentario/)
+  const x = cmd({ '/api/jobs/4/decision': {} }, { id: 4 })
+  await plugin.commands.recusar.run(x)
+  assert.deepEqual(x.pedidos[0].body, { by: 'vvpost-cli', note: '', approved: false })
+})
+
+test('pedir: usa o único repositório; com vários, pede --repo; --conversar abre conversa', async () => {
+  const c = cmd({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 21 } }, { texto: 'Adicionar filtro por status\nna listagem' })
+  const r = await plugin.commands.pedir.run(c)
+  assert.equal(r.id, 21)
+  assert.deepEqual(c.pedidos[1].body, { title: 'Adicionar filtro por status', issue: 'Adicionar filtro por status\nna listagem\n\nPedido pela CLI do VVPost.', repo: 'demo' })
+  await assert.rejects(plugin.commands.pedir.run(cmd({ '/api/repos': [{ name: 'a' }, { name: 'b' }] }, { texto: 'x' })), /--repo: a, b/)
+  const v = cmd({ '/api/conversas': { id: 2 } }, { texto: 'Como funciona o login?', repo: 'demo', conversar: true })
+  assert.equal((await plugin.commands.pedir.run(v)).conversa, 2)
+})
+
+test('erro do orquestrador chega em texto claro ao comando', async () => {
+  await assert.rejects(plugin.commands.cancelar.run(cmd({}, { id: 99 })), (err) => err.code === 'HTTP_404' && /não achou/.test(err.message))
+})
