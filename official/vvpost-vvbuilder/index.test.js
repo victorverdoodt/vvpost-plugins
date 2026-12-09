@@ -1127,11 +1127,14 @@ test('chat.thread: o agora da execução rodando, com os arquivos escritos, e s�
       return [
         { id: 10, at: '2026-12-09T20:50:00Z', text: '[claude] → Write /data/work/job-2/repo/src/app.js' },
         { id: 11, at: '2026-12-09T20:50:05Z', text: '[claude] → Edit /data/work/job-2/repo/test/tasks.test.js' },
-        { id: 12, at: '2026-12-09T20:50:06Z', text: '[claude] ← erro: nada' }
+        { id: 12, at: '2026-12-09T20:50:06Z', text: '[claude] ← erro: nada' },
+        { id: 14, at: '2026-12-09T20:50:07Z', text: '$ claude -p Você é o Coder --output-format stream-json' },
+        { id: 15, at: '2026-12-09T20:50:07Z', text: '[sandbox] contêiner do job criado' },
+        { id: 16, at: '2026-12-09T20:50:08Z', text: '[claude] sessão abc com claude-opus-5-5' }
       ]
     }
-    assert.match(url, /after=12$/)
-    return [{ id: 13, at: '2026-12-09T20:50:09Z', text: '[claude] → Bash node --test' }]
+    assert.match(url, /after=16$/)
+    return [{ id: 17, at: '2026-12-09T20:50:09Z', text: '[claude] → Bash node --test' }]
   }
   const respostas = {
     '/api/jobs/2': { job: { id: 2, title: 'API de tarefas', status: 'running', current_step: 'code', repo: 'x' }, tasks: [{ key: 'code', status: 'running', claimed_at: '2026-12-09T20:49:00Z' }] },
