@@ -60,7 +60,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const keys = rawPublicKeys(edKey, pqKey)
   const done = []
   const errors = []
-  for (const id of existsSync(values.dir) ? readdirSync(values.dir).sort() : []) {
+  const ids = existsSync(values.dir) ? readdirSync(values.dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort() : []
+  for (const id of ids) {
     for (const file of readdirSync(join(values.dir, id)).filter((f) => f.endsWith('.sig.json')).sort()) {
       const path = join(values.dir, id, file)
       const result = coassinar(JSON.parse(readFileSync(path, 'utf8')), pqKey, keys)
