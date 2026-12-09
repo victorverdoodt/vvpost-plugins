@@ -35,6 +35,9 @@ mkdirSync(out, { recursive: true })
 writeFileSync(join(out, 'index.json'), bytes)
 if (existsSync('signatures')) cpSync('signatures', join(out, 'signatures'), { recursive: true })
 writeFileSync(join(out, '.nojekyll'), '')
+// A matriz noturna (compat.json, da compatibilidade.yml) vai ao lado do index.json, fora dele: o VVPost lê à parte
+// para o selo "testado com", e o índice assinado segue valendo nas versões que não conhecem o campo.
+if (existsSync('compat.json')) cpSync('compat.json', join(out, 'compat.json'))
 
 // O README de cada versão não retirada (readmes/<id>/<versão>.md), para o detalhe do plugin no app.
 if (!values['no-readmes']) {

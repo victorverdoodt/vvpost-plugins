@@ -1,0 +1,115 @@
+name: Compatibilidade
+
+# Toda noite: monta a versão mais nova de cada plugin e carrega num processo isolado, como o app carrega, contra a
+# release atual do VVPost e contra a próxima (a main), com `vvpost plugin index compat`. O resultado vai para o
+# compat.json, que o Publicar põe ao lado do index.json: o VVPost mostra "testado com o VVPost X" e avisa o que quebra na
+# próxima. O que a main quebra e a release carrega vira uma issue aqui, citando o autor, antes da release.
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compatibilidade
+  cancel-in-progress: false
+
+jobs:
+  sonda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [release, next]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Versão do VVPost
+        id: ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          if [ "$CHANNEL" = "release" ]; then
+            echo "ref=$(gh api repos/victorverdoodt/vvpost-community/releases/latest --jq .tag_name)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=main" >> "$GITHUB_OUTPUT"
+          fi
+      - name: CLI do VVPost
+        env:
+          VVPOST_REF: ${{ steps.ref.outputs.ref }}
+        run: |
+          git clone --depth 1 --branch "$VVPOST_REF" https://github.com/victorverdoodt/vvpost-community "$RUNNER_TEMP/vvpost"
+          cd "$RUNNER_TEMP/vvpost"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+      - name: Montar e carregar os plugins
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          # A release que ainda não tem o compat não gera rodada; o canal fica com a anterior.
+          node "$RUNNER_TEMP/vvpost/out/main/cli.js" plugin index compat . --channel "$CHANNEL" --json - > "rodada-$CHANNEL.json" || true
+          node -e "JSON.parse(require('fs').readFileSync('rodada-$CHANNEL.json','utf8'))" || rm -f "rodada-$CHANNEL.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rodada-${{ matrix.channel }}
+          path: rodada-${{ matrix.channel }}.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publicar:
+    needs: sonda
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rodada-*
+          merge-multiple: true
+          path: rodadas
+      - name: Gravar o compat.json
+        id: gravar
+        run: |
+          node scripts/compat.mjs merge compat.json rodadas/*.json
+          if git diff --quiet -- compat.json && git ls-files --error-unmatch compat.json >/dev/null 2>&1; then
+            echo "mudou=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "vvpost-plugins[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add compat.json
+          git commit -m "Compatibilidade: rodada noturna"
+          git push
+          echo "mudou=true" >> "$GITHUB_OUTPUT"
+      - name: Publicar o índice com o selo
+        if: steps.gravar.outputs.mudou == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publicar.yml --ref main
+      - name: Issues do que a próxima versão quebra
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/compat.mjs issues compat.json "$RUNNER_TEMP/issues"
+          for titulo in "$RUNNER_TEMP"/issues/*.title; do
+            [ -e "$titulo" ] || continue
+            TITULO=$(cat "$titulo")
+            if gh issue list --state open --search "\"$TITULO\" in:title" --json number --jq '.[0].number' | grep -q .; then
+              echo "já aberta: $TITULO"
+              continue
+            fi
+            gh issue create --title "$TITULO" --body-file "${titulo%.title}.md"
+          done
