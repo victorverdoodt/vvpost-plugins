@@ -84,7 +84,7 @@
         "icon": "hammer",
         "explorer": {
           "title": "VVBuilder",
-          "refreshSeconds": 20
+          "refreshSeconds": 30
         },
         "chat": {
           "title": "VVBuilder",
@@ -97,7 +97,7 @@
           "label": "Pedir ao VVBuilder"
         },
         "status": {
-          "refreshSeconds": 20
+          "refreshSeconds": 30
         },
         "history": {
           "label": "VVBuilder",

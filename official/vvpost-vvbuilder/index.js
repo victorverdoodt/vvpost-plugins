@@ -47,10 +47,31 @@ function erroHttp(method, url, r) {
   return err
 }
 
-async function json(ctx, url) {
-  const r = await ctx.http.send({ method: 'GET', url })
-  if (r.status >= 400) throw erroHttp('GET', url, r)
-  return r.json()
+// Leituras compartilhadas: o Explorador, o balão, a barra de status, o histórico e a página leem as mesmas filas do
+// orquestrador a cada poucos segundos, e o VVPost limita a 120 requisições por minuto tudo o que o plugin faz. A mesma
+// leitura dentro de LEITURA_MS (ou a que ainda está em voo) é reaproveitada; qualquer escrita (send) esquece tudo.
+const LEITURA_MS = 5000
+const leituras = new Map()
+// Os testes trocam as respostas entre uma chamada e outra: neles a validade é zero (_validade(0)), menos no que testa isto.
+let escala = 1
+function esquecerLeituras() {
+  leituras.clear()
+}
+
+async function json(ctx, url, validadeMs = LEITURA_MS) {
+  const agora = Date.now()
+  const guardada = leituras.get(url)
+  if (guardada && guardada.ate > agora) return guardada.valor
+  validadeMs *= escala
+  const valor = (async () => {
+    const r = await ctx.http.send({ method: 'GET', url })
+    if (r.status >= 400) throw erroHttp('GET', url, r)
+    return r.json()
+  })()
+  leituras.set(url, { ate: agora + validadeMs, valor })
+  // A falha não fica guardada: a próxima leitura tenta de novo.
+  valor.catch(() => { if (leituras.get(url)?.valor === valor) leituras.delete(url) })
+  return valor
 }
 
 /** O quadro do ao vivo: workers e agentes, o que está rodando e o que espera alguém. */
@@ -168,6 +189,7 @@ const nomeDoRepo = (info) => {
 }
 
 async function send(ctx, method, url, body) {
+  esquecerLeituras()
   const r = await ctx.http.send({ method, url, ...(body !== undefined && { headers: [{ name: 'content-type', value: 'application/json' }], body: JSON.stringify(body) }) })
   if (r.status >= 400) throw erroHttp(method, url, r)
   if (!r.body) return null
@@ -269,6 +291,8 @@ function notaDoProjeto(d) {
  * Cadastra o repositório do destino no VVBuilder (o mesmo nome devolve o que existe) e diz o que falta mandar; null sem
  * Git. Num Git sem nenhum commit, o VVBuilder começa o repositório (vazio) e o workspace traz a principal dele.
  */
+const cadastrados = new Map()
+
 async function repositorio(ctx, destino = destinoDe(ctx.params)) {
   if (!destino || !destino.nome || !destino.info) return null
   const info = destino.info
@@ -287,7 +311,13 @@ async function repositorio(ctx, destino = destinoDe(ctx.params)) {
     }
   }
   const principal = info.defaultBranch || info.branch || 'main'
-  await send(ctx, 'POST', '/api/repos/vvpost', { name: nome, default_branch: principal, ...(info.remote && { remote: info.remote }), ...(!info.head && { vazio: true }) })
+  // O cadastro é idempotente: com o mesmo corpo, uma vez a cada 10 min basta (o Explorador passa aqui a cada volta).
+  const cadastro = { name: nome, default_branch: principal, ...(info.remote && { remote: info.remote }), ...(!info.head && { vazio: true }) }
+  const chave = JSON.stringify(cadastro)
+  if (!(cadastrados.get(chave) > Date.now())) {
+    await send(ctx, 'POST', '/api/repos/vvpost', cadastro)
+    cadastrados.set(chave, Date.now() + 600000 * escala)
+  }
   const estado = await json(ctx, `/api/repos/${encodeURIComponent(nome)}/vvpost`)
   const url = `/api/repos/${encodeURIComponent(nome)}/vvpost`
   // O repositório já cadastrado recebe só a branch principal dele, mesmo com outra branch aberta no workspace.
@@ -437,7 +467,8 @@ async function explorerDoVVBuilder(ctx) {
       // O job que parou nos gates ou falhou vai para o terminal da pessoa (assumir), e volta à esteira de lá.
       if (ASSUMIVEL.includes(j.status)) return { ...item, action: { label: 'Assumir no terminal', method: 'assumir', params: { job: j.id } } }
       if (j.status !== 'delivered' && j.status !== 'done') return item
-      const d = await json(ctx, '/api/jobs/' + j.id).catch(() => null)
+      // A entrega terminada não muda: o detalhe dela vale 5 min (a lista de terminadas já relê a cada volta).
+      const d = await json(ctx, '/api/jobs/' + j.id, 300000).catch(() => null)
       const volta = d && d.job && d.job.result && d.job.result.delivery && d.job.result.delivery.vvpost
       if (!volta) return item
       const destino = destinoDoRepo(ctx.params, j.repo || (d.job && d.job.repo))
@@ -1255,6 +1286,9 @@ const METODOS = {
 const COMANDOS = require('./comandos')({ json, send, status, ROTULO })
 
 module.exports = {
+  /** Para os testes: cada um começa sem leituras guardadas. */
+  _esquecer: () => { esquecerLeituras(); cadastrados.clear() },
+  _validade: (fator) => { escala = fator },
   commands: COMANDOS,
   PEDEM_ALGUEM,
   doGitHub,

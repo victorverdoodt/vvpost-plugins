@@ -123,7 +123,7 @@ decisão. As notas pedem o VVPost com notas na revisão e o vvbuilder-community 
 
 ## Explorador
 
-A seção **VVBuilder**, relida a cada 20 s. Com a pilha parada ou reiniciando, ela mostra um nó só, **VVBuilder fora do ar**, que abre a aba Instalação (em vez do erro de rede em vermelho), e volta sozinha quando o orquestrador responde:
+A seção **VVBuilder**, relida a cada 30 s. Com a pilha parada ou reiniciando, ela mostra um nó só, **VVBuilder fora do ar**, que abre a aba Instalação (em vez do erro de rede em vermelho), e volta sozinha quando o orquestrador responde:
 
 - **o repositório**: o workspace aberto já é o repositório do VVBuilder. O plugin cadastra e manda os commits da branch
   principal com o Git da sua máquina (sem GitHub), e de novo quando ela anda. Debaixo dele, a **principal** do
@@ -215,7 +215,11 @@ A página precisa do conector `vvbuilder` no workspace:
 - ou importar o contrato `vvpost/openapi/vvbuilder.json` do vvbuilder-community no seu workspace, com o id `vvbuilder`
   e a baseUrl do orquestrador.
 
-Sem o conector, nada faz requisição. Cada chamada passa pelo VVPost, com a baseUrl e a auth do conector. As permissões
+Sem o conector, nada faz requisição. Cada chamada passa pelo VVPost, com a baseUrl e a auth do conector. O VVPost aceita
+até 120 requisições por minuto de cada plugin, somando a Console, o balão, o Explorador e a barra de status. Por isso as
+superfícies dividem as mesmas leituras: a mesma URL lida há menos de 5 s não volta ao orquestrador, o detalhe de uma
+entrega terminada fica guardado por 5 min e o cadastro do repositório por 10 min. Qualquer ação (aprovar, pedir, cancelar)
+esquece o que estava guardado, para a tela seguinte já mostrar o estado novo. As permissões
 do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu, status e Histórico.
 
 Precisa do VVPost 0.5.9 ou mais novo (a instalação pelo VVPost, o painel Git com revisão e as execuções no Histórico) e do VVBuilder community com a prévia da execução.
