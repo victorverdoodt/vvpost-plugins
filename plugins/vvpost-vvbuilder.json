@@ -321,6 +321,20 @@
           "console"
         ]
       }
+    },
+    {
+      "version": "0.15.1",
+      "commit": "2e91d12eb2f8f9ca296dccfcd2383a29891a23b4",
+      "path": "official/vvpost-vvbuilder",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.12-beta",
+      "artifactSha256": "236a3d3c67a924b9d43b8e79ee86942da2cfc041920f252b1db56bb9a9d134ee",
+      "contributes": {
+        "pages": [
+          "console"
+        ]
+      }
     }
   ]
 }
