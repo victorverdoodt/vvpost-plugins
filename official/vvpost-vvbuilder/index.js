@@ -111,6 +111,8 @@ async function explorer(ctx) {
   const entregas = await Promise.all(
     (terminadas.rows || []).map(async (j) => {
       const item = job(j)
+      // O job que parou nos gates ou falhou vai para o terminal da pessoa (assumir), e volta à esteira de lá.
+      if (ASSUMIVEL.includes(j.status)) return { ...item, action: { label: 'Assumir no terminal', method: 'assumir', params: { job: j.id } } }
       if (j.status !== 'delivered' && j.status !== 'done') return item
       const d = await json(ctx, '/api/jobs/' + j.id).catch(() => null)
       const volta = d && d.job && d.job.result && d.job.result.delivery && d.job.result.delivery.vvpost
@@ -145,6 +147,27 @@ async function explorer(ctx) {
   // Com outra branch aberta, o head local não diz nada da principal: o app confere (since igual ao head não manda nada).
   if (repo && !repo.erro && (repo.estado.head !== repo.info.head || repo.info.branch !== repo.principal)) out.sync = repo.sync
   return out
+}
+
+// ---- Assumir no terminal ------------------------------------------------------------------------------------------
+// O job parado (nos gates, que falhou ou que espera aprovação) vai para a máquina da pessoa: o orquestrador marca o job
+// e devolve a linha que ela cola no terminal, na pasta do repositório. O script do orquestrador cria a pasta de trabalho
+// com o checkpoint do job, abre a CLI dela (com o login dela) com o contexto e, no "devolver", manda o que mudou: o job
+// volta nos gates. Enquanto isso, o painel não aprova nem retoma o job.
+
+const ASSUMIVEL = ['gates_failed', 'failed', 'awaiting_approval']
+
+async function assumir(ctx) {
+  const id = Number((ctx.params || {}).job)
+  if (!Number.isInteger(id)) throw Object.assign(new Error('assumir: job é obrigatório'), { code: 'BAD_PARAMS' })
+  const p = await send(ctx, 'POST', `/api/jobs/${id}/assumir`, { por: 'VVPost' })
+  return { message: `O job #${id} está com você. No terminal, na pasta do repositório: ${p.comando}` }
+}
+
+async function soltar(ctx) {
+  const id = Number((ctx.params || {}).job)
+  await send(ctx, 'DELETE', `/api/jobs/${id}/assumir`, { por: 'VVPost' })
+  return { message: `O job #${id} foi solto e ficou como estava.` }
 }
 
 /** "Trazer a branch" de uma entrega: o app traz a branch do job para o repositório (receive), sem trocar a atual. */
@@ -243,7 +266,19 @@ async function chatThread(ctx) {
     messages.push({ id: 'pergunta-planner', from: 'Planner', kind: 'pergunta', text: String(pergunta), open: true })
   }
   const volta = j.result && j.result.delivery && j.result.delivery.vvpost
+  const comVoce = j.result && j.result.assumido
+  if (comVoce) {
+    messages.push({ id: 'assumido', from: 'VVBuilder', kind: 'terminal', text: `Com ${comVoce.por || 'alguém'} no terminal desde ${comVoce.desde || '?'}. Quando terminar, rode \`python3 assumir.py devolver\` na pasta de trabalho: o job volta nos gates com o que mudou.` })
+    return {
+      title: `#${j.id} ${j.title || ''}`.trim(),
+      detail: ['no terminal', j.repo].filter(Boolean).join(' · '),
+      route: 'execucoes/' + j.id,
+      messages,
+      actions: [{ id: 'soltar', label: 'Soltar sem mudar' }]
+    }
+  }
   const actions = []
+  if (ASSUMIVEL.includes(j.status)) actions.push({ id: 'assumir', label: 'Assumir no terminal' })
   if (j.status === 'awaiting_approval') actions.push({ id: 'aprovar', label: 'Aprovar', primary: true, text: 'optional' }, { id: 'pedir-mudanca', label: 'Pedir mudança', text: 'required' }, { id: 'recusar', label: 'Recusar', text: 'optional' })
   if (j.status === 'awaiting_answer') actions.push({ id: 'responder-planner', label: 'Responder ao Planner', primary: true, text: 'required' })
   if (['queued', 'running', 'paused'].includes(j.status)) actions.push({ id: 'cancelar', label: 'Cancelar' })
@@ -306,6 +341,8 @@ async function chatAction(ctx) {
     }
     if (acao === 'cancelar') return send(ctx, 'POST', `/api/jobs/${a.id}/cancel`, { by: 'vvpost' }).then(() => ({ message: 'Cancelada.' }))
     if (acao === 'tentar') return send(ctx, 'POST', `/api/jobs/${a.id}/retry`, {}).then(() => ({ message: 'De volta na fila.' }))
+    if (acao === 'assumir') return assumir({ ...ctx, params: { job: a.id } })
+    if (acao === 'soltar') return soltar({ ...ctx, params: { job: a.id } })
     if (acao === 'trazer') {
       const d = await json(ctx, '/api/jobs/' + a.id)
       const volta = d.job.result && d.job.result.delivery && d.job.result.delivery.vvpost
@@ -425,6 +462,8 @@ const METODOS = {
   'chat.thread': chatThread,
   'chat.send': chatSend,
   'chat.action': chatAction,
+  assumir,
+  soltar,
   docs,
   menu,
   status
