@@ -1,0 +1,38 @@
+{
+  "id": "vvpost-driver-mongodb",
+  "name": "MongoDB",
+  "summary": "Driver do MongoDB (o driver oficial empacotado): find, aggregate e outros comandos com parâmetros :nome no banco do conector, com limite de documentos e dados pessoais mascarados.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md",
+  "license": "Apache-2.0",
+  "categories": [
+    "banco-de-dados"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "1.0.1",
+      "commit": "9610d768a96583480d39c528ce961b66294d37ad",
+      "path": "official/vvpost-driver-mongodb",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "6bbcbbf62b5c2e276e25aec93ca8c40cfc45fdabf664ea2f643c97c5ff75fbd2",
+      "permissions": {
+        "network": [
+          "connector",
+          "config:hosts"
+        ],
+        "connectorCredentials": true
+      },
+      "contributes": {
+        "adapters": [
+          "mongodb"
+        ]
+      }
+    }
+  ]
+}

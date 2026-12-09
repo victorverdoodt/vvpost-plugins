@@ -1,0 +1,37 @@
+{
+  "id": "vvpost-driver-postgres",
+  "name": "Postgres",
+  "summary": "Driver do Postgres (9.6 ou mais novo): consulta SQL com parâmetros :nome no banco do conector, só leitura quando o comando só lê, com limite de linhas e dados pessoais mascarados.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md",
+  "license": "Apache-2.0",
+  "categories": [
+    "banco-de-dados"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "1.2.1",
+      "commit": "9610d768a96583480d39c528ce961b66294d37ad",
+      "path": "official/vvpost-driver-postgres",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "855944dcf19511be05edbb1be92d19093e063e6a7cbf52b95d2930bad46ceb2f",
+      "permissions": {
+        "network": [
+          "connector"
+        ],
+        "connectorCredentials": true
+      },
+      "contributes": {
+        "adapters": [
+          "postgres"
+        ]
+      }
+    }
+  ]
+}

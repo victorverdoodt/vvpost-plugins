@@ -491,7 +491,7 @@ for (const b of document.querySelectorAll('nav button')) b.addEventListener('cli
 let rotaInicial = false
 function abrirRota(rota) {
   const [nome, id] = String(rota).split('/')
-  if (!TELAS[nome]) return mostrar(aba)
+  if (!TELAS[nome] || (nome === 'instalacao' && !temInstalacao())) return mostrar(aba)
   return id ? mostrar(nome, Number(id)) : mostrar(nome)
 }
 if (vvpost.onRoute) vvpost.onRoute(abrirRota)

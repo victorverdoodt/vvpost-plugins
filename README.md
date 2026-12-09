@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="plugins" src="https://img.shields.io/badge/plugins-10-7565f0?style=flat-square" />
+  <img alt="plugins" src="https://img.shields.io/badge/plugins-15-7565f0?style=flat-square" />
   <img alt="authors" src="https://img.shields.io/badge/authors-1-7565f0?style=flat-square" />
   <a href="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml"><img alt="index" src="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml/badge.svg" /></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square" /></a>
@@ -21,7 +21,7 @@
 
 ## Contents
 
-- [⭐ Official](#-official) (10)
+- [⭐ Official](#-official) (15)
 - [How it works](#how-it-works)
 - [Submit a plugin](#submit-a-plugin)
 
@@ -49,8 +49,18 @@ _Maintained by the VVPost team in [`official/`](official), built and signed by t
   `v2.2.1` · 🔒 ✍️ · Apache-2.0
 - **[Extrator Ruby](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** by [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites p  
   `v2.2.1` · 🔒 ✍️ · Apache-2.0
+- **[MongoDB](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md)** by [@victorverdoodt](https://github.com/victorverdoodt): Driver do MongoDB (o driver oficial empacotado): find, aggregate e outros comandos com parâmetros :nome no banco do conector, com limite de documentos e dados pessoais mascarados.  
+  `v1.0.1` · 🌐 🔑 ✍️ · Apache-2.0
+- **[MySQL e MariaDB](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md)** by [@victorverdoodt](https://github.com/victorverdoodt): Driver do MySQL e do MariaDB: consulta SQL com parâmetros :nome no banco do conector, só leitura quando o comando só lê, com limite de linhas e dados pessoais mascarados.  
+  `v1.0.1` · 🌐 🔑 ✍️ · Apache-2.0
+- **[Oracle](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md)** by [@victorverdoodt](https://github.com/victorverdoodt): Driver do Oracle (node-oracledb no modo thin, sem Instant Client): consulta SQL com parâmetros :nome no banco do conector, com limite de linhas e dados pessoais mascarados.  
+  `v1.0.1` · 🌐 🔑 ✍️ · Apache-2.0
+- **[Postgres](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md)** by [@victorverdoodt](https://github.com/victorverdoodt): Driver do Postgres (9.6 ou mais novo): consulta SQL com parâmetros :nome no banco do conector, só leitura quando o comando só lê, com limite de linhas e dados pessoais mascarados.  
+  `v1.2.1` · 🌐 🔑 ✍️ · Apache-2.0
+- **[SQL Server](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md)** by [@victorverdoodt](https://github.com/victorverdoodt): Driver do SQL Server: consulta SQL com parâmetros :nome no banco do conector, só leitura quando o comando só lê, com limite de linhas e dados pessoais mascarados.  
+  `v1.0.1` · 🌐 🔑 ✍️ · Apache-2.0
 - **[VVBuilder](https://github.com/victorverdoodt/vvbuilder-community)** by [@victorverdoodt](https://github.com/victorverdoodt): Liga o VVBuilder community ao VVPost: chat das execuções no balão, esteira no Explorador, regras nos Documentos, "Pedir ao VVBuilder", estado na barra de status e os gates no Histórico.  
-  `v0.7.0` · 🔒 ✍️ · Apache-2.0
+  `v0.10.0` · 🔒 ✍️ · Apache-2.0
 
 ## How it works
 

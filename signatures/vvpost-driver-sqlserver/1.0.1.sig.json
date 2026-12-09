@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "algorithm": "ed25519",
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "plugin": {
+    "id": "vvpost-driver-sqlserver",
+    "version": "1.0.1"
+  },
+  "files": {
+    "catalogo.json": "5c69829f0690bf8cad7efec35b6b4bf1519e81c0eb2f97a8b525a585887ad7a4",
+    "index.js": "9c9b560b4956024fda2b3e168b80d04cd9af7b7f3c5167bca645c3d498e9055e",
+    "vvpost-plugin.json": "10792775f5a7d4816f6d8edd805406f1cd46902447ac32fd988c95e43c2aec68"
+  },
+  "signature": "1SDkp3Esnem+2v41ZhCBBsdYVvv72fFGxhkq4cVC7kKlQCk+iut8L7lmZyVz1eYbWC5OzIbKi5M6L4QfXkHuDQ=="
+}

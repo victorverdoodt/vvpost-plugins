@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "algorithm": "ed25519",
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "plugin": {
+    "id": "vvpost-driver-mongodb",
+    "version": "1.0.1"
+  },
+  "files": {
+    "THIRD_PARTY_LICENSES.txt": "2981cfb159b03644aa56a4cfe1260d360dc7f8ad57b18d234e50765ef098bcae",
+    "catalogo.json": "94e613d66e0fe0f3a4439cadd9002d33bcdbbfee2224545cf7d7882188c21e58",
+    "index.js": "79f074d3faa0f7e2ee43f0c01a10c0b3669f80da6c5a973ac2dc05e209b990f7",
+    "vvpost-plugin.json": "339b00c3de12292a91367254a52dee93f510f3e0f1f371d1281c7521fe6a6f91"
+  },
+  "signature": "HXezYDelJRTD1msC8g9H9Q3OK7moEdjk2L1xdcIC6hWkfEhq/DAJZBFMy8DWJ/FapCKs4UD9rkbB59geyijKAw=="
+}

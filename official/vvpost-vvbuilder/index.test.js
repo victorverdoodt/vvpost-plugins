@@ -266,7 +266,10 @@ test('assumir: o orquestrador marca o job e a resposta traz a linha do terminal'
   const c = ctx({ '/api/jobs/3/assumir': { comando } }, 'assumir', { job: 3 })
   const r = await plugin.pages.console.call(c)
   assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/jobs/3/assumir', body: { por: 'VVPost' } })
-  assert.ok(r.message.includes(comando))
+  // A linha vai num bloco com Copiar (copy), e o balão abre na conversa da execução, onde ela também fica.
+  assert.deepEqual(r.copy, { label: 'Cole no terminal, na pasta do repositório', text: comando })
+  assert.equal(r.chat, 'job:3')
+  assert.equal(r.message, 'A execução #3 está com você.')
 })
 
 test('chat.thread: job com alguém no terminal só mostra quem está com ele e o Soltar', async () => {
@@ -301,8 +304,9 @@ test('revisar: abre a prévia do job no painel Git com as decisões; sem prévia
     actions: [
       { id: 'aprovar', label: 'Aprovar', primary: true, text: 'optional' },
       { id: 'pedir-mudanca', label: 'Pedir mudança', text: 'required' },
-      { id: 'recusar', label: 'Recusar', text: 'optional' }
-    ]
+      { id: 'recusar', label: 'Recusar', text: 'optional', confirm: 'Clique de novo para recusar' }
+    ],
+    notes: true
   })
   await assert.rejects(plugin.pages.console.call(ctx({ '/api/jobs/5': aguardando({ result: {} }) }, 'revisar', { job: 5 })), (e) => e.code === 'NO_PREVIEW')
 })
@@ -329,6 +333,23 @@ test('review.action: decide a prévia lida, com o comentário; prévia trocada o
   assert.deepEqual((await decidir({ action: 'pedir-mudanca', text: 'falta o teste' })).corpo, { by: 'vvpost', note: 'falta o teste', approved: false, changes: true })
   assert.deepEqual((await decidir({ action: 'recusar' })).corpo, { by: 'vvpost', note: '', approved: false })
   await assert.rejects(decidir({ action: 'pedir-mudanca' }), (e) => e.code === 'BAD_PARAMS')
+  // Notas na linha do diff: bastam para pedir mudança e vão presas à linha; em aprovar ficam no texto da decisão.
+  const notes = [
+    { path: 'src/a.js', line: 12, side: 'head', text: 'trate o 404', excerpt: 'return null' },
+    { path: 'src/b.js', line: 3, side: 'base', text: 'por que saiu?' },
+    { path: 'src/c.js', line: 0, text: 'linha inválida' }
+  ]
+  const comNotas = await decidir({ action: 'pedir-mudanca', notes })
+  assert.deepEqual(comNotas.corpo, {
+    by: 'vvpost', note: '', approved: false, changes: true,
+    notas: [
+      { arquivo: 'src/a.js', linha: 12, lado: 'proposta', texto: 'trate o 404', trecho: 'return null' },
+      { arquivo: 'src/b.js', linha: 3, lado: 'base', texto: 'por que saiu?', trecho: '' }
+    ]
+  })
+  assert.match(comNotas.r.message, /2 nota\(s\) no diff/)
+  assert.deepEqual((await decidir({ action: 'aprovar', text: 'ok', notes: notes.slice(0, 1) })).corpo,
+    { by: 'vvpost', note: 'ok\n\nNotas no diff:\n- src/a.js:12: trate o 404', approved: true })
   await assert.rejects(decidir({ action: 'aprovar', head: 'd'.repeat(40) }), (e) => e.code === 'STALE')
   await assert.rejects(decidir({ action: 'aprovar' }, { status: 'running' }), (e) => e.code === 'STALE')
 })
@@ -418,6 +439,124 @@ test('erros HTTP: a frase do orquestrador ou a explicação pelo status, nunca "
 test('assumir: a resposta e a conversa dizem execução, e sem a linha do orquestrador há uma saída', async () => {
   const r = await plugin.pages.console.call(ctx({ '/api/jobs/7/assumir': { comando: null } }, 'assumir', { job: 7 }))
   assert.match(r.message, /^A execução #7 está com você\. O orquestrador não devolveu a linha/)
+})
+
+// ---- Frente D da auditoria: preparo (V4), tom de rodando (V8) e etapas (V9) ----------------------------------------
+
+test('chat.threads: o preparo vem do /api/state, com o que fazer em cada passo que falta', async () => {
+  const pronto = { workers: [{ online: true }], agents: [{ id: 'claude-code', installed: true, configured: true }] }
+  const r = await plugin.pages.console.call(ctx({ ...fila, '/api/state': pronto, '/api/conversas': [] }, 'chat.threads'))
+  assert.deepEqual(r.setup.map((s) => [s.id, s.done]), [['orquestrador', true], ['worker', true], ['agente', true]])
+  assert.ok(r.threads.length > 0)
+  const falta = await plugin.pages.console.call(ctx({ ...fila, '/api/state': { workers: [{ online: false }], agents: [{ id: 'auto', installed: true, configured: true }, { id: 'codex', installed: true, configured: false }] } }, 'chat.threads'))
+  const de = (id) => falta.setup.find((s) => s.id === id)
+  assert.equal(de('worker').done, false)
+  assert.deepEqual(de('worker').action, { label: 'Ver o ao vivo', route: 'aovivo' })
+  assert.equal(de('agente').done, false)
+  assert.deepEqual(de('agente').action, { label: 'Agentes e login', doc: 'agentes' })
+})
+
+test('chat.threads: orquestrador fora vira só o preparo; erro HTTP de quem respondeu segue com as conversas', async () => {
+  const fora = { method: 'chat.threads', http: { async send() { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'NETWORK' }) } } }
+  const r = await plugin.pages.console.call(fora)
+  assert.deepEqual(r.threads, [])
+  assert.equal(r.setup[0].id, 'orquestrador')
+  assert.equal(r.setup[0].done, false)
+  assert.match(r.setup[0].detail, /ECONNREFUSED/)
+  assert.deepEqual(r.setup[0].action, { label: 'Instalar ou ligar', route: 'instalacao' })
+  const semState = await plugin.pages.console.call(ctx({ ...fila }, 'chat.threads'))
+  assert.equal(semState.setup, undefined)
+  assert.ok(semState.threads.length > 0)
+})
+
+test('tom: rodando tem o próprio (running), diferente do entregue', async () => {
+  const c = ctx({
+    '/api/state': { workers: [], agents: [] },
+    '/api/jobs/page': (url) => (url.includes('running') ? { total: 1, rows: [{ id: 8, title: 'Busca', status: 'running', repo: 'loja' }] } : { total: 0, rows: [] }),
+    '/api/jobs/8/canal': [],
+    '/api/conversas': []
+  }, 'chat.threads')
+  const r = await plugin.pages.console.call(c)
+  assert.equal(r.threads.find((t) => t.id === 'job:8').tone, 'running')
+  const s = await plugin.pages.console.call(ctx({ '/api/state': { workers: [{ online: true }] }, '/api/jobs/page': (url) => (url.includes('running') ? { total: 2, rows: [] } : { total: 0, rows: [] }) }, 'status'))
+  assert.equal(s.tone, 'running')
+})
+
+test('chat.thread: as etapas da esteira, a atual com o início da tarefa e a que falhou', async () => {
+  const tasks = [
+    { key: 'plan', status: 'done', claimed_at: '2026-12-09T10:00:00Z' },
+    { key: 'code', status: 'done', claimed_at: '2026-12-09T10:05:00Z' },
+    { key: 'gates-1', status: 'running', claimed_at: '2026-12-09T10:20:00Z' }
+  ]
+  const rodando = await plugin.pages.console.call(ctx({ '/api/jobs/9': { job: { id: 9, title: 'X', status: 'running', current_step: 'gates-1' }, tasks }, '/api/jobs/9/canal': [] }, 'chat.thread', { id: 'job:9' }))
+  assert.deepEqual(rodando.steps, [
+    { label: 'Planner', state: 'done' },
+    { label: 'Coder', state: 'done' },
+    { label: 'Gates', state: 'current', since: '2026-12-09T10:20:00Z' },
+    { label: 'Revisor', state: 'todo' },
+    { label: 'Entrega', state: 'todo' }
+  ])
+  const falhou = await plugin.pages.console.call(ctx({ '/api/jobs/9': { job: { id: 9, title: 'X', status: 'gates_failed', current_step: null }, tasks }, '/api/jobs/9/canal': [] }, 'chat.thread', { id: 'job:9' }))
+  assert.deepEqual(falhou.steps.map((s) => s.state), ['done', 'done', 'failed', 'todo', 'todo'])
+  const entregue = await plugin.pages.console.call(ctx({ '/api/jobs/9': { job: { id: 9, title: 'X', status: 'delivered' }, tasks }, '/api/jobs/9/canal': [] }, 'chat.thread', { id: 'job:9' }))
+  assert.ok(entregue.steps.every((s) => s.state === 'done'))
+  const semTarefas = await plugin.pages.console.call(ctx({ '/api/jobs/9': { job: { id: 9, title: 'X', status: 'queued' } }, '/api/jobs/9/canal': [] }, 'chat.thread', { id: 'job:9' }))
+  assert.equal(semTarefas.steps, undefined)
+})
+
+test('regressão V6: recusar, cancelar, encerrar e aprovar sem ver o diff pedem o segundo clique', async () => {
+  const com = await plugin.pages.console.call(ctx({ '/api/jobs/5': aguardando(), '/api/jobs/5/canal': [] }, 'chat.thread', { id: 'job:5' }))
+  const conf = (v) => Object.fromEntries(v.actions.map((a) => [a.id, a.confirm || null]))
+  assert.equal(conf(com).aprovar, 'Aprovar sem ver o diff?')
+  assert.equal(conf(com).recusar, 'Clique de novo para recusar')
+  assert.equal(conf(com)['pedir-mudanca'], null)
+  const sem = await plugin.pages.console.call(ctx({ '/api/jobs/5': aguardando({ result: {} }), '/api/jobs/5/canal': [] }, 'chat.thread', { id: 'job:5' }))
+  assert.equal(conf(sem).aprovar, null)
+  const rodando = await plugin.pages.console.call(ctx({ '/api/jobs/8': { job: { id: 8, title: 'X', status: 'running' } }, '/api/jobs/8/canal': [] }, 'chat.thread', { id: 'job:8' }))
+  assert.equal(conf(rodando).cancelar, 'Clique de novo para cancelar')
+})
+
+const semNada = { '/api/jobs/page': { rows: [] }, '/api/conversas': [] }
+
+test('regressão V3: chat.threads oferece o pedido novo no repositório do workspace; sem Git, não', async () => {
+  const r = await plugin.pages.console.call(ctx(semNada, 'chat.threads', { repo }))
+  assert.deepEqual(r.threads, [])
+  assert.deepEqual(r.create.actions.map((a) => a.id), ['executar', 'conversar'])
+  assert.match(r.create.detail, /loja/)
+  const sem = await plugin.pages.console.call(ctx(semNada, 'chat.threads', {}))
+  assert.equal(sem.create, undefined)
+})
+
+test('regressão V3: chat.create executa ou conversa no repositório, manda os commits e abre a conversa', async () => {
+  const base = { '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: null }, '/api/jobs': { id: 21 }, '/api/conversas': { id: 9 } }
+  const c = ctx(base, 'chat.create', { repo, text: 'Cubra o login com cenários\n\ne faça passar', action: 'executar' })
+  const r = await plugin.pages.console.call(c)
+  const job = c.pedidos.find((p) => p.url === '/api/jobs')
+  assert.deepEqual([job.body.title, job.body.repo], ['Cubra o login com cenários', 'loja'])
+  assert.match(job.body.issue, /^Cubra o login com cenários\n\ne faça passar\n\nPedido pelo VVPost\.$/)
+  assert.equal(r.chat, 'job:21')
+  assert.deepEqual(r.sync, { url: '/api/repos/loja/vvpost', ref: 'main' })
+  const c2 = ctx(base, 'chat.create', { repo, text: 'Como funciona a auth?', action: 'conversar' })
+  const r2 = await plugin.pages.console.call(c2)
+  assert.deepEqual(c2.pedidos.find((p) => p.url === '/api/conversas').body, { repo: 'loja', titulo: 'Como funciona a auth?', mensagem: 'Como funciona a auth?', por: 'vvpost' })
+  assert.equal(r2.chat, 'conversa:9')
+  await assert.rejects(plugin.pages.console.call(ctx(base, 'chat.create', { repo, text: '  ' })), (e) => e.code === 'BAD_PARAMS')
+  await assert.rejects(plugin.pages.console.call(ctx(base, 'chat.create', { text: 'oi' })), (e) => e.code === 'NO_REPO')
+})
+
+test('regressão V5: o menu com draft só sugere o pedido, e o chat.create com o alvo dá o título do item', async () => {
+  const target = { kind: 'endpoint', name: 'Listar pedidos', connectorId: 'api', endpointId: 'listar' }
+  const c = ctx({}, 'menu', { repo, target, draft: true })
+  const r = await plugin.pages.console.call(c)
+  assert.match(r.draft, /`listar` do conector `api`/)
+  assert.deepEqual(c.pedidos, [], 'o draft não abre execução nem cadastra nada')
+  const c2 = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: repo.head }, '/api/jobs': { id: 22 } }, 'chat.create', { repo, text: r.draft + ' Comece pela paginação.', action: 'executar', target })
+  const r2 = await plugin.pages.console.call(c2)
+  const job = c2.pedidos.find((p) => p.url === '/api/jobs')
+  assert.equal(job.body.title, 'Endpoint Listar pedidos')
+  assert.match(job.body.issue, /Comece pela paginação\.\n\nPedido pelo VVPost \(clique direito em Endpoint Listar pedidos\)\.$/)
+  assert.equal(r2.chat, 'job:22')
+  assert.equal(r2.sync, undefined)
 })
 
 test('instalação: o Compose do plugin usa só as imagens do manifesto, os segredos, a porta e o grupo do socket', () => {
