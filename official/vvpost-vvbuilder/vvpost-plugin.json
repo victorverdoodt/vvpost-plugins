@@ -81,7 +81,7 @@
             ]
           }
         },
-        "icon": "workflow",
+        "icon": "hammer",
         "explorer": {
           "title": "VVBuilder",
           "refreshSeconds": 20
