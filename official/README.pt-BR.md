@@ -36,3 +36,12 @@ official/<id>/
 Mudança sem subir a `version` não chega a ninguém: o índice prende cada versão a um commit.
 
 Testar na máquina: `vvpost plugin build official/<id> --out /tmp/build` (com o repositório limpo, monta a partir do commit).
+
+## Drivers de banco
+
+As pastas `vvpost-driver-*` são os drivers de banco que o VVPost baixa sob demanda. O VVPost também fixa cada versão
+pelo SHA-256 do pacote (`packages/core/src/database/drivers.ts` no
+[vvpost-community](https://github.com/victorverdoodt/vvpost-community)), então os arquivos daqui são os mesmos de
+`drivers/<id>` de lá, onde os testes rodam contra bancos de verdade. Mudança num driver sobe a versão nos dois
+repositórios com os mesmos arquivos: a montagem daqui fica com o hash fixado no VVPost. Uma versão mais nova deste
+índice segue atendendo as consultas no VVPost; uma mais velha é trocada pela fixada.
