@@ -132,7 +132,11 @@ async function explorer(ctx) {
     })
   }
   items.push(
-    grupo('esperam', 'Esperam você', esperando, (esperando.total || 0) > 0 ? { tone: 'warning' } : {}),
+    {
+      ...grupo('esperam', 'Esperam você', esperando, (esperando.total || 0) > 0 ? { tone: 'warning' } : {}),
+      // O que aguarda aprovação ganha "Revisar no painel Git" (botão direito): o diff da prévia antes de decidir.
+      items: (esperando.rows || []).map((j) => (j.status === 'awaiting_approval' ? { ...job(j), action: { label: 'Revisar no painel Git', method: 'revisar', params: { job: j.id } } } : job(j)))
+    },
     grupo('rodando', 'Rodando', rodando, (rodando.total || 0) > 0 ? { tone: 'success' } : {}),
     { id: 'terminadas', label: 'Últimas entregas', route: 'execucoes', items: entregas },
     {
@@ -153,6 +157,67 @@ async function trazer(ctx) {
   const id = Number(p.job)
   if (!Number.isInteger(id) || !p.branch) throw Object.assign(new Error('trazer: job e branch são obrigatórios'), { code: 'BAD_PARAMS' })
   return { receive: { url: `/api/jobs/${id}/vvpost`, branch: String(p.branch) }, message: `A branch ${p.branch} está no repositório. Troque para ela ou faça o push pelo painel Git.` }
+}
+
+// ---- Revisão no painel Git -----------------------------------------------------------------------------------------
+// Antes de aprovar, a pessoa lê o diff no painel Git do VVPost (review): a prévia do job (a cada gates, o worker manda o
+// que o job fez até ali) vai para uma ref escondida do workspace, e as decisões voltam aqui por review.action.
+
+const DECISOES = [
+  { id: 'aprovar', label: 'Aprovar', primary: true, text: 'optional' },
+  { id: 'pedir-mudanca', label: 'Pedir mudança', text: 'required' },
+  { id: 'recusar', label: 'Recusar', text: 'optional' }
+]
+
+/** A revisão que o app abre no painel Git para um job com prévia; null sem prévia. */
+function revisao(j) {
+  const p = j.result && j.result.previa_vvpost
+  if (!p) return null
+  return {
+    url: `/api/jobs/${j.id}/vvpost/previa`,
+    title: `#${j.id} ${j.title || ''}`.trim(),
+    detail: [ROTULO[j.status] || j.status, j.score != null && `score ${j.score}`, j.repo].filter(Boolean).join(' · '),
+    ...(p.base && { base: p.base }),
+    key: String(j.id),
+    actions: j.status === 'awaiting_approval' ? DECISOES : []
+  }
+}
+
+/** "Revisar no painel Git": pede ao app que abra a prévia do job no painel Git, com aprovar, pedir mudança e recusar. */
+async function revisar(ctx) {
+  const id = Number(ctx.params && ctx.params.job)
+  if (!Number.isInteger(id)) throw Object.assign(new Error('revisar: job é obrigatório'), { code: 'BAD_PARAMS' })
+  const j = (await json(ctx, '/api/jobs/' + id)).job
+  const review = revisao(j)
+  if (!review) throw Object.assign(new Error(`A execução #${id} ainda não tem prévia: ela chega depois dos gates.`), { code: 'NO_PREVIEW' })
+  return { review, message: `A prévia de #${id} abriu no painel Git.` }
+}
+
+/** A decisão tomada no painel Git: só vale para a prévia que a pessoa leu (o head) e com o job ainda esperando. */
+async function revisaoAcao(ctx) {
+  const p = ctx.params || {}
+  const id = Number(p.key)
+  if (!Number.isInteger(id)) throw Object.assign(new Error('review.action: key não é um job'), { code: 'BAD_PARAMS' })
+  const j = (await json(ctx, '/api/jobs/' + id)).job
+  const previa = j.result && j.result.previa_vvpost
+  if (j.status !== 'awaiting_approval') throw Object.assign(new Error(`A execução #${id} não aguarda mais aprovação (${ROTULO[j.status] || j.status}).`), { code: 'STALE' })
+  if (!previa || previa.head !== p.head) throw Object.assign(new Error(`A prévia de #${id} mudou depois que a revisão abriu: abra de novo.`), { code: 'STALE' })
+  const texto = String(p.text || '').trim()
+  const decisao = (corpo) => send(ctx, 'POST', `/api/jobs/${id}/decision`, { by: 'vvpost', note: texto, ...corpo })
+  if (p.action === 'aprovar') {
+    await decisao({ approved: true })
+    return { message: `#${id} aprovada depois do diff. Quando a entrega terminar, Trazer a branch aparece no chat e no Explorador.` }
+  }
+  if (p.action === 'pedir-mudanca') {
+    if (!texto) throw Object.assign(new Error('Pedir mudança precisa do comentário.'), { code: 'BAD_PARAMS' })
+    await decisao({ approved: false, changes: true })
+    return { message: `Mudança pedida em #${id}: o Fixer corrige e a prévia nova volta para a revisão.` }
+  }
+  if (p.action === 'recusar') {
+    await decisao({ approved: false })
+    return { message: `#${id} recusada.` }
+  }
+  throw Object.assign(new Error('ação desconhecida: ' + p.action), { code: 'BAD_PARAMS' })
 }
 
 // ---- Chat do balão -------------------------------------------------------------------------------------------------
@@ -244,7 +309,10 @@ async function chatThread(ctx) {
   }
   const volta = j.result && j.result.delivery && j.result.delivery.vvpost
   const actions = []
-  if (j.status === 'awaiting_approval') actions.push({ id: 'aprovar', label: 'Aprovar', primary: true, text: 'optional' }, { id: 'pedir-mudanca', label: 'Pedir mudança', text: 'required' }, { id: 'recusar', label: 'Recusar', text: 'optional' })
+  if (j.status === 'awaiting_approval') {
+    if (revisao(j)) actions.push({ id: 'revisar', label: 'Revisar no painel Git', primary: true })
+    actions.push({ ...DECISOES[0], primary: !revisao(j) }, DECISOES[1], DECISOES[2])
+  }
   if (j.status === 'awaiting_answer') actions.push({ id: 'responder-planner', label: 'Responder ao Planner', primary: true, text: 'required' })
   if (['queued', 'running', 'paused'].includes(j.status)) actions.push({ id: 'cancelar', label: 'Cancelar' })
   if (['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) actions.push({ id: 'tentar', label: 'Tentar de novo' })
@@ -306,6 +374,7 @@ async function chatAction(ctx) {
     }
     if (acao === 'cancelar') return send(ctx, 'POST', `/api/jobs/${a.id}/cancel`, { by: 'vvpost' }).then(() => ({ message: 'Cancelada.' }))
     if (acao === 'tentar') return send(ctx, 'POST', `/api/jobs/${a.id}/retry`, {}).then(() => ({ message: 'De volta na fila.' }))
+    if (acao === 'revisar') return revisar({ ...ctx, params: { job: a.id } })
     if (acao === 'trazer') {
       const d = await json(ctx, '/api/jobs/' + a.id)
       const volta = d.job.result && d.job.result.delivery && d.job.result.delivery.vvpost
@@ -421,6 +490,8 @@ const METODOS = {
   aoVivo,
   explorer,
   trazer,
+  revisar,
+  'review.action': revisaoAcao,
   'chat.threads': chatThreads,
   'chat.thread': chatThread,
   'chat.send': chatSend,

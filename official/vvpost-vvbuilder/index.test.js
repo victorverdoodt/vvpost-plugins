@@ -62,7 +62,7 @@ test('explorer: o repositório do workspace, a esteira com "Trazer a branch" nas
   assert.equal(de('repo').tone, 'warning')
   assert.deepEqual(r.sync, { url: '/api/repos/loja/vvpost', ref: 'main', since: 'a'.repeat(40) })
   assert.deepEqual(c.pedidos.find((p) => p.url === '/api/repos/vvpost').body, { name: 'loja', default_branch: 'main', remote: 'https://github.com/x/loja.git' })
-  assert.deepEqual(de('esperam').items[0], { id: 'job-5', label: '#5 Paginação', detail: 'aguarda aprovação · loja', tone: 'warning', route: 'execucoes/5' })
+  assert.deepEqual(de('esperam').items[0], { id: 'job-5', label: '#5 Paginação', detail: 'aguarda aprovação · loja', tone: 'warning', route: 'execucoes/5', action: { label: 'Revisar no painel Git', method: 'revisar', params: { job: 5 } } })
   assert.equal(de('terminadas').items[0].tone, 'danger')
   assert.deepEqual(de('terminadas').items[1].action, { label: 'Trazer a branch vvbuilder/job-4', method: 'trazer', params: { job: 4, branch: 'vvbuilder/job-4' } })
   assert.equal(de('projetos').items[0].route, 'projetos/2')
@@ -195,4 +195,51 @@ test('status: o que espera você vem antes do resto', async () => {
   assert.deepEqual([r.text, r.tone], ['VVBuilder: 2 esperam você', 'warning'])
   const livre = await plugin.pages.console.call(ctx({ '/api/state': { workers: [{ online: true }] }, '/api/jobs/page': { total: 0, rows: [] } }, 'status'))
   assert.equal(livre.text, 'VVBuilder: livre')
+})
+
+const aguardando = (extra = {}) => ({
+  job: { id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja', score: 92, result: { previa_vvpost: { head: 'c'.repeat(40), base: 'main', bytes: 10 } }, ...extra }
+})
+
+test('revisar: abre a prévia do job no painel Git com as decisões; sem prévia, erro claro', async () => {
+  const r = await plugin.pages.console.call(ctx({ '/api/jobs/5': aguardando() }, 'revisar', { job: 5 }))
+  assert.deepEqual(r.review, {
+    url: '/api/jobs/5/vvpost/previa',
+    title: '#5 Paginação',
+    detail: 'aguarda aprovação · score 92 · loja',
+    base: 'main',
+    key: '5',
+    actions: [
+      { id: 'aprovar', label: 'Aprovar', primary: true, text: 'optional' },
+      { id: 'pedir-mudanca', label: 'Pedir mudança', text: 'required' },
+      { id: 'recusar', label: 'Recusar', text: 'optional' }
+    ]
+  })
+  await assert.rejects(plugin.pages.console.call(ctx({ '/api/jobs/5': aguardando({ result: {} }) }, 'revisar', { job: 5 })), (e) => e.code === 'NO_PREVIEW')
+})
+
+test('chat: com prévia, "Revisar no painel Git" vem primeiro e a ação abre a revisão', async () => {
+  const respostas = { '/api/jobs/5': aguardando(), '/api/jobs/5/canal': [] }
+  const v = await plugin.pages.console.call(ctx(respostas, 'chat.thread', { id: 'job:5' }))
+  assert.deepEqual(v.actions.map((a) => [a.id, !!a.primary]), [['revisar', true], ['aprovar', false], ['pedir-mudanca', false], ['recusar', false]])
+  const r = await plugin.pages.console.call(ctx(respostas, 'chat.action', { id: 'job:5', action: 'revisar' }))
+  assert.equal(r.review.key, '5')
+  const sem = await plugin.pages.console.call(ctx({ '/api/jobs/5': aguardando({ result: {} }), '/api/jobs/5/canal': [] }, 'chat.thread', { id: 'job:5' }))
+  assert.deepEqual(sem.actions.map((a) => [a.id, !!a.primary]), [['aprovar', true], ['pedir-mudanca', false], ['recusar', false]])
+})
+
+test('review.action: decide a prévia lida, com o comentário; prévia trocada ou job que andou é recusado', async () => {
+  const head = 'c'.repeat(40)
+  const decidir = (params, extra) => {
+    const c = ctx({ '/api/jobs/5': aguardando(extra), '/api/jobs/5/decision': {} }, 'review.action', { key: '5', head, base: 'main', ...params })
+    return plugin.pages.console.call(c).then((r) => ({ r, corpo: (c.pedidos.find((p) => p.method === 'POST') || {}).body }))
+  }
+  const ok = await decidir({ action: 'aprovar', text: 'li o diff' })
+  assert.deepEqual(ok.corpo, { by: 'vvpost', note: 'li o diff', approved: true })
+  assert.match(ok.r.message, /aprovada depois do diff/)
+  assert.deepEqual((await decidir({ action: 'pedir-mudanca', text: 'falta o teste' })).corpo, { by: 'vvpost', note: 'falta o teste', approved: false, changes: true })
+  assert.deepEqual((await decidir({ action: 'recusar' })).corpo, { by: 'vvpost', note: '', approved: false })
+  await assert.rejects(decidir({ action: 'pedir-mudanca' }), (e) => e.code === 'BAD_PARAMS')
+  await assert.rejects(decidir({ action: 'aprovar', head: 'd'.repeat(40) }), (e) => e.code === 'STALE')
+  await assert.rejects(decidir({ action: 'aprovar' }, { status: 'running' }), (e) => e.code === 'STALE')
 })
