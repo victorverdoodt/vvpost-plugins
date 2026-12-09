@@ -38,6 +38,8 @@
   .passo { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line); } .passo:last-child { border-bottom:0; }
   .passo > .marca { width:18px; flex:none; text-align:center; } .passo > div { flex:1; min-width:0; }
   textarea.codigo { font:12px/1.4 var(--mono); min-height:320px; }
+  .barra { height:8px; border-radius:4px; background:var(--line); overflow:hidden; min-width:120px; } .barra > i { display:block; height:100%; background:var(--accent); } .barra.cheia > i { background:var(--warn); } .barra.bateu > i { background:var(--err); }
+  .regra { border:1px solid var(--line); border-radius:var(--radius-card); padding:8px 10px; margin-bottom:8px; background:var(--bg); } .regra .row label { color:var(--muted); font-size:12px; }
   #aviso { display:none; margin:12px; }
   #aviso.on { display:block; }
   a { color:var(--accent); }
@@ -54,6 +56,7 @@
     <button role="tab" data-tab="achados">Achados</button>
     <button role="tab" data-tab="esteira">Esteira</button>
     <button role="tab" data-tab="etapas">Etapas</button>
+    <button role="tab" data-tab="contas">Contas e regras</button>
     <button role="tab" data-tab="instalacao" hidden>Instalação</button>
   </nav>
 </header>
@@ -717,6 +720,176 @@ async function etapasTela(main) {
     el('div', { class: 'row' }, salvar))
 }
 
+// ---- Contas e regras ---------------------------------------------------------------------------------------------
+// As contas (login de CLI ou chave), as cotas da pessoa por conta e a lista de regras de escolha de modelo
+// (orchestrator/app/contas.py e regras.py): a primeira regra que casa com o passo escolhe; "nunca" só tira candidatos.
+// Simular mostra a regra e o modelo que seriam escolhidos agora, com a lista da tela, antes de salvar.
+const QUANDO_CAMPOS = [['etapa', 'Etapa', 'code, fix'], ['nivel', 'Nível', 'simples'], ['repo', 'Repositório', ''], ['cliente', 'Cliente', ''], ['etiqueta', 'Etiqueta', 'urgente'], ['projeto', 'Projeto', ''], ['tipo', 'Tipo', 'benchmark']]
+const COMO = [['ordem', 'Em ordem'], ['folga', 'Mais folga de cota'], ['peso', 'Por peso (%)'], ['rodizio', 'Rodízio por execução'], ['barato', 'O mais barato']]
+const JANELAS_COTA = ['plano', '5h', 'dia', '7d', 'semana', 'mes']
+const lista = (t) => String(t || '').split(',').map((x) => x.trim()).filter(Boolean)
+
+/** Os campos de uma regra da tela para o formato do orquestrador; o que fica vazio sai. Erro com o número da regra. */
+function regrasDoFormulario(linhas) {
+  return linhas.map((l, i) => {
+    const r = {}
+    if (String(l.nome || '').trim()) r.nome = String(l.nome).trim()
+    const quando = {}
+    for (const [k] of QUANDO_CAMPOS) if (lista(l[k]).length) quando[k] = lista(l[k])
+    if (String(l.rodada || '').trim()) {
+      const n = Number(l.rodada)
+      if (!Number.isInteger(n) || n < 0) throw new Error(`Regra ${i + 1}: a rodada é um número inteiro (a partir de qual correção)`)
+      quando.rodada = n
+    }
+    if (Object.keys(quando).length) r.quando = quando
+    if (lista(l.usar).length) r.usar = lista(l.usar)
+    if (l.como && l.como !== 'ordem') r.como = l.como
+    const evitar = [l.evitarCli && 'mesma-cli-do-coder', l.evitarConta && 'mesma-conta-do-coder'].filter(Boolean)
+    if (evitar.length) r.evitar = evitar
+    if (lista(l.nunca).length) r.nunca = lista(l.nunca)
+    if (l.senao === 'parar') r.senao = 'parar'
+    if (!r.usar && !r.nunca) throw new Error(`Regra ${i + 1}: diga o que usar (cli:modelo, grupo:<nome> ou dificuldade) ou o que nunca usar`)
+    return r
+  })
+}
+
+/** As cotas da tela: "60%", "30 usd", "2000000 tokens", "40 passos". */
+function cotasDoFormulario(linhas) {
+  return linhas.filter((l) => String(l.conta || '').trim()).map((l, i) => {
+    const ate = String(l.ate || '').trim().toLowerCase().replace(/\s+/g, ' ')
+    if (!/^\d+(\.\d+)?\s?(%|usd|tokens|passos)$/.test(ate)) throw new Error(`Cota ${i + 1}: o limite é "60%", "30 usd", "2000000 tokens" ou "40 passos"`)
+    return { conta: String(l.conta).trim(), janela: l.janela || 'plano', ate, ao_bater: l.ao_bater === 'parar' ? 'parar' : 'pular' }
+  })
+}
+
+/** Uma barra de uso: pct de 0 a 100; "bateu" pinta de vermelho, acima de 80% de amarelo. */
+function barra(pct, bateu, titulo) {
+  const v = Math.max(0, Math.min(100, Number(pct) || 0))
+  return el('div', { class: 'barra' + (bateu ? ' bateu' : v >= 80 ? ' cheia' : ''), title: titulo || `${v.toFixed(0)}%`, role: 'meter', 'aria-valuenow': String(Math.round(v)), 'aria-valuemin': '0', 'aria-valuemax': '100' },
+    el('i', { style: `width:${v}%` }))
+}
+
+const falta = (reset) => {
+  const ms = new Date(reset) - Date.now()
+  if (!(ms > 0)) return ''
+  const h = Math.floor(ms / 3600000)
+  return h >= 24 ? `volta em ${Math.floor(h / 24)} d ${h % 24} h` : `volta em ${h} h ${Math.floor((ms % 3600000) / 60000)} min`
+}
+
+async function contasTela(main) {
+  const [d, s] = await Promise.all([get('/api/contas'), get('/api/settings')])
+  const rot = s.roteador || {}
+  // Limites dos planos, somados por fornecedor (a janela mais cheia de cada um), com a volta.
+  const porProvedor = {}
+  for (const l of d.limites || []) (porProvedor[l.provedor] = porProvedor[l.provedor] || []).push(l)
+  const limitesCard = el('div', { class: 'card' }, el('b', {}, 'Limites dos planos'),
+    Object.keys(porProvedor).length
+      ? el('table', {}, el('tbody', {}, Object.entries(porProvedor).flatMap(([p, ls]) => ls.map((l) => el('tr', {},
+          el('td', {}, p), el('td', {}, l.janela),
+          el('td', {}, l.usado !== null && l.usado !== undefined ? barra(l.usado, l.bloqueado, `${Number(l.usado).toFixed(0)}% usado`) : l.saldo !== null && l.saldo !== undefined ? `saldo ${l.saldo} ${l.moeda || ''}` : '–'),
+          el('td', { class: 'muted' }, l.motivo || falta(l.reset)))))))
+      : el('p', { class: 'muted' }, 'Nenhum provedor informou limite ainda: os workers leem as janelas do Claude, do Codex, do OpenRouter e o saldo da DeepSeek no heartbeat.'))
+  const contasCard = el('div', { class: 'card' }, el('b', {}, 'Contas'),
+    el('p', { class: 'muted' }, 'Uma conta por CLI com login e uma por chave nos workers. Cada CLI usa uma conta por enquanto; várias contas da mesma CLI vêm na próxima versão.'),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Conta', 'Tipo', 'Máquinas', 'Cotas'].map((h) => el('th', {}, h)))),
+      el('tbody', {}, (d.contas || []).map((c) => el('tr', {}, el('td', {}, c.nome || c.id), el('td', {}, c.tipo), el('td', { class: 'muted' }, (c.maquinas || []).join(', ') || '–'),
+        el('td', {}, (c.cotas || []).length ? (c.cotas || []).map((q) => {
+          const m = /^(\d+(?:\.\d+)?)/.exec(q.ate)
+          const pct = m && q.usado !== null && q.usado !== undefined ? (100 * q.usado) / Number(m[1]) : 0
+          return el('div', { class: 'row' }, barra(pct, c.bateu), el('span', { class: 'muted' }, `${q.usado === null || q.usado === undefined ? '–' : Number(q.usado).toFixed(q.ate.endsWith('usd') ? 2 : 0)} de ${q.ate} (${q.janela})`))
+        }) : el('span', { class: 'muted' }, 'sem cota'), c.bateu ? el('div', { class: 'err' }, c.bateu.motivo + (c.bateu.ao_bater === 'parar' ? ': fora' : ': no fim da fila')) : null))))))
+  // Cotas editáveis.
+  const ids = (d.contas || []).map((c) => c.id)
+  const linhaCota = (q = {}) => {
+    const l = {
+      conta: el('input', { 'aria-label': 'Conta', list: 'contas-ids', value: q.conta || '', placeholder: 'claude-code ou *', style: 'width:140px' }),
+      janela: el('select', { 'aria-label': 'Janela' }, JANELAS_COTA.map((j) => el('option', { value: j, selected: (q.janela || 'plano') === j }, j))),
+      ate: el('input', { 'aria-label': 'Até', value: q.ate || '', placeholder: '60% ou 30 usd', style: 'width:110px' }),
+      ao_bater: el('select', { 'aria-label': 'Ao bater' }, [['pular', 'vai para o fim'], ['parar', 'fica de fora']].map(([v, r]) => el('option', { value: v, selected: (q.ao_bater || 'pular') === v }, r)))
+    }
+    l.no = el('div', { class: 'row' }, l.conta, l.janela, l.ate, l.ao_bater, el('button', { class: 'act', 'aria-label': 'Tirar a cota', onclick: () => { cotas.splice(cotas.indexOf(l), 1); l.no.remove() } }, '×'))
+    return l
+  }
+  const cotas = (d.cotas || []).map(linhaCota)
+  const caixaCotas = el('div', {}, cotas.map((l) => l.no))
+  const cotasCard = el('div', { class: 'card' }, el('b', {}, 'Cotas da esteira'),
+    el('p', { class: 'muted' }, 'Quanto a esteira pode usar de cada conta, além do limite do plano. "60%" deixa 40% da janela para você; "30 usd", "tokens" ou "passos" contam o que a esteira gastou na janela.'),
+    el('datalist', { id: 'contas-ids' }, ['*', ...ids].map((i) => el('option', { value: i }))), caixaCotas,
+    el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => { const l = linhaCota(); cotas.push(l); caixaCotas.append(l.no) } }, 'Nova cota'),
+      el('button', { class: 'act primary', onclick: async () => {
+        try {
+          await api('PUT', '/api/contas', { cotas: cotasDoFormulario(cotas.map((l) => ({ conta: l.conta.value, janela: l.janela.value, ate: l.ate.value, ao_bater: l.ao_bater.value }))) })
+          aviso('Cotas salvas.', true); mostrar('contas')
+        } catch (e) { falha(e) }
+      } }, 'Salvar as cotas')))
+  // Regras editáveis, em cartões; a ordem importa.
+  const regras = []
+  const caixaRegras = el('div', {})
+  const campo = (rotulo, no) => el('label', {}, rotulo + ' ', no)
+  const linhaRegra = (r = {}) => {
+    const q = r.quando || {}
+    const l = { nome: el('input', { 'aria-label': 'Nome da regra', value: r.nome || '', placeholder: 'Nome', style: 'width:220px' }) }
+    for (const [k, , ph] of QUANDO_CAMPOS) l[k] = el('input', { 'aria-label': k, value: (q[k] || []).join(', '), placeholder: ph, style: 'width:110px' })
+    l.rodada = el('input', { 'aria-label': 'rodada', value: q.rodada ?? '', placeholder: '2', style: 'width:50px' })
+    l.usar = el('input', { 'aria-label': 'Usar', value: (r.usar || []).join(', '), placeholder: 'claude-code:claude-sonnet-5-5, grupo:fortes, dificuldade', style: 'width:100%' })
+    l.como = el('select', { 'aria-label': 'Como' }, COMO.map(([v, t]) => el('option', { value: v, selected: (r.como || 'ordem') === v }, t)))
+    l.evitarCli = el('input', { type: 'checkbox', 'aria-label': 'Evitar a CLI do Coder', checked: (r.evitar || []).includes('mesma-cli-do-coder') })
+    l.evitarConta = el('input', { type: 'checkbox', 'aria-label': 'Evitar a conta do Coder', checked: (r.evitar || []).includes('mesma-conta-do-coder') })
+    l.nunca = el('input', { 'aria-label': 'Nunca', value: (r.nunca || []).join(', '), placeholder: 'claude-code:*, *:claude-opus-*', style: 'width:220px' })
+    l.senao = el('select', { 'aria-label': 'Senão' }, [['seguir', 'cai nos níveis'], ['parar', 'para o passo']].map(([v, t]) => el('option', { value: v, selected: (r.senao || 'seguir') === v }, t)))
+    const mover = (delta) => {
+      const i = regras.indexOf(l); const j = i + delta
+      if (j < 0 || j >= regras.length) return
+      regras.splice(i, 1); regras.splice(j, 0, l)
+      caixaRegras.replaceChildren(...regras.map((x) => x.no))
+    }
+    l.no = el('div', { class: 'regra' },
+      el('div', { class: 'row' }, l.nome, el('button', { class: 'act', 'aria-label': 'Subir', onclick: () => mover(-1) }, '↑'), el('button', { class: 'act', 'aria-label': 'Descer', onclick: () => mover(1) }, '↓'),
+        el('button', { class: 'act perigo', 'aria-label': 'Tirar a regra', onclick: () => { regras.splice(regras.indexOf(l), 1); l.no.remove() } }, 'Tirar')),
+      el('div', { class: 'row' }, el('b', {}, 'Quando'), ...QUANDO_CAMPOS.map(([k, t]) => campo(t, l[k])), campo('A partir da correção', l.rodada)),
+      el('div', { class: 'row' }, el('b', {}, 'Usar'), l.usar),
+      el('div', { class: 'row' }, campo('Como', l.como), campo('Evitar a CLI do Coder', l.evitarCli), campo('Evitar a conta do Coder', l.evitarConta), campo('Nunca', l.nunca), campo('Sem nada pronto', l.senao)))
+    return l
+  }
+  for (const r of rot.regras || []) { const l = linhaRegra(r); regras.push(l); caixaRegras.append(l.no) }
+  const ler = () => regrasDoFormulario(regras.map((l) => ({
+    nome: l.nome.value, ...Object.fromEntries(QUANDO_CAMPOS.map(([k]) => [k, l[k].value])), rodada: l.rodada.value, usar: l.usar.value,
+    como: l.como.value, evitarCli: l.evitarCli.checked, evitarConta: l.evitarConta.checked, nunca: l.nunca.value, senao: l.senao.value })))
+  const grupos = el('textarea', { 'aria-label': 'Grupos', class: 'codigo', style: 'min-height:60px', placeholder: '{"fortes": ["claude-code:claude-opus-5-5", "codex:gpt-5"]}' },
+    rot.grupos && Object.keys(rot.grupos).length ? JSON.stringify(rot.grupos) : '')
+  const lerGrupos = () => { const t = grupos.value.trim(); if (!t) return {}; try { return JSON.parse(t) } catch { throw new Error('Grupos: JSON {"nome": ["cli:modelo", ...]}') } }
+  // Simular com a lista da tela.
+  const simEtapa = el('select', { 'aria-label': 'Etapa a simular' }, ETAPAS.map(([v, t]) => el('option', { value: v, selected: v === 'code' }, t)))
+  const simNivel = el('select', { 'aria-label': 'Nível a simular' }, ['simples', 'media', 'complexa', 'maxima'].map((v) => el('option', { value: v, selected: v === 'media' }, v)))
+  const simRepo = el('input', { 'aria-label': 'Repositório a simular', placeholder: 'repositório (opcional)', style: 'width:180px' })
+  const simRodada = el('input', { 'aria-label': 'Correção a simular', placeholder: 'correção', style: 'width:80px' })
+  const resultado = el('div', {})
+  const simular = el('button', { class: 'act', onclick: async () => {
+    try {
+      const rodada = Number(simRodada.value)
+      const chave = simEtapa.value === 'fix' && rodada > 0 ? `fix-${rodada}` : simEtapa.value
+      const r = await api('POST', '/api/regras/simular', { etapa: simEtapa.value, nivel: simNivel.value, chave, repo: simRepo.value.trim() || null, regras: ler(), grupos: lerGrupos() })
+      resultado.replaceChildren(
+        r.rota ? el('p', {}, el('b', {}, `${r.rota.agent}${r.rota.model ? ':' + r.rota.model : ''}`), el('span', { class: 'muted' }, ` (${r.rota.motivo})`)) : el('p', { class: 'err' }, r.erro || 'Nada pronto.'),
+        el('table', {}, el('tbody', {}, (r.regras || []).map((x) => el('tr', {}, el('td', {}, x.casou ? '✓' : '·'), el('td', {}, x.regra), el('td', { class: 'muted' }, x.motivo))))))
+    } catch (e) { falha(e) }
+  } }, 'Simular')
+  const regrasCard = el('div', { class: 'card' }, el('b', {}, 'Regras de escolha de modelo'),
+    el('p', { class: 'muted' }, 'A primeira regra que casa com o passo escolhe. Usar: cli:modelo (com o peso depois do espaço, como "codex:gpt-5 70"), grupo:<nome> ou dificuldade (os níveis do Automático). Uma regra só com Nunca tira candidatos de tudo o que vem abaixo dela. Sem regra que case, valem as etapas e os níveis.'),
+    caixaRegras,
+    el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => { const l = linhaRegra(); regras.push(l); caixaRegras.append(l.no) } }, 'Nova regra')),
+    el('p', { class: 'muted' }, 'Grupos (nomes para listas de candidatos, usados como grupo:<nome>):'), grupos,
+    el('div', { class: 'row' }, el('b', {}, 'Simular'), simEtapa, simNivel, simRodada, simRepo, simular), resultado,
+    el('div', { class: 'row' }, el('button', { class: 'act primary', onclick: async () => {
+      try {
+        await api('PUT', '/api/settings', { roteador: { ...rot, regras: ler(), grupos: lerGrupos() } })
+        aviso('Regras salvas.', true); mostrar('contas')
+      } catch (e) { falha(e) }
+    } }, 'Salvar as regras')))
+  pintar(main, s.default_agent === 'auto' ? null : el('div', { class: 'card warn' }, 'As regras valem nas execuções com o agente Automático; hoje o padrão é ', el('b', {}, s.default_agent || '?'), '.'),
+    limitesCard, contasCard, cotasCard, regrasCard)
+}
+
 // ---- Achados -----------------------------------------------------------------------------------------------------
 // O que está errado no workspace aberto (vvpost.findings): teste vermelho ou instável no Histórico, contrato e
 // documentação. Cada achado vira uma execução, com a evidência na issue.
@@ -922,7 +1095,7 @@ async function instalacao(main) {
 
 const TELAS = {
   execucoes: (main, id) => (id ? execucao(main, id) : execucoes(main)),
-  aovivo: aoVivo, projetos, uso, achados, instalacao, etapas: etapasTela, inicio, esteira: esteiraTela
+  aovivo: aoVivo, projetos, uso, achados, instalacao, etapas: etapasTela, inicio, esteira: esteiraTela, contas: contasTela
 }
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => mostrar(b.dataset.tab))
 
