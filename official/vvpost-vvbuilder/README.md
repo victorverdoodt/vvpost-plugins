@@ -34,7 +34,9 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
 
 - Pedir começa no próprio balão: sem conversa, ele mostra a caixa **Peça algo ao VVBuilder** no repositório do
   workspace; com conversas, o botão **Novo pedido**. **Executar** abre uma execução na esteira e **Conversar** abre uma
-  conversa com o agente antes; os dois mandam os commits que faltam e abrem a conversa nova no balão.
+  conversa com o agente antes; os dois mandam os commits que faltam e abrem a conversa nova no balão. Com o workspace
+  fora de um repositório Git e sem conversas, o balão mostra o passo **Workspace num repositório Git** no lugar da
+  caixa, porque o VVBuilder trabalha sobre o histórico commitado e devolve a branch para ele.
 
 - As execuções que terminaram nas últimas 6 horas continuam no chat, com o resultado (entregue, falhou, gates falharam)
   no selo e na cor. A que foi entregue ou falhou depois que o VVPost abriu chega como as que esperam você: aviso do
@@ -50,6 +52,9 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
   tempo ela roda. Rodando tem cor própria, diferente do entregue, no chat, no Explorador e na barra de status.
 - Na execução, as mensagens do canal em que Planner, Coder, Revisor e Fixer falam entre si, ao vivo, com a pergunta
   aberta destacada. Você manda mensagem para todos ou para um papel, e responde a pergunta no meio da execução.
+- Na Console, a execução entregue que não volta ao workspace diz onde os arquivos ficaram (repositório, branch e PR),
+  já que o Explorador mostra só a pasta aberta. Os Eventos se atualizam sem perder a rolagem (colados no fim, se
+  estavam no fim) nem o comentário que você está digitando.
 - Ações conforme o estado: revisar no painel Git, aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
   novo, **Assumir no terminal** e **Trazer a branch**; na conversa, virar execução e encerrar. Recusar, cancelar,
   encerrar e aprovar sem ter lido o diff pedem um segundo clique.

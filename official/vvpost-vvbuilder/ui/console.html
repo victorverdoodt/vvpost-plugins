@@ -73,6 +73,27 @@ function el(tag, attrs, ...kids) {
 function pintar(n, ...kids) {
   n.replaceChildren(...kids.flat(Infinity).filter((k) => k !== undefined && k !== null && k !== false))
 }
+// Repintura periódica sem perder o lugar: guarda a rolagem das caixas de eventos (colada no fim, se estava no fim),
+// o texto digitado nos campos e o foco, e devolve tudo depois de repintar.
+function repintar(n, ...kids) {
+  const caixas = [...n.querySelectorAll('.events')].map((e) => ({ topo: e.scrollTop, fim: e.scrollHeight - e.scrollTop - e.clientHeight < 8 }))
+  const campos = new Map([...n.querySelectorAll('textarea, input')].map((c) => [c.getAttribute('aria-label') || c.name, c]))
+  const ativo = document.activeElement && n.contains(document.activeElement) ? (document.activeElement.getAttribute('aria-label') || document.activeElement.name) : null
+  pintar(n, ...kids)
+  ;[...n.querySelectorAll('.events')].forEach((e, i) => {
+    const antes = caixas[i]
+    e.scrollTop = !antes || antes.fim ? e.scrollHeight : antes.topo
+  })
+  for (const c of n.querySelectorAll('textarea, input')) {
+    const velho = campos.get(c.getAttribute('aria-label') || c.name)
+    if (!velho) continue
+    if (velho.value) c.value = velho.value
+    if (ativo && ativo === (c.getAttribute('aria-label') || c.name)) {
+      c.focus()
+      try { c.setSelectionRange(velho.selectionStart, velho.selectionEnd) } catch { /* campo sem seleção */ }
+    }
+  }
+}
 const STATUS = {
   queued: 'na fila', running: 'rodando', done: 'concluída', delivered: 'entregue', failed: 'falhou', cancelled: 'cancelada', error: 'erro',
   awaiting_approval: 'aguarda aprovação', awaiting_answer: 'aguarda resposta', awaiting_production: 'aguarda produção',
@@ -242,7 +263,15 @@ async function execucao(main, id) {
       el('p', { class: 'muted' }, 'Ela entra no repositório aberto no VVPost sem trocar a branch atual nem mexer nos arquivos. O push e o PR ficam no painel Git.'),
       el('button', { class: 'act primary', onclick: () => trazer(id, volta.branch) }, 'Trazer a branch')))
   }
-  pintar(main, 
+  // Entregue sem voltar ao workspace: o Explorador mostra só a pasta aberta, então diz onde os arquivos ficaram.
+  const entrega = j.result && j.result.delivery
+  if (entrega && ['delivered', 'done'].includes(j.status) && !(volta && podeRepo())) {
+    acoes.push(el('div', { class: 'card' }, el('b', {}, 'Os arquivos desta entrega não estão na pasta aberta no VVPost.'),
+      el('p', { class: 'muted' }, volta
+        ? `A branch ${volta.branch} está pronta, mas o workspace aberto não é um repositório Git. Abra no VVPost a pasta do repositório ${j.repo} para trazer a branch.`
+        : `Eles ficaram no repositório ${j.repo}${entrega.branch ? ', na branch ' + entrega.branch : ''}${entrega.pr_url ? ' (PR ' + entrega.pr_url + ')' : ''}, não no workspace. Para a entrega voltar à pasta e aparecer no Explorador, peça a execução com o workspace num repositório Git aberto no VVPost.`)))
+  }
+  repintar(main, 
     el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => mostrar('execucoes') }, '← Execuções'),
       ativo ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/cancel`).catch(falha)) mostrar('execucoes', id) } }, 'Cancelar') : null,
       fim ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/retry`).catch(falha)) mostrar('execucoes', id) } }, 'Tentar de novo') : null),
@@ -592,7 +621,7 @@ async function instalacao(main) {
         ? 'Peça algo no balão do VVBuilder (canto da janela) e acompanhe em Execuções.'
         : 'Escolha acima as CLIs com login nesta máquina (a sua assinatura do Claude, ChatGPT, Copilot ou Google). A situação de cada agente fica em Agentes e login, debaixo do conector vvbuilder no Explorador.')))
   }
-  pintar(main, partes)
+  repintar(main, partes)
   // Enquanto sobe, a tela se atualiza sozinha (sem o "Carregando…" do mostrar).
   if (ocupado) repetir(() => (aba === 'instalacao' ? instalacao(main) : Promise.resolve()), 1500)
   else if (aba === 'instalacao') clearInterval(timer)

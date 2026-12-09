@@ -614,3 +614,60 @@ test('console: a aba Etapas monta roteador.etapas e recusa o que não é cli:mod
   assert.throws(() => etapasDoFormulario([{ etapa: 'plan', modo: 'fixo', texto: 'cursor:x' }]), /não é cli:modelo/)
   assert.throws(() => etapasDoFormulario([{ etapa: 'plan', modo: 'cota', texto: '' }]), /precisa de ao menos uma CLI/)
 })
+
+test('console: a repintura periódica guarda a rolagem dos eventos e o texto digitado', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('function pintar('), html.indexOf('const STATUS ='))
+  // DOM mínimo: caixas .events e campos com aria-label.
+  const caixa = (topo, alto) => ({ tipo: 'events', scrollTop: topo, scrollHeight: alto, clientHeight: 320 })
+  const campo = (rotulo, valor = '') => ({ tipo: 'campo', value: valor, selectionStart: valor.length, selectionEnd: valor.length,
+    getAttribute: (a) => (a === 'aria-label' ? rotulo : null), focus() { doc.activeElement = this }, setSelectionRange() {} })
+  const doc = { activeElement: null }
+  const no = () => {
+    let filhos = []
+    return { replaceChildren: (...k) => { filhos = k }, contains: (x) => filhos.includes(x),
+      querySelectorAll: (sel) => filhos.filter((f) => (sel === '.events' ? f.tipo === 'events' : f.tipo === 'campo')) }
+  }
+  const repintar = new Function('document', `${trecho}; return repintar`)(doc)
+  const main = no()
+  // Primeira pintura: a caixa abre no fim (eventos mais novos).
+  const c1 = caixa(0, 2000)
+  repintar(main, c1, campo('Comentário'))
+  assert.equal(c1.scrollTop, 2000)
+  // Rolou para cima e digitou: a próxima repintura mantém os dois.
+  c1.scrollTop = 500
+  const n1 = main.querySelectorAll('x')[0]
+  n1.value = 'ajustar o README'
+  doc.activeElement = n1
+  const c2 = caixa(0, 2100)
+  const n2 = campo('Comentário')
+  repintar(main, c2, n2)
+  assert.equal(c2.scrollTop, 500)
+  assert.equal(n2.value, 'ajustar o README')
+  assert.equal(doc.activeElement, n2)
+  // Colada no fim, segue o fim quando chegam eventos.
+  c2.scrollTop = 2100 - 320
+  const c3 = caixa(0, 2400)
+  repintar(main, c3, campo('Comentário'))
+  assert.equal(c3.scrollTop, 2400)
+})
+
+test('chat.threads: workspace fora do Git e balão vazio ganha o passo que explica a falta da caixa de pedido', async () => {
+  const pronto = { workers: [{ online: true }], agents: [{ id: 'claude-code', installed: true, configured: true }] }
+  const vazio = { '/api/state': pronto, '/api/jobs/page': { total: 0, rows: [] }, '/api/conversas': [] }
+  const r = await plugin.pages.console.call(ctx(vazio, 'chat.threads', { repo: null }))
+  assert.equal(r.create, undefined)
+  const passo = r.setup.find((s) => s.id === 'repositorio')
+  assert.equal(passo.done, false)
+  assert.match(passo.detail, /repositório Git/)
+  // Com repositório, a caixa de pedido volta e o passo some.
+  const comRepo = await plugin.pages.console.call(ctx(vazio, 'chat.threads', { repo: { name: 'loja', head: 'abc' } }))
+  assert.ok(comRepo.create)
+  assert.equal(comRepo.setup.find((s) => s.id === 'repositorio'), undefined)
+  // Com conversas na lista, o passo não entra (ele esconderia a lista).
+  const comLista = await plugin.pages.console.call(ctx({ ...fila, '/api/state': pronto, '/api/conversas': [] }, 'chat.threads', { repo: null }))
+  assert.ok(comLista.threads.length > 0)
+  assert.equal(comLista.setup.find((s) => s.id === 'repositorio'), undefined)
+})
