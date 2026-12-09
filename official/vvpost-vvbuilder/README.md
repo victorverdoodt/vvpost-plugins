@@ -10,6 +10,13 @@ ambiente escolhido no topo da tela.
 O balão do canto, ao lado do log do agente, ganha a aba **VVBuilder**: uma conversa por execução e por conversa aberta,
 com as que esperam você primeiro e a contagem no balão fechado (e um aviso do sistema quando chega uma nova).
 
+- As execuções que terminaram nas últimas 6 horas continuam no chat, com o resultado (entregue, falhou, gates falharam)
+  no selo e na cor. A que foi entregue ou falhou depois que o VVPost abriu chega como as que esperam você: aviso do
+  sistema, contagem no balão e o resultado na barra de status, até você abrir a conversa dela. Cancelar e recusar não
+  avisam, porque foi você.
+- Quando uma ação falha, a mensagem é a do orquestrador ou uma explicação pelo status ("a execução mudou de estado
+  enquanto isso: recarregue e tente de novo"), sem método nem caminho da API.
+
 - Na execução, as mensagens do canal em que Planner, Coder, Revisor e Fixer falam entre si, ao vivo, com a pergunta
   aberta destacada. Você manda mensagem para todos ou para um papel, e responde a pergunta no meio da execução.
 - Ações conforme o estado: revisar no painel Git, aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
@@ -17,8 +24,9 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
 
 ## Assumir no terminal
 
-Um job que parou nos gates, falhou ou espera aprovação ganha **Assumir no terminal** (no chat e em Últimas entregas): o
-orquestrador marca o job como seu e o aviso traz a linha para colar no terminal, na pasta do repositório. Ela cria a
+Uma execução que parou nos gates, falhou ou espera aprovação ganha **Assumir no terminal** (no chat e em Terminadas): o
+orquestrador a marca como sua e a linha para colar no terminal, na pasta do repositório, vem no aviso e fica na
+mensagem fixa da conversa da execução, para copiar depois. Ela cria a
 pasta de trabalho `../<repo>-job-<id>` (branch `vvbuilder/job-<id>`) com o que os agentes fizeram e abre a CLI do job
 (Claude Code, Codex, Gemini ou OpenCode) com o seu login e o contexto do job (pedido, plano, o que os gates e o Revisor
 acusaram e as últimas ações do agente). Quando terminar, `python3 assumir.py devolver` na pasta de trabalho manda o que
@@ -40,7 +48,8 @@ A seção **VVBuilder**, relida a cada 20 s:
 
 - **o repositório**: o workspace aberto já é o repositório do VVBuilder. O plugin cadastra e manda os commits da branch
   principal com o Git da sua máquina (sem GitHub), e de novo quando ela anda;
-- **Esperam você**, **Rodando** e **Terminadas**: numa execução entregue, **Trazer a branch** cria
+- **Esperam você**, **Rodando** e **Terminadas**, com o estado escrito à direita de cada execução (aprovar, rodando,
+  entregue, falhou...), e não só na cor da bolinha. Numa execução entregue, **Trazer a branch** cria
   `vvbuilder/job-<id>` no workspace sem trocar a branch atual; o push e o PR ficam no painel Git do VVPost;
 - **Projetos** e **Uso e custo**.
 
@@ -54,13 +63,14 @@ esteira aprendeu) e o **Índice do código**, só leitura, com o workspace abert
 
 - **Pedir ao VVBuilder** no menu de arquivo, conector, endpoint, cenário e fluxo: cria uma execução com esse alvo no
   contexto.
-- A barra de status mostra "VVBuilder: N esperam você", "N rodando", "livre" ou "sem worker".
+- A barra de status mostra "VVBuilder: N esperam você", o resultado que você ainda não viu ("1 falhou · 1 entregue",
+  até abrir a conversa), "N rodando", "livre" ou "sem worker".
 
 ## Histórico e Catálogo
 
 - Os cenários que o VVBuilder roda no gate do contrato de cada job entram no **Histórico** do VVPost, uma execução por
   rodada de gates, com o selo e o filtro **VVBuilder** ao lado de Agente. O inspector diz "Rodado pelo VVBuilder,
-  job #12" e abre a conversa do job no chat do balão. São lidos com o Histórico aberto, no máximo a cada minuto.
+  execução #12" e abre a conversa do job no chat do balão. São lidos com o Histórico aberto, no máximo a cada minuto.
 - No **Catálogo**, a aba **História** de cada endpoint mostra as execuções do Histórico que passaram por ele (as do
   VVBuilder também) e as execuções do VVBuilder que mexeram nele: as que rodaram cenários dele e as pedidas nele pelo
   botão direito, com o estado de agora e o link para o chat.
