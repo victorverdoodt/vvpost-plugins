@@ -265,6 +265,34 @@
           "console"
         ]
       }
+    },
+    {
+      "version": "0.14.0",
+      "commit": "c77043e97ebe6266eed7411ba6d8d5d757e387ca",
+      "path": "official/vvpost-vvbuilder",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.10-beta",
+      "artifactSha256": "4774cfaf6e1a4ca63ee78805fa3e1d8e52a027028e048716ca258f60508a0271",
+      "contributes": {
+        "pages": [
+          "console"
+        ]
+      }
+    },
+    {
+      "version": "0.14.1",
+      "commit": "8b3b8e4511941afd5db81bb7f4da965cd54a50fd",
+      "path": "official/vvpost-vvbuilder",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.10-beta",
+      "artifactSha256": "611634c51c782ea62b344a0820978ad27a770f4e541c99667810f2aa2ce77896",
+      "contributes": {
+        "pages": [
+          "console"
+        ]
+      }
     }
   ]
 }

@@ -57,7 +57,8 @@ test('explorer: o repositório do workspace, a esteira com "Trazer a branch" nas
   const c = ctx({ ...fila, '/api/repos/vvpost': { id: 1 }, '/api/repos/loja/vvpost': { head: 'a'.repeat(40) } }, 'explorer', { repo })
   const r = await plugin.pages.console.call(c)
   const de = (id) => r.items.find((i) => i.id === id)
-  assert.deepEqual(r.items.map((i) => i.id), ['repo', 'esperam', 'rodando', 'terminadas', 'projetos', 'uso'])
+  assert.deepEqual(r.items.map((i) => i.id), ['repo', 'esperam', 'rodando', 'terminadas', 'projetos', 'configurar'])
+  assert.deepEqual(de('configurar').items.map((i) => i.route), ['esteira', 'etapas', 'uso'])
   assert.equal(de('repo').label, 'loja')
   assert.equal(de('repo').tone, 'warning')
   assert.deepEqual(r.sync, { url: '/api/repos/loja/vvpost', ref: 'main', since: 'a'.repeat(40) })
@@ -74,12 +75,37 @@ test('explorer: o repositório do workspace, a esteira com "Trazer a branch" nas
   assert.ok(c.urls.every((u) => u.startsWith('/api/')), 'só URLs relativas ao conector')
 })
 
-test('explorer: repositório em dia não pede sync; sem Git no workspace, nem aparece', async () => {
+test('explorer: repositório em dia não pede sync; sem Git no workspace, o nó pede o setup', async () => {
   const emDia = await plugin.pages.console.call(ctx({ ...fila, '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: repo.head } }, 'explorer', { repo }))
   assert.equal(emDia.sync, undefined)
   assert.equal(emDia.items[0].tone, 'success')
   const semGit = await plugin.pages.console.call(ctx(fila, 'explorer', {}))
-  assert.equal(semGit.items[0].id, 'esperam')
+  assert.deepEqual([semGit.items[0].id, semGit.items[0].label, semGit.items[0].route], ['repo', 'Workspace sem Git', 'inicio'])
+  assert.match(semGit.items[0].detail, /Inicializar repositório/)
+})
+
+test('explorer: a principal que o VVBuilder juntou vira "Trazer a principal", sem mandar o workspace por cima', async () => {
+  const outro = 'c'.repeat(40)
+  const projetos = [{ id: 2, repo: 'loja', objetivo: 'Checkout com Pix', status: 'executando', feitos: 1, total: 4 }, { id: 3, repo: 'outro', objetivo: 'x', status: 'concluido', feitos: 1, total: 1 }]
+  const c = ctx({ ...fila, '/api/projetos': projetos, '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: outro, origem: 'vvbuilder', default_branch: 'main' } }, 'explorer', { repo })
+  const r = await plugin.pages.console.call(c)
+  assert.equal(r.sync, undefined)
+  const ws = r.items[0]
+  assert.equal(ws.badge, 'trazer')
+  assert.deepEqual(ws.items[0].action, { label: 'Trazer a principal', method: 'trazerPrincipal', params: { repo: 'loja' } })
+  // Os projetos deste repositório ficam debaixo dele; o pedido novo também.
+  assert.deepEqual(ws.items.map((i) => i.id), ['principal', 'projeto-2', 'pedir'])
+  const t = await plugin.pages.console.call(ctx({}, 'trazerPrincipal', { repo: 'loja' }))
+  assert.deepEqual(t.receive, { url: '/api/repos/loja/vvpost/principal', branch: 'vvbuilder/principal' })
+})
+
+test('explorer: Git sem commit cadastra vazio, e o VVBuilder começa a principal', async () => {
+  const semCommit = { ...repo, head: null, defaultBranch: null, branch: 'main' }
+  const c = ctx({ ...fila, '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: 'd'.repeat(40), origem: 'vvbuilder' } }, 'explorer', { repo: semCommit })
+  const r = await plugin.pages.console.call(c)
+  assert.equal(c.pedidos.find((p) => p.url === '/api/repos/vvpost').body.vazio, true)
+  assert.equal(r.sync, undefined)
+  assert.equal(r.items[0].items[0].route, 'inicio')
 })
 
 test('explorer: com outra branch aberta, manda a principal que o orquestrador já tem cadastrada', async () => {

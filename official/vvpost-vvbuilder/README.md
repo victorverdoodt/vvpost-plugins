@@ -112,11 +112,15 @@ decisão. As notas pedem o VVPost com notas na revisão e o vvbuilder-community 
 A seção **VVBuilder**, relida a cada 20 s:
 
 - **o repositório**: o workspace aberto já é o repositório do VVBuilder. O plugin cadastra e manda os commits da branch
-  principal com o Git da sua máquina (sem GitHub), e de novo quando ela anda;
+  principal com o Git da sua máquina (sem GitHub), e de novo quando ela anda. Debaixo dele, a **principal** do
+  VVBuilder (o que os projetos já juntaram), os projetos desse repositório e **Pedir ao VVBuilder**. Quando o VVBuilder
+  juntou algo que o workspace ainda não tem, o item diz **trazer a principal** e o envio espera até você trazê-la
+  (um clique: ela chega como `vvbuilder/principal` para você juntar no painel Git). Workspace fora do Git ou num Git sem
+  commits: o item é **Workspace sem Git** e abre o Início, que diz o que fazer;
 - **Esperam você**, **Rodando** e **Terminadas**, com o estado escrito à direita de cada execução (aprovar, rodando,
   entregue, falhou...), e não só na cor da bolinha. Numa execução entregue, **Trazer a branch** cria
   `vvbuilder/job-<id>` no workspace sem trocar a branch atual; o push e o PR ficam no painel Git do VVPost;
-- **Projetos** e **Uso e custo**.
+- **Projetos** e **Configurar** (a esteira, as etapas e o uso e custo).
 
 ## Documentos
 
@@ -143,7 +147,21 @@ esteira aprendeu) e o **Índice do código**, só leitura, com o workspace abert
 
 ## Console
 
-O módulo **VVBuilder** (em Integrações) continua com Execuções, Ao vivo, Projetos, Uso e custo e **Achados** (os testes
+O módulo **VVBuilder** (em Integrações) abre no **Início**: o preparo em passos (VVBuilder no ar, o Git do workspace,
+o repositório ligado ao VVBuilder e o ambiente dos cenários), cada um com o estado e o botão que resolve, e a caixa
+**Pedir ao VVBuilder** (repositório, execução ou projeto, teto de custo e aprovação), com os projetos e as últimas
+execuções do repositório embaixo.
+
+- **Git do workspace**: fora do Git, mostra o caminho pelo painel Git (Inicializar repositório) ou **Começar vazio**,
+  que cria no VVBuilder um repositório com o primeiro commit para você trazer. Os projetos rodam no repositório do
+  workspace sem GitHub: cada item entregue é juntado na principal do VVBuilder, que você traz com **Trazer a
+  principal** (precisa do vvbuilder-community 0.17.0 ou mais novo).
+- **Ambiente dos cenários**: os gates do VVBuilder rodam os cenários no ambiente do VVPost escolhido no topo da tela
+  (**Usar este ambiente**), sem outro cadastro.
+- **Esteira**: o `esteira.yaml` do orquestrador num editor, com **Simular** (mostra o que mudaria sem aplicar),
+  **Aplicar** e **Descartar**.
+
+Continuam Execuções, Ao vivo, Projetos, Etapas, Uso e custo e **Achados** (os testes
 vermelhos do Histórico, o lint do contrato e da documentação virando execução, com o relatório como evidência e sem os
 segredos).
 
