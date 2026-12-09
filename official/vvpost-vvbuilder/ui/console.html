@@ -35,6 +35,9 @@
   .events { max-height:320px; overflow:auto; }
   .msg { border-left:3px solid var(--line); padding:4px 8px; margin:6px 0; }
   .msg.pessoa { border-color:var(--accent); }
+  .passo { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line); } .passo:last-child { border-bottom:0; }
+  .passo > .marca { width:18px; flex:none; text-align:center; } .passo > div { flex:1; min-width:0; }
+  textarea.codigo { font:12px/1.4 var(--mono); min-height:320px; }
   #aviso { display:none; margin:12px; }
   #aviso.on { display:block; }
   a { color:var(--accent); }
@@ -43,11 +46,13 @@
 <body>
 <header>
   <nav role="tablist" aria-label="Seções">
-    <button role="tab" data-tab="execucoes" aria-selected="true">Execuções</button>
+    <button role="tab" data-tab="inicio" aria-selected="true">Início</button>
+    <button role="tab" data-tab="execucoes">Execuções</button>
     <button role="tab" data-tab="aovivo">Ao vivo</button>
     <button role="tab" data-tab="projetos">Projetos</button>
     <button role="tab" data-tab="uso">Uso e custo</button>
     <button role="tab" data-tab="achados">Achados</button>
+    <button role="tab" data-tab="esteira">Esteira</button>
     <button role="tab" data-tab="etapas">Etapas</button>
     <button role="tab" data-tab="instalacao" hidden>Instalação</button>
   </nav>
@@ -138,7 +143,7 @@ const get = (u) => api('GET', u)
 const post = (u, b) => api('POST', u, b ?? {})
 
 // Uma aba por vez; o ao vivo e a conversa aberta se atualizam sozinhos enquanto estão na tela.
-let aba = 'execucoes'
+let aba = 'inicio'
 let timer = null
 // Os erros de rede de uma leitura periódica: o orquestrador fecha a conexão parada (keep-alive de 5 s) bem na hora da
 // próxima leitura e o pedido cai com "other side closed". Tenta de novo na hora; se seguir caindo, avisa em palavras
@@ -321,6 +326,135 @@ async function aoVivo(main) {
   await desenhar()
   // 4 s, abaixo dos 5 s em que o orquestrador fecha a conexão parada: a leitura reaproveita a conexão antes de ela cair.
   repetir(async () => { if (aba === 'aovivo') await desenhar() }, 4000)
+}
+
+// ---- Início ------------------------------------------------------------------------------------------------------
+// O fluxo inteiro numa tela, na ordem do trabalho: o que falta preparar (VVBuilder no ar, o Git do workspace, o
+// repositório ligado, o ambiente dos cenários, a principal para trazer) e a caixa de pedido, que abre uma execução ou um
+// projeto com backlog no repositório escolhido. Cada passo pendente traz o botão que o resolve.
+const passo = (feito, titulo, ...corpo) => el('div', { class: 'passo' }, el('span', { class: 'marca ' + (feito ? 'ok' : 'warn') }, feito ? '✓' : '○'),
+  el('div', {}, el('b', {}, titulo), corpo))
+
+async function repoDoWorkspace() {
+  if (!podeRepo()) return { semPonte: true }
+  try { return { info: await vvpost.repo.info() } } catch (e) { return { semGit: true, erro: e.message || String(e) } }
+}
+const nomeLocal = (info) => {
+  const n = String((info && info.name) || '').replace(/\.git$/, '').replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '')
+  return /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(n) ? n : null
+}
+
+async function trazerPrincipal(nome) {
+  try {
+    const r = await vvpost.repo.receive(`/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, { branch: 'vvbuilder/principal' })
+    aviso(`A principal do VVBuilder está em ${r.branch} (${r.head.slice(0, 10)}). No painel Git, junte-a na sua principal (ou troque para ela num repositório sem commit).`, true)
+    mostrar('inicio')
+  } catch (e) { falha(e) }
+}
+
+async function inicio(main) {
+  const [estado, ws, repos] = await Promise.all([get('/api/state'), repoDoWorkspace(), get('/api/repos').catch(() => [])])
+  const info = ws.info
+  const nome = nomeLocal(info)
+  const doVvpost = nome ? await get(`/api/repos/${encodeURIComponent(nome)}/vvpost`).catch(() => null) : null
+  const cadastro = (repos || []).find((r) => r.name === nome)
+  const ambienteAtual = (vvpost.context() || {}).environmentId
+  const online = (estado.workers || []).filter((w) => w.online).length
+  const prontos = (estado.agents || []).filter((a) => a.installed && a.configured && a.id !== 'simulado')
+  const passos = []
+
+  passos.push(passo(online > 0 && prontos.length > 0, 'VVBuilder no ar',
+    el('div', { class: 'muted' }, `${online} worker(s) online · agentes prontos: ${prontos.map((a) => a.label || a.id).join(', ') || 'nenhum'}`),
+    online && prontos.length ? null : el('div', { class: 'row' }, temInstalacao() ? el('button', { class: 'act', onclick: () => mostrar('instalacao') }, 'Abrir a instalação') : null,
+      el('button', { class: 'act', onclick: () => mostrar('etapas') }, 'Agentes e etapas'))))
+
+  if (ws.semPonte) {
+    passos.push(passo(false, 'Git do workspace', el('div', { class: 'muted' }, 'Este VVPost não dá à página o Git do workspace: atualize o VVPost para a entrega voltar à pasta aberta.')))
+  } else if (ws.semGit) {
+    const campo = el('input', { 'aria-label': 'Nome do repositório novo', placeholder: 'nome-do-repositorio', size: 28 })
+    passos.push(passo(false, 'Git do workspace',
+      el('p', { class: 'muted' }, 'A pasta aberta não é um repositório Git. O VVBuilder trabalha no histórico commitado e devolve a entrega como branch. Duas saídas:'),
+      el('p', {}, '1. No VVPost, painel Git › Inicializar repositório, e um commit com o que já está na pasta. Volte aqui e o repositório se liga sozinho.'),
+      el('p', {}, '2. Começar um repositório vazio no VVBuilder (um projeto do zero). A entrega volta quando a pasta tiver Git.'),
+      el('div', { class: 'row' }, campo, el('button', { class: 'act', onclick: async () => {
+        const r = await post('/api/repos/vvpost', { name: campo.value.trim(), vazio: true }).catch(falha)
+        if (r) { aviso(`Repositório ${r.name} começado no VVBuilder: escolha-o no pedido abaixo.`, true); mostrar('inicio') }
+      } }, 'Começar vazio'))))
+  } else {
+    const head = info.head
+    const trazer = doVvpost && doVvpost.origem === 'vvbuilder' && doVvpost.head && doVvpost.head !== head
+    passos.push(passo(!!head, 'Git do workspace', el('div', { class: 'muted' }, head
+      ? `${nome} · ${info.branch || 'HEAD solto'} ${head.slice(0, 10)}${info.changes ? ` · ${info.changes} alteração(ões) sem commit (não vão ao VVBuilder)` : ''}`
+      : `${nome} sem nenhum commit: o VVBuilder começa a principal, e você a traz abaixo.`)))
+    passos.push(passo(!!doVvpost && !trazer && (!head || doVvpost.head === head), 'Ligado ao VVBuilder',
+      el('div', { class: 'muted' }, !doVvpost ? 'Cadastrando pelo Explorador (seção VVBuilder)…'
+        : trazer ? `O VVBuilder tem commits novos em ${doVvpost.default_branch} (${doVvpost.head.slice(0, 10)}): traga antes de mandar os seus.`
+        : doVvpost.head === head ? `Em dia: ${doVvpost.default_branch} ${String(head).slice(0, 10)}.` : `O Explorador manda os commits novos de ${doVvpost.default_branch} sozinho.`),
+      trazer ? el('div', { class: 'row' }, el('button', { class: 'act primary', onclick: () => trazerPrincipal(nome) }, 'Trazer a principal')) : null))
+    if (cadastro) {
+      const usa = cadastro.vvpost_environment
+      passos.push(passo(!!ambienteAtual && usa === ambienteAtual, 'Ambiente dos cenários',
+        el('div', { class: 'muted' }, `Os gates rodam os cenários do VVPost no ambiente ${usa || '–'}.` + (ambienteAtual && usa !== ambienteAtual ? ` O ambiente escolhido no VVPost agora é ${ambienteAtual}.` : '')),
+        ambienteAtual && usa !== ambienteAtual ? el('div', { class: 'row' }, el('button', { class: 'act', onclick: async () => {
+          if (await api('PATCH', '/api/repos/' + cadastro.id, { vvpost_environment: ambienteAtual }).catch(falha)) mostrar('inicio')
+        } }, `Usar ${ambienteAtual}`)) : null))
+    }
+  }
+
+  // O pedido: o repositório do workspace primeiro; uma execução ou um projeto com backlog.
+  const nomes = [...new Set([nome, ...(estado.repos || [])].filter(Boolean))]
+  const alvo = el('select', { 'aria-label': 'Repositório do pedido' }, nomes.map((r) => el('option', { value: r }, r === nome ? `${r} (este workspace)` : `${r} (fora deste workspace: a entrega não volta à pasta)`)))
+  const modo = el('select', { 'aria-label': 'Tipo do pedido' }, el('option', { value: 'execucao' }, 'Uma execução'), el('option', { value: 'projeto' }, 'Um projeto (plano e backlog)'))
+  const texto = el('textarea', { 'aria-label': 'Pedido', placeholder: 'O que você quer? Ex.: uma API de tarefas com login, documentada no VVPost e com cenários.' })
+  const teto = el('input', { type: 'number', min: 1, max: 5000, value: 20, 'aria-label': 'Teto do projeto em US$', style: 'width:90px' })
+  const aprovar = el('input', { type: 'checkbox', checked: true, id: 'aprov-inicio' })
+  const enviar = el('button', { class: 'act primary', onclick: async () => {
+    const pedido = texto.value.trim()
+    if (!pedido) return aviso('Escreva o pedido.')
+    if (modo.value === 'projeto') {
+      const p = await post('/api/projetos', { repo: alvo.value, objetivo: pedido, teto_usd: Number(teto.value) }).catch(falha)
+      if (p) mostrar('projetos', p.id)
+    } else {
+      const linha = pedido.split('\n').map((l) => l.trim()).find(Boolean) || pedido
+      const job = await post('/api/jobs', { repo: alvo.value, title: linha.slice(0, 200), issue: pedido + '\n\nPedido pelo VVPost.', require_approval: aprovar.checked }).catch(falha)
+      if (job) mostrar('execucoes', job.id)
+    }
+  } }, 'Pedir')
+  const [projs, jobs] = nome ? await Promise.all([get('/api/projetos?limit=20').catch(() => []), get('/api/jobs/page?page=0&size=8&repo=' + encodeURIComponent(nome)).catch(() => ({ rows: [] }))]) : [[], { rows: [] }]
+  const meus = (projs || []).filter((p) => p.repo === nome)
+  pintar(main,
+    el('div', { class: 'card' }, el('b', {}, 'Preparo'), passos),
+    el('div', { class: 'card' }, el('b', {}, 'Pedir ao VVBuilder'), texto,
+      el('div', { class: 'row' }, alvo, modo, el('label', {}, 'Teto do projeto US$ ', teto), aprovar, el('label', { for: 'aprov-inicio' }, 'Execução espera minha aprovação'), enviar),
+      el('p', { class: 'muted' }, 'Uma execução faz um pedido e entrega uma branch. Um projeto planeja (visão, arquitetura, gates e backlog, que você aprova) e entrega item a item; cada item aprovado entra na principal do VVBuilder, e você a traz para o workspace.')),
+    meus.length ? el('div', { class: 'card' }, el('b', {}, 'Projetos deste repositório'), el('table', {}, el('tbody', {}, meus.map((p) => el('tr', { class: 'click', onclick: () => mostrar('projetos', p.id) },
+      el('td', {}, '#' + p.id), el('td', {}, String(p.objetivo || '').slice(0, 100)), el('td', {}, pill(p.status)), el('td', {}, `${p.feitos}/${p.total} itens`)))))) : null,
+    (jobs.rows || []).length ? el('div', { class: 'card' }, el('b', {}, 'Últimas execuções deste repositório'), el('table', {}, el('tbody', {}, jobs.rows.map((j) => el('tr', { class: 'click', onclick: () => mostrar('execucoes', j.id) },
+      el('td', {}, '#' + j.id), el('td', {}, j.title), el('td', {}, pill(j.status)), el('td', {}, quando(j.updated_at))))))) : null)
+}
+
+// ---- Esteira -----------------------------------------------------------------------------------------------------
+// A esteira inteira em arquivo (esteira.yaml): gatilhos, etapas, quem aprova, o ambiente do VVPost dos cenários e os
+// agentes. Editar aqui, simular (o que muda, sem aplicar) e aplicar.
+async function esteiraTela(main) {
+  const yaml = await get('/api/esteira.yaml')
+  const editor = el('textarea', { class: 'codigo', 'aria-label': 'esteira.yaml', spellcheck: 'false' })
+  editor.value = typeof yaml === 'string' ? yaml : JSON.stringify(yaml, null, 2)
+  const saida = el('pre', { class: 'muted' })
+  const mandar = async (simular) => {
+    try {
+      const r = await api('PUT', '/api/esteira' + (simular ? '?simular=true' : ''), editor.value)
+      saida.textContent = (simular ? 'Simulação (nada aplicado):\n' : 'Aplicado:\n') + JSON.stringify(r, null, 2)
+      if (!simular) aviso('Esteira aplicada.', true)
+    } catch (e) { falha(e) }
+  }
+  pintar(main,
+    el('div', { class: 'card' },
+      el('p', { class: 'muted' }, 'A esteira dos repositórios num arquivo, como um workflow: o que dispara uma execução, as etapas em ordem, quem aprova, o projeto e o ambiente do VVPost dos cenários (vvpost: {projeto, ambiente}) e os agentes. Simular mostra o que muda sem aplicar.'),
+      editor,
+      el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => mandar(true) }, 'Simular'), el('button', { class: 'act primary', onclick: () => mandar(false) }, 'Aplicar'),
+        el('button', { class: 'act', onclick: () => mostrar('esteira') }, 'Descartar'))),
+    el('div', { class: 'card' }, el('b', {}, 'Resultado'), saida))
 }
 
 // ---- Projetos ----------------------------------------------------------------------------------------------------
@@ -629,7 +763,7 @@ async function instalacao(main) {
 
 const TELAS = {
   execucoes: (main, id) => (id ? execucao(main, id) : execucoes(main)),
-  aovivo: aoVivo, projetos, uso, achados, instalacao, etapas: etapasTela
+  aovivo: aoVivo, projetos, uso, achados, instalacao, etapas: etapasTela, inicio, esteira: esteiraTela
 }
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => mostrar(b.dataset.tab))
 
