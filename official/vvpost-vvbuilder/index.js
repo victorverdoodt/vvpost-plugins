@@ -459,6 +459,12 @@ async function chatThreads(ctx) {
     detail: `No repositório ${nome}. Executar abre uma execução na esteira; Conversar fala com o agente antes.`,
     actions: [{ id: 'executar', label: 'Executar', primary: true }, { id: 'conversar', label: 'Conversar' }]
   }
+  // Sem repositório e sem nada na lista, o balão ficaria vazio e mudo: um passo de preparo diz o que falta. Com conversas,
+  // o passo não entra (um passo pendente esconde a lista); a página da execução conta onde a entrega ficou.
+  if (!create && !threads.length && setup) {
+    setup.push({ id: 'repositorio', label: 'Workspace num repositório Git', done: false,
+      detail: 'O VVBuilder trabalha sobre o histórico commitado do workspace e devolve a branch para ele. Abra no VVPost uma pasta que seja um repositório Git com ao menos um commit (git init e um commit bastam).' })
+  }
   return { threads, ...(setup && { setup }), ...(create && { create }) }
 }
 
