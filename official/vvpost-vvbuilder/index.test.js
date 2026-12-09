@@ -977,3 +977,13 @@ test('console: os Eventos mostram os últimos 200, filtram por passo e mostram o
   card = api.cartaoEventos({}, 6, d)
   assert.equal(caixa(card).kids.length, 200)
 })
+
+test('chat.thread: execução que não existe mais (pilha apagada) vira uma conversa que diz isso, sem o erro 404', async () => {
+  const c = ctx({}, 'chat.thread', { id: 'job:5' })
+  const r = await plugin.pages.console.call(c)
+  assert.equal(r.title, 'Execução #5 não existe mais')
+  assert.deepEqual(r.actions, [])
+  assert.ok(!r.compose)
+  assert.match(r.messages[0].text, /apagada/)
+  assert.ok(!/HTTP_404/.test(JSON.stringify(r)))
+})

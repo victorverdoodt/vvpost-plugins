@@ -790,6 +790,26 @@ const alvo = (id) => {
 }
 
 async function chatThread(ctx) {
+  try {
+    return await conversaOuExecucao(ctx)
+  } catch (e) {
+    // A conversa aberta no balão sumiu (a pilha foi apagada, ou outra máquina apagou): em vez do erro 404, uma conversa
+    // que diz isso, sem ações; a lista do balão já não a mostra.
+    if (e && e.status === 404) {
+      const a = alvo(ctx.params && ctx.params.id)
+      const nome = (a.tipo === 'conversa' ? 'Conversa' : 'Execução') + ' #' + a.id
+      return {
+        title: nome + ' não existe mais',
+        detail: 'apagada no VVBuilder',
+        messages: [{ id: 'sumiu', from: 'VVBuilder', text: `${nome} foi apagada neste VVBuilder (por exemplo, com "Apagar tudo e começar do zero"). Volte à lista para ver o que existe agora.` }],
+        actions: []
+      }
+    }
+    throw e
+  }
+}
+
+async function conversaOuExecucao(ctx) {
   const a = alvo(ctx.params && ctx.params.id)
   if (a.tipo === 'conversa') {
     const c = await json(ctx, '/api/conversas/' + a.id)

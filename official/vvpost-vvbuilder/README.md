@@ -31,7 +31,9 @@ O Compose é o `setup/compose.yml`, gerado por `scripts/compose_vvpost.py` do vv
 ## Chat (balão do canto)
 
 O balão do canto, ao lado do log do agente, ganha a aba **VVBuilder**: uma conversa por execução e por conversa aberta,
-com as que esperam você primeiro e a contagem no balão fechado (e um aviso do sistema quando chega uma nova).
+com as que esperam você primeiro e a contagem no balão fechado (e um aviso do sistema quando chega uma nova). A
+conversa aberta de uma execução que foi apagada (por exemplo, com **Apagar tudo e começar do zero**) diz isso, em vez
+de um erro 404.
 
 - Pedir começa no próprio balão: sem conversa, ele mostra a caixa **Peça algo ao VVBuilder** no repositório do
   workspace; com conversas, o botão **Novo pedido**. **Executar** abre uma execução na esteira e **Conversar** abre uma
