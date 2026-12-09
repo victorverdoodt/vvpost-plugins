@@ -62,8 +62,12 @@ test('explorer: o repositório do workspace, a esteira com "Trazer a branch" nas
   assert.equal(de('repo').tone, 'warning')
   assert.deepEqual(r.sync, { url: '/api/repos/loja/vvpost', ref: 'main', since: 'a'.repeat(40) })
   assert.deepEqual(c.pedidos.find((p) => p.url === '/api/repos/vvpost').body, { name: 'loja', default_branch: 'main', remote: 'https://github.com/x/loja.git' })
-  assert.deepEqual(de('esperam').items[0], { id: 'job-5', label: '#5 Paginação', detail: 'aguarda aprovação · loja', tone: 'warning', route: 'execucoes/5', action: { label: 'Revisar no painel Git', method: 'revisar', params: { job: 5 } } })
+  assert.deepEqual(de('esperam').items[0], { id: 'job-5', label: '#5 Paginação', detail: 'aguarda aprovação · loja', badge: 'aprovar', tone: 'warning', route: 'execucoes/5', action: { label: 'Revisar no painel Git', method: 'revisar', params: { job: 5 } } })
+  assert.equal(de('terminadas').label, 'Terminadas')
   assert.equal(de('terminadas').items[0].tone, 'danger')
+  // V8: o estado em texto no badge, não só na cor da bolinha.
+  assert.deepEqual(de('terminadas').items.map((i) => i.badge), ['gate falhou', 'entregue'])
+  assert.equal(de('projetos').items[0].badge, 'ativo')
   assert.deepEqual(de('terminadas').items[0].action, { label: 'Assumir no terminal', method: 'assumir', params: { job: 3 } })
   assert.deepEqual(de('terminadas').items[1].action, { label: 'Trazer a branch vvbuilder/job-4', method: 'trazer', params: { job: 4, branch: 'vvbuilder/job-4' } })
   assert.equal(de('projetos').items[0].route, 'projetos/2')
@@ -220,7 +224,7 @@ test('history.runs: uma execução por rodada de gates com o contrato, com o job
   )
   const r = await plugin.pages.console.call(c)
   assert.deepEqual(r.runs.map((x) => x.id), ['12:1'])
-  assert.deepEqual(r.runs[0].ref, { label: 'job #12 (rodada 2)', detail: 'Paginação · loja', chat: 'job:12', route: 'execucoes/12' })
+  assert.deepEqual(r.runs[0].ref, { label: 'execução #12 (rodada 2)', detail: 'Paginação · loja', chat: 'job:12', route: 'execucoes/12' })
   assert.equal(r.runs[0].at, Date.parse('2026-12-09T02:01:00Z'))
   assert.equal(r.runs[0].report.startedAt, relatorio.startedAt)
   assert.equal(r.runs[0].report.version, 1)
@@ -236,7 +240,7 @@ test('history.runs: o relatório do runner sem startedAt nem flows é completado
   const [run] = (await plugin.pages.console.call(c)).runs
   assert.equal(run.report.startedAt, Date.parse('2026-12-09T01:00:00Z'))
   assert.deepEqual(run.report.flows, [])
-  assert.equal(run.ref.label, 'job #3')
+  assert.equal(run.ref.label, 'execução #3')
 })
 
 test('history.endpoint: as pedidas no endpoint e as que rodaram os cenários dele, com o estado de agora', async () => {
@@ -268,14 +272,17 @@ test('assumir: o orquestrador marca o job e a resposta traz a linha do terminal'
 test('chat.thread: job com alguém no terminal só mostra quem está com ele e o Soltar', async () => {
   const c = ctx({
     '/api/jobs/5': { job: { id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja', result: { assumido: { por: 'VVPost', desde: '2026-12-09T01:00:00-03:00' } } } },
-    '/api/jobs/5/canal': []
+    '/api/jobs/5/canal': [],
+    '/api/jobs/5/assumir': { comando: 'curl -fsS http://localhost:8090/api/assumir.py | python3 - 5 --url http://localhost:8090 --por VVPost' }
   }, 'chat.thread', { id: 'job:5' })
   const v = await plugin.pages.console.call(c)
   assert.deepEqual(v.actions.map((a) => a.id), ['soltar'])
   assert.ok(v.messages.at(-1).text.startsWith('Com VVPost no terminal'))
+  // V2: a linha do terminal fica na mensagem fixa da conversa (pedida ao orquestrador quando não está guardada).
+  assert.ok(v.messages.at(-1).text.includes('curl -fsS http://localhost:8090/api/assumir.py | python3 - 5'))
   assert.equal(v.compose, undefined)
   const s = ctx({ '/api/jobs/5/assumir': { ok: true } }, 'chat.action', { id: 'job:5', action: 'soltar' })
-  assert.equal((await plugin.pages.console.call(s)).message, 'O job #5 foi solto e ficou como estava.')
+  assert.equal((await plugin.pages.console.call(s)).message, 'A execução #5 foi solta e ficou como estava.')
   assert.equal(s.pedidos[0].method, 'DELETE')
 })
 
@@ -324,4 +331,91 @@ test('review.action: decide a prévia lida, com o comentário; prévia trocada o
   await assert.rejects(decidir({ action: 'pedir-mudanca' }), (e) => e.code === 'BAD_PARAMS')
   await assert.rejects(decidir({ action: 'aprovar', head: 'd'.repeat(40) }), (e) => e.code === 'STALE')
   await assert.rejects(decidir({ action: 'aprovar' }, { status: 'running' }), (e) => e.code === 'STALE')
+})
+
+// V1: entrega e falha não chegam em silêncio. A primeira leitura marca o que já tinha terminado; o que termina depois
+// espera você (notificação e contagem) e vai para a barra de status até a conversa ser aberta.
+const agoraIso = () => new Date().toISOString()
+const esteira = (terminadas) => ({
+  '/api/state': { workers: [{ online: true }] },
+  '/api/jobs/page': (url) => (url.includes('delivered') ? { total: terminadas().length, rows: terminadas() } : { total: 0, rows: [] }),
+  '/api/conversas': []
+})
+
+test('chat.threads e status: o resultado que chegou depois de abrir espera você até a conversa ser aberta', async () => {
+  plugin.esquecerVistas()
+  let lista = [{ id: 2, title: 'Velha', status: 'delivered', repo: 'loja', updated_at: agoraIso() }]
+  const respostas = esteira(() => lista)
+  const primeira = await plugin.pages.console.call(ctx(respostas, 'chat.threads'))
+  assert.deepEqual(primeira.threads.map((t) => [t.id, !!t.waiting]), [['job:2', false]])
+  assert.equal((await plugin.pages.console.call(ctx(respostas, 'status'))).text, 'VVBuilder: livre')
+
+  lista = [
+    { id: 4, title: 'CSV', status: 'gates_failed', repo: 'loja', updated_at: agoraIso() },
+    { id: 3, title: 'Filtro', status: 'delivered', repo: 'loja', updated_at: agoraIso() },
+    { id: 1, title: 'Cancelei', status: 'cancelled', repo: 'loja', updated_at: agoraIso() },
+    { id: 0, title: 'Antiga', status: 'failed', repo: 'loja', updated_at: new Date(Date.now() - 7 * 3600_000).toISOString() },
+    ...lista
+  ]
+  const { threads } = await plugin.pages.console.call(ctx(respostas, 'chat.threads'))
+  assert.deepEqual(threads.map((t) => [t.id, !!t.waiting]), [['job:4', true], ['job:3', true], ['job:1', false], ['job:2', false]])
+  assert.deepEqual([threads[0].badge, threads[0].tone], ['gates falharam', 'danger'])
+  assert.deepEqual([threads[1].badge, threads[1].tone], ['entregue', 'success'])
+  const st = await plugin.pages.console.call(ctx(respostas, 'status'))
+  assert.deepEqual([st.text, st.tone], ['VVBuilder: 1 falhou · 1 entregue', 'danger'])
+
+  // Abrir a conversa é ver o resultado.
+  await plugin.pages.console.call(ctx({ '/api/jobs/4': { job: lista[0] }, '/api/jobs/4/canal': [] }, 'chat.thread', { id: 'job:4' }))
+  const depois = await plugin.pages.console.call(ctx(respostas, 'chat.threads'))
+  assert.deepEqual(depois.threads.filter((t) => t.waiting).map((t) => t.id), ['job:3'])
+  assert.deepEqual((await plugin.pages.console.call(ctx(respostas, 'status'))).text, 'VVBuilder: 1 entregue')
+})
+
+test('status: com quem espera e resultados, cabe nos 48 caracteres da barra', async () => {
+  plugin.esquecerVistas()
+  let lista = []
+  const respostas = {
+    '/api/state': { workers: [{ online: true }] },
+    '/api/jobs/page': (url) => (url.includes('delivered') ? { rows: lista } : url.includes('awaiting') ? { total: 12, rows: [] } : { total: 0, rows: [] })
+  }
+  await plugin.pages.console.call(ctx(respostas, 'status'))
+  lista = [10, 11, 12].map((id) => ({ id, status: 'failed', updated_at: agoraIso() })).concat([13, 14].map((id) => ({ id, status: 'delivered', updated_at: agoraIso() })))
+  const r = await plugin.pages.console.call(ctx(respostas, 'status'))
+  assert.equal(r.text, 'VVBuilder: 12 esperam · 3 falharam · 2 entregues')
+  assert.ok(r.text.length <= 48)
+  assert.equal(r.tone, 'danger')
+})
+
+// V7: o erro do orquestrador chega em texto claro, sem método nem caminho.
+function ctxErro(status, detail) {
+  return {
+    method: 'chat.action',
+    params: { id: 'job:12', action: 'aprovar' },
+    http: { async send() { const body = detail === undefined ? '' : JSON.stringify({ detail }); return { status, body, json: () => JSON.parse(body) } } }
+  }
+}
+
+test('erros HTTP: a frase do orquestrador ou a explicação pelo status, nunca "POST /api/...: HTTP 409"', async () => {
+  const msg = async (status, detail) => {
+    try {
+      await plugin.pages.console.call(ctxErro(status, detail))
+    } catch (e) {
+      assert.equal(e.code, 'HTTP_' + status)
+      assert.doesNotMatch(e.message, /\/api\/|POST|GET/)
+      return e.message
+    }
+    assert.fail('devia falhar')
+  }
+  assert.equal(await msg(409, 'O job não está aguardando aprovação.'), 'O job não está aguardando aprovação.')
+  assert.equal(await msg(409, 'Conflict'), 'A execução mudou de estado enquanto isso: recarregue e tente de novo.')
+  assert.equal(await msg(409), 'A execução mudou de estado enquanto isso: recarregue e tente de novo.')
+  assert.match(await msg(404, 'Not Found'), /não achou/)
+  assert.match(await msg(401), /credencial/)
+  assert.equal(await msg(422, [{ msg: 'campo obrigatório', loc: ['body', 'note'] }]), 'O orquestrador não aceitou os dados do pedido. campo obrigatório')
+  assert.match(await msg(502), /falhou \(HTTP 502\)/)
+})
+
+test('assumir: a resposta e a conversa dizem execução, e sem a linha do orquestrador há uma saída', async () => {
+  const r = await plugin.pages.console.call(ctx({ '/api/jobs/7/assumir': { comando: null } }, 'assumir', { job: 7 }))
+  assert.match(r.message, /^A execução #7 está com você\. O orquestrador não devolveu a linha/)
 })

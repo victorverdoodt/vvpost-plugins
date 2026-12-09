@@ -4,13 +4,52 @@
 /** Status que pedem alguém: aprovação, resposta ao Planner e liberação para produção. */
 const PEDEM_ALGUEM = ['awaiting_approval', 'awaiting_answer', 'awaiting_production']
 
+/** Um instante do orquestrador (ISO ou epoch em ms) em ms; undefined se não for um. */
+const quando = (v) => {
+  const n = typeof v === 'number' ? v : Date.parse(String(v || ''))
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+// ---- Erros do orquestrador em texto claro ------------------------------------------------------------------------
+// O que a pessoa lê no chat, no Explorador e nos avisos. O orquestrador já escreve frases no detail (409, 404 com
+// texto); sem frase, o status vira uma explicação. O método, o caminho e o status ficam em err.tecnico, não na tela.
+
+const SEM_DETALHE = {
+  400: 'O orquestrador do VVBuilder recusou o pedido.',
+  401: 'O conector vvbuilder não autenticou: confira a credencial do ambiente escolhido.',
+  403: 'O conector vvbuilder não tem permissão para isso no orquestrador.',
+  404: 'O orquestrador não achou isso: a execução pode ter sido apagada ou o orquestrador é de outra versão.',
+  409: 'A execução mudou de estado enquanto isso: recarregue e tente de novo.',
+  413: 'O pedido ficou grande demais para o orquestrador.',
+  422: 'O orquestrador não aceitou os dados do pedido.',
+  429: 'O orquestrador pediu um tempo: tente daqui a pouco.'
+}
+
+const FRASE_PADRAO = /^(Bad Request|Unauthorized|Forbidden|Not Found|Method Not Allowed|Conflict|Payload Too Large|Unprocessable (Entity|Content)|Too Many Requests|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)?$/i
+
+/** O erro de uma resposta HTTP do orquestrador, com a frase para a pessoa e o código HTTP_<status>. */
+function erroHttp(method, url, r) {
+  let d
+  try {
+    d = r.json().detail
+  } catch {
+    d = undefined
+  }
+  const base = SEM_DETALHE[r.status] || (r.status >= 500 ? `O orquestrador do VVBuilder falhou (HTTP ${r.status}): veja o log dele e tente de novo.` : `O orquestrador do VVBuilder respondeu HTTP ${r.status}.`)
+  // A frase do orquestrador basta; a lista de validação (422) entra depois da explicação, só a primeira.
+  // "Not Found", "Conflict"...: o texto padrão do HTTP, em inglês, não explica nada; vale a explicação pelo status.
+  const frase = typeof d === 'string' && !FRASE_PADRAO.test(d.trim()) ? d.trim().slice(0, 300) : ''
+  const validacao = Array.isArray(d) && d[0] && typeof d[0].msg === 'string' ? d[0].msg.slice(0, 200) : ''
+  const err = new Error(frase || (validacao ? `${base} ${validacao}` : base))
+  err.code = 'HTTP_' + r.status
+  err.status = r.status
+  err.tecnico = `${method} ${url.split('?')[0]}: HTTP ${r.status}`
+  return err
+}
+
 async function json(ctx, url) {
   const r = await ctx.http.send({ method: 'GET', url })
-  if (r.status >= 400) {
-    const err = new Error(`GET ${url}: HTTP ${r.status}`)
-    err.code = 'HTTP_' + r.status
-    throw err
-  }
+  if (r.status >= 400) throw erroHttp('GET', url, r)
   return r.json()
 }
 
@@ -36,14 +75,61 @@ const ROTULO = {
   awaiting_production: 'aguarda produção', done: 'concluída', delivered: 'entregue', failed: 'falhou', gates_failed: 'gates falharam',
   cancelled: 'cancelada', error: 'erro', rejected: 'recusada', paused: 'pausado', ativo: 'ativo', concluido: 'concluído'
 }
+/** O estado em poucas letras, para o badge do Explorador (até 12 caracteres): o estado não fica só na cor da bolinha. */
+const CURTO = {
+  queued: 'na fila', running: 'rodando', paused: 'pausada', awaiting_approval: 'aprovar', awaiting_answer: 'responder',
+  awaiting_production: 'liberar', done: 'concluída', delivered: 'entregue', failed: 'falhou', gates_failed: 'gate falhou',
+  cancelled: 'cancelada', error: 'erro', rejected: 'recusada', ativo: 'ativo', concluido: 'concluído'
+}
+const curto = (status) => CURTO[status] || String(status || '').slice(0, 12)
 const TOM = { failed: 'danger', gates_failed: 'danger', error: 'danger', rejected: 'danger', delivered: 'success', done: 'success', concluido: 'success', cancelled: 'muted' }
 const job = (j) => ({
   id: 'job-' + j.id,
   label: `#${j.id} ${j.title || ''}`.trim(),
   detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '),
-  tone: PEDEM_ALGUEM.includes(j.status) ? 'warning' : TOM[j.status] || 'muted',
+  badge: curto(j.status),
+  tone: tom(j.status),
   route: 'execucoes/' + j.id
 })
+/** Esperar alguém é âmbar, rodar é verde, o resultado tem a cor dele. */
+const tom = (status) => (PEDEM_ALGUEM.includes(status) ? 'warning' : TOM[status] || (status === 'running' ? 'success' : 'muted'))
+
+// ---- O resultado de cada execução ----------------------------------------------------------------------------------
+// Entrega e falha não podem chegar em silêncio: a execução que terminou há pouco continua no chat, e a que terminou
+// desde que o VVPost abriu e a pessoa ainda não viu conta como esperando por ela (notificação do sistema, contagem no
+// balão) e aparece na barra de status, até ela abrir a conversa. "Vista" fica na memória do processo do plugin: a
+// primeira leitura marca como vistas as que já tinham terminado, como o app faz com as notificações.
+
+const TERMINOU = ['delivered', 'done', 'failed', 'gates_failed', 'error', 'cancelled', 'rejected']
+/** Terminou por decisão da própria pessoa (cancelou, recusou): fica na lista, mas não é novidade. */
+const POR_VOCE = ['cancelled', 'rejected']
+const FALHOU = ['failed', 'gates_failed', 'error']
+/** Por quanto tempo a execução terminada continua no chat. */
+const RECENTE_MS = 6 * 3600_000
+let vistas = null
+
+/** Para os testes: esquece o que foi visto, como um processo novo. */
+function esquecerVistas() {
+  vistas = null
+}
+
+/** As execuções que terminaram nas últimas horas, cada uma com `nova` (a pessoa ainda não viu o resultado). */
+async function terminadasRecentes(ctx) {
+  let d
+  try {
+    d = await json(ctx, '/api/jobs/page?page=0&size=20&status=' + TERMINOU.join(','))
+  } catch {
+    return []
+  }
+  const agora = Date.now()
+  const rows = (d.rows || []).filter((j) => agora - (quando(j.updated_at) || 0) < RECENTE_MS)
+  if (vistas === null) vistas = new Set(rows.map((j) => j.id))
+  return rows.map((j) => ({ job: j, nova: !vistas.has(j.id) && !POR_VOCE.includes(j.status) }))
+}
+
+const marcarVista = (id) => {
+  if (vistas !== null) vistas.add(id)
+}
 
 // ---- O repositório do VVPost ------------------------------------------------------------------------------------
 // O VVBuilder não tem lista própria: o repositório é o workspace aberto no VVPost (ctx.params.repo, o mesmo de
@@ -58,18 +144,7 @@ const nomeDoRepo = (info) => {
 
 async function send(ctx, method, url, body) {
   const r = await ctx.http.send({ method, url, ...(body !== undefined && { headers: [{ name: 'content-type', value: 'application/json' }], body: JSON.stringify(body) }) })
-  if (r.status >= 400) {
-    let detalhe = ''
-    try {
-      const d = r.json().detail
-      detalhe = typeof d === 'string' ? d : JSON.stringify(d)
-    } catch {
-      detalhe = ''
-    }
-    const err = new Error(`${method} ${url.split('?')[0]}: HTTP ${r.status}${detalhe ? ' – ' + detalhe.slice(0, 200) : ''}`)
-    err.code = 'HTTP_' + r.status
-    throw err
-  }
+  if (r.status >= 400) throw erroHttp(method, url, r)
   if (!r.body) return null
   try {
     return r.json()
@@ -116,7 +191,7 @@ async function explorer(ctx) {
       if (j.status !== 'delivered' && j.status !== 'done') return item
       const d = await json(ctx, '/api/jobs/' + j.id).catch(() => null)
       const volta = d && d.job && d.job.result && d.job.result.delivery && d.job.result.delivery.vvpost
-      return volta ? { ...item, badge: 'branch', action: { label: 'Trazer a branch ' + volta.branch, method: 'trazer', params: { job: j.id, branch: volta.branch } } } : item
+      return volta ? { ...item, action: { label: 'Trazer a branch ' + volta.branch, method: 'trazer', params: { job: j.id, branch: volta.branch } } } : item
     })
   )
   const grupo = (id, label, d, extra) => ({ id, label, badge: String(d.total ?? (d.rows || []).length), route: 'execucoes', items: (d.rows || []).map(job), ...extra })
@@ -140,10 +215,10 @@ async function explorer(ctx) {
       items: (esperando.rows || []).map((j) => (j.status === 'awaiting_approval' ? { ...job(j), action: { label: 'Revisar no painel Git', method: 'revisar', params: { job: j.id } } } : job(j)))
     },
     grupo('rodando', 'Rodando', rodando, (rodando.total || 0) > 0 ? { tone: 'success' } : {}),
-    { id: 'terminadas', label: 'Últimas entregas', route: 'execucoes', items: entregas },
+    { id: 'terminadas', label: 'Terminadas', route: 'execucoes', items: entregas },
     {
       id: 'projetos', label: 'Projetos', badge: String(projetos.length), route: 'projetos',
-      items: projetos.map((p) => ({ id: 'projeto-' + p.id, label: `#${p.id} ${String(p.objetivo || '').slice(0, 80)}`, detail: `${ROTULO[p.status] || p.status} · ${p.feitos}/${p.total} itens`, tone: TOM[p.status] || 'muted', route: 'projetos/' + p.id }))
+      items: projetos.map((p) => ({ id: 'projeto-' + p.id, label: `#${p.id} ${String(p.objetivo || '').slice(0, 80)}`, detail: `${ROTULO[p.status] || p.status} · ${p.feitos}/${p.total} itens`, badge: p.status === 'paused' ? 'pausado' : curto(p.status), tone: TOM[p.status] || 'muted', route: 'projetos/' + p.id }))
     },
     { id: 'uso', label: 'Uso e custo', route: 'uso' }
   )
@@ -161,17 +236,39 @@ async function explorer(ctx) {
 
 const ASSUMIVEL = ['gates_failed', 'failed', 'awaiting_approval']
 
+/**
+ * A linha do terminal de cada execução assumida, guardada para a mensagem fixa da conversa: o aviso da ação some, a
+ * conversa não. Sem ela na memória (o processo do plugin reiniciou), a conversa pede de novo ao orquestrador.
+ */
+const comandos = new Map()
+
+const SEM_COMANDO = 'O orquestrador não devolveu a linha do terminal: abra a execução no console do VVBuilder.'
+
 async function assumir(ctx) {
   const id = Number((ctx.params || {}).job)
   if (!Number.isInteger(id)) throw Object.assign(new Error('assumir: job é obrigatório'), { code: 'BAD_PARAMS' })
   const p = await send(ctx, 'POST', `/api/jobs/${id}/assumir`, { por: 'VVPost' })
-  return { message: `O job #${id} está com você. No terminal, na pasta do repositório: ${p.comando}` }
+  if (p && p.comando) comandos.set(id, p.comando)
+  return {
+    message: p && p.comando
+      ? `A execução #${id} está com você. Cole no terminal, na pasta do repositório: ${p.comando} (a linha também fica na conversa da execução, no chat).`
+      : `A execução #${id} está com você. ${SEM_COMANDO}`
+  }
 }
 
 async function soltar(ctx) {
   const id = Number((ctx.params || {}).job)
   await send(ctx, 'DELETE', `/api/jobs/${id}/assumir`, { por: 'VVPost' })
-  return { message: `O job #${id} foi solto e ficou como estava.` }
+  comandos.delete(id)
+  return { message: `A execução #${id} foi solta e ficou como estava.` }
+}
+
+/** A linha do terminal da execução assumida: a guardada ou a que o orquestrador devolve agora. */
+async function comandoDe(ctx, id) {
+  if (comandos.has(id)) return comandos.get(id)
+  const p = await json(ctx, `/api/jobs/${id}/assumir`).catch(() => null)
+  if (p && p.comando) comandos.set(id, p.comando)
+  return (p && p.comando) || null
 }
 
 /** "Trazer a branch" de uma entrega: o app traz a branch do job para o repositório (receive), sem trocar a atual. */
@@ -260,12 +357,23 @@ const PARA = [{ value: 'todos', label: 'Todos' }, { value: 'planner', label: 'Pl
 const ATIVO = ['queued', 'running', 'paused', ...PEDEM_ALGUEM]
 
 async function chatThreads(ctx) {
-  const [esperando, rodando, conversas] = await Promise.all([
+  const [esperando, rodando, conversas, terminadas] = await Promise.all([
     json(ctx, '/api/jobs/page?page=0&size=30&status=' + PEDEM_ALGUEM.join(',')),
     json(ctx, '/api/jobs/page?page=0&size=30&status=running,queued,paused'),
-    json(ctx, '/api/conversas?limit=20').catch(() => [])
+    json(ctx, '/api/conversas?limit=20').catch(() => []),
+    terminadasRecentes(ctx)
   ])
   const threads = []
+  const resultado = ({ job: j, nova }) => ({
+    id: 'job:' + j.id,
+    title: `#${j.id} ${j.title || ''}`.trim(),
+    detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '),
+    badge: ROTULO[j.status] || j.status,
+    tone: TOM[j.status] || 'muted',
+    ...(nova && { waiting: true })
+  })
+  // O resultado que a pessoa ainda não viu vem primeiro, como o que espera por ela.
+  for (const t of terminadas) if (t.nova) threads.push(resultado(t))
   for (const j of esperando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '), badge: ROTULO[j.status] || j.status, tone: 'warning', waiting: true })
   // Rodando, mas com uma pergunta aberta para a pessoa no canal (um segredo que falta, por exemplo): também espera você.
   const rodam = rodando.rows || []
@@ -277,6 +385,7 @@ async function chatThreads(ctx) {
   rodam.forEach((j, i) => {
     if (!pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'success' })
   })
+  for (const t of terminadas) if (!t.nova) threads.push(resultado(t))
   for (const c of conversas) {
     if (!['conversa', 'running'].includes(c.status)) continue
     threads.push({ id: 'conversa:' + c.id, title: String(c.titulo || 'Conversa #' + c.id), detail: ['conversa', c.repo].filter(Boolean).join(' · '), tone: c.status === 'running' ? 'success' : 'muted' })
@@ -306,6 +415,8 @@ async function chatThread(ctx) {
   }
   const [d, canal] = await Promise.all([json(ctx, '/api/jobs/' + a.id), json(ctx, `/api/jobs/${a.id}/canal`).catch(() => [])])
   const j = d.job
+  // Abrir a conversa é ver o resultado: deixa de contar como esperando você e sai da barra de status.
+  if (TERMINOU.includes(j.status)) marcarVista(j.id)
   const respondidas = new Set(canal.filter((m) => m.responde_a).map((m) => m.responde_a))
   const porId = new Map(canal.map((m) => [m.id, m]))
   const messages = canal.map((m) => {
@@ -333,7 +444,9 @@ async function chatThread(ctx) {
   const volta = j.result && j.result.delivery && j.result.delivery.vvpost
   const comVoce = j.result && j.result.assumido
   if (comVoce) {
-    messages.push({ id: 'assumido', from: 'VVBuilder', kind: 'terminal', text: `Com ${comVoce.por || 'alguém'} no terminal desde ${comVoce.desde || '?'}. Quando terminar, rode \`python3 assumir.py devolver\` na pasta de trabalho: o job volta nos gates com o que mudou.` })
+    const linha = await comandoDe(ctx, j.id)
+    const entrar = linha ? `Para continuar, cole no terminal, na pasta do repositório:\n${linha}` : SEM_COMANDO
+    messages.push({ id: 'assumido', from: 'VVBuilder', kind: 'terminal', text: `Com ${comVoce.por || 'alguém'} no terminal desde ${comVoce.desde || '?'}.\n\n${entrar}\n\nQuando terminar, rode \`python3 assumir.py devolver\` na pasta de trabalho: a execução volta nos gates com o que mudou.` })
     return {
       title: `#${j.id} ${j.title || ''}`.trim(),
       detail: ['no terminal', j.repo].filter(Boolean).join(' · '),
@@ -508,16 +621,27 @@ async function menu(ctx) {
 
 /** O item da barra de status: o que espera você, o que roda e os workers online. */
 async function status(ctx) {
-  const [estado, esperando, rodando] = await Promise.all([
+  const [estado, esperando, rodando, terminadas] = await Promise.all([
     json(ctx, '/api/state'),
     json(ctx, '/api/jobs/page?page=0&size=1&status=' + PEDEM_ALGUEM.join(',')),
-    json(ctx, '/api/jobs/page?page=0&size=1&status=running,queued')
+    json(ctx, '/api/jobs/page?page=0&size=1&status=running,queued'),
+    terminadasRecentes(ctx)
   ])
   const online = (estado.workers || []).filter((w) => w.online).length
   const nEsperam = esperando.total ?? (esperando.rows || []).length
   const nRodando = rodando.total ?? (rodando.rows || []).length
-  const title = `${online} worker(s) online · ${nRodando} rodando ou na fila · ${nEsperam} esperam você. Clique para abrir o chat.`
-  if (nEsperam) return { text: `VVBuilder: ${nEsperam} esperam você`, tone: 'warning', title }
+  // O resultado que a pessoa não viu fica na barra até ela abrir a conversa da execução.
+  const novas = terminadas.filter((t) => t.nova)
+  const nFalhou = novas.filter((t) => FALHOU.includes(t.job.status)).length
+  const nEntregue = novas.length - nFalhou
+  const resultados = [nFalhou && `${nFalhou} ${nFalhou > 1 ? 'falharam' : 'falhou'}`, nEntregue && `${nEntregue} ${nEntregue > 1 ? 'entregues' : 'entregue'}`].filter(Boolean)
+  const title = `${online} worker(s) online · ${nRodando} rodando ou na fila · ${nEsperam} esperam você${resultados.length ? ' · ' + resultados.join(' e ') + ' sem você ver' : ''}. Clique para abrir o chat.`
+  if (nEsperam || resultados.length) {
+    const partes = [nEsperam && `${nEsperam} esperam você`, ...resultados].filter(Boolean)
+    let text = 'VVBuilder: ' + partes.join(' · ')
+    if (text.length > 48) text = 'VVBuilder: ' + [nEsperam && `${nEsperam} esperam`, ...resultados].filter(Boolean).join(' · ')
+    return { text, tone: nFalhou ? 'danger' : nEsperam ? 'warning' : 'success', title }
+  }
   if (!online) return { text: 'VVBuilder: sem worker', tone: 'danger', title }
   if (nRodando) return { text: `VVBuilder: ${nRodando} rodando`, tone: 'success', title }
   return { text: 'VVBuilder: livre', tone: 'muted', title }
@@ -533,10 +657,6 @@ const TERMINAL = ['delivered', 'done', 'failed', 'gates_failed', 'cancelled', 'r
 /** Quantos jobs têm as rodadas lidas por chamada (o resto fica para a próxima, no limite de requisições da página). */
 const RODADAS_POR_VEZ = 10
 
-const quando = (v) => {
-  const n = typeof v === 'number' ? v : Date.parse(String(v || ''))
-  return Number.isFinite(n) && n > 0 ? n : undefined
-}
 
 /** O relatório do contrato numa rodada de gates: o JSON do vvpost run --json (local) ou o do runner, completado. */
 function relatorio(rodada) {
@@ -578,7 +698,7 @@ async function historyRuns(ctx) {
       if (known.has(id)) continue
       const report = relatorio(r)
       if (!report) continue
-      const rotulo = `job #${j.id}` + (r.iteration > 0 ? ` (rodada ${r.iteration + 1})` : '')
+      const rotulo = `execução #${j.id}` + (r.iteration > 0 ? ` (rodada ${r.iteration + 1})` : '')
       runs.push({
         id,
         at: quando(r.gates.finished) || report.startedAt,
@@ -653,6 +773,7 @@ const METODOS = {
 
 module.exports = {
   PEDEM_ALGUEM,
+  esquecerVistas,
   aoVivo,
   explorer,
   nomeDoRepo,
