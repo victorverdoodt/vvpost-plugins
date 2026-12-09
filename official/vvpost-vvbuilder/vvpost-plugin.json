@@ -2,25 +2,48 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
-  "version": "0.3.0",
-  "description": "Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, a conversa com o agente, os achados do workspace (teste vermelho, contrato, documentação) virando execução e a esteira no Explorador, pelo conector vvbuilder do workspace.",
+  "version": "0.4.0",
+  "description": "Liga o VVBuilder community ao VVPost: o chat das execuções no balão do canto (aprovar, pedir mudança, responder ao Planner), a esteira e as branches entregues no Explorador, regras e índice do código nos Documentos, \"Pedir ao VVBuilder\" no botão direito, o estado na barra de status e o console com execuções, esteira ao vivo, projetos, uso e achados, pelo conector vvbuilder do workspace.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
   "main": "index.js",
   "apiVersion": 1,
-  "engines": { "vvpost": ">=0.5.6" },
+  "engines": {
+    "vvpost": ">=0.5.7"
+  },
   "contributes": {
     "pages": [
       {
         "id": "console",
         "title": "VVBuilder",
-        "description": "Execuções, esteira ao vivo, projetos, repositórios, uso e conversa do VVBuilder community.",
+        "description": "Execuções, esteira ao vivo, projetos, uso e achados do VVBuilder community.",
         "file": "ui/console.html",
         "connector": "vvbuilder",
-        "repo": { "branches": "vvbuilder/" },
-        "findings": ["history", "contract", "docs"],
+        "repo": {
+          "branches": "vvbuilder/"
+        },
+        "findings": [
+          "history",
+          "contract",
+          "docs"
+        ],
         "icon": "workflow",
-        "explorer": { "title": "VVBuilder", "refreshSeconds": 20 }
+        "explorer": {
+          "title": "VVBuilder",
+          "refreshSeconds": 20
+        },
+        "chat": {
+          "title": "VVBuilder"
+        },
+        "docs": {
+          "title": "VVBuilder"
+        },
+        "menu": {
+          "label": "Pedir ao VVBuilder"
+        },
+        "status": {
+          "refreshSeconds": 20
+        }
       }
     ]
   }

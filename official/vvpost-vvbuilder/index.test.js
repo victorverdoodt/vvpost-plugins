@@ -3,17 +3,21 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const plugin = require('./index.js')
 
-function ctx(respostas, method = 'aoVivo') {
+function ctx(respostas, method = 'aoVivo', params) {
   const urls = []
+  const pedidos = []
   return {
     urls,
+    pedidos,
     method,
+    ...(params !== undefined && { params }),
     http: {
       async send(req) {
         urls.push(req.url)
+        pedidos.push({ method: req.method, url: req.url, body: req.body ? JSON.parse(req.body) : undefined })
         const path = req.url.split('?')[0]
         const status = path in respostas ? 200 : 404
-        const body = JSON.stringify(typeof respostas[path] === 'function' ? respostas[path](req.url) : respostas[path] ?? {})
+        const body = JSON.stringify(typeof respostas[path] === 'function' ? respostas[path](req.url, req) : respostas[path] ?? {})
         return { status, body, json: () => JSON.parse(body) }
       }
     }
@@ -39,27 +43,119 @@ test('erro HTTP vira erro com código; método desconhecido também', async () =
   await assert.rejects(plugin.pages.console.call(ctx({}, 'outro')), (e) => e.code === 'UNKNOWN_METHOD')
 })
 
-test('explorer: a esteira (esperam, rodando, últimas), projetos e conversas, com a rota de cada item', async () => {
-  const c = ctx(
-    {
-      '/api/jobs/page': (url) =>
-        url.includes('awaiting') ? { total: 1, rows: [{ id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja' }] }
-        : url.includes('running') ? { total: 0, rows: [] }
-        : { total: 1, rows: [{ id: 3, title: 'CSV', status: 'gates_failed', repo: 'loja' }] },
-      '/api/projetos': [{ id: 2, objetivo: 'Checkout com Pix', status: 'ativo', feitos: 1, total: 4 }],
-      '/api/conversas': [{ id: 9, titulo: 'Como o worker escolhe o agente?', repo: 'loja' }]
-    },
-    'explorer'
-  )
-  const { items } = await plugin.pages.console.call(c)
-  const de = (id) => items.find((i) => i.id === id)
-  assert.deepEqual(items.map((i) => i.id), ['esperam', 'rodando', 'terminadas', 'projetos', 'conversas', 'uso', 'achados'])
-  assert.equal(de('esperam').badge, '1')
-  assert.equal(de('esperam').tone, 'warning')
+const fila = {
+  '/api/jobs/page': (url) =>
+    url.includes('awaiting') ? { total: 1, rows: [{ id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja' }] }
+    : url.includes('running') ? { total: 0, rows: [] }
+    : { total: 2, rows: [{ id: 3, title: 'CSV', status: 'gates_failed', repo: 'loja' }, { id: 4, title: 'Filtro', status: 'delivered', repo: 'loja' }] },
+  '/api/projetos': [{ id: 2, objetivo: 'Checkout com Pix', status: 'ativo', feitos: 1, total: 4 }],
+  '/api/jobs/4': { job: { id: 4, status: 'delivered', result: { delivery: { vvpost: { branch: 'vvbuilder/job-4' } } } } }
+}
+const repo = { name: 'loja', branch: 'main', head: 'b'.repeat(40), defaultBranch: 'main', remote: 'https://github.com/x/loja.git', changes: 0 }
+
+test('explorer: o repositório do workspace, a esteira com "Trazer a branch" nas entregas, projetos e uso', async () => {
+  const c = ctx({ ...fila, '/api/repos/vvpost': { id: 1 }, '/api/repos/loja/vvpost': { head: 'a'.repeat(40) } }, 'explorer', { repo })
+  const r = await plugin.pages.console.call(c)
+  const de = (id) => r.items.find((i) => i.id === id)
+  assert.deepEqual(r.items.map((i) => i.id), ['repo', 'esperam', 'rodando', 'terminadas', 'projetos', 'uso'])
+  assert.equal(de('repo').label, 'loja')
+  assert.equal(de('repo').tone, 'warning')
+  assert.deepEqual(r.sync, { url: '/api/repos/loja/vvpost', ref: 'main', since: 'a'.repeat(40) })
+  assert.deepEqual(c.pedidos.find((p) => p.url === '/api/repos/vvpost').body, { name: 'loja', default_branch: 'main', remote: 'https://github.com/x/loja.git' })
   assert.deepEqual(de('esperam').items[0], { id: 'job-5', label: '#5 Paginação', detail: 'aguarda aprovação · loja', tone: 'warning', route: 'execucoes/5' })
-  assert.equal(de('rodando').tone, undefined)
   assert.equal(de('terminadas').items[0].tone, 'danger')
+  assert.deepEqual(de('terminadas').items[1].action, { label: 'Trazer a branch vvbuilder/job-4', method: 'trazer', params: { job: 4, branch: 'vvbuilder/job-4' } })
   assert.equal(de('projetos').items[0].route, 'projetos/2')
-  assert.equal(de('conversas').items[0].route, 'conversa/9')
   assert.ok(c.urls.every((u) => u.startsWith('/api/')), 'só URLs relativas ao conector')
+})
+
+test('explorer: repositório em dia não pede sync; sem Git no workspace, nem aparece', async () => {
+  const emDia = await plugin.pages.console.call(ctx({ ...fila, '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: repo.head } }, 'explorer', { repo }))
+  assert.equal(emDia.sync, undefined)
+  assert.equal(emDia.items[0].tone, 'success')
+  const semGit = await plugin.pages.console.call(ctx(fila, 'explorer', {}))
+  assert.equal(semGit.items[0].id, 'esperam')
+})
+
+test('trazer: pede ao app a branch do job', async () => {
+  const r = await plugin.pages.console.call(ctx({}, 'trazer', { job: 4, branch: 'vvbuilder/job-4' }))
+  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4' })
+})
+
+test('chat.threads: o que espera você primeiro, depois o que roda e as conversas abertas', async () => {
+  const c = ctx({
+    '/api/jobs/page': (url) => (url.includes('awaiting') ? { rows: [{ id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja' }] } : { rows: [{ id: 7, title: 'Webhook', status: 'running', repo: 'loja', current_step: 'code-1' }] }),
+    '/api/conversas': [{ id: 9, titulo: 'Como escolhe o agente?', status: 'conversa', repo: 'loja' }, { id: 8, titulo: 'velha', status: 'done' }]
+  }, 'chat.threads')
+  const { threads } = await plugin.pages.console.call(c)
+  assert.deepEqual(threads.map((t) => t.id), ['job:5', 'job:7', 'conversa:9'])
+  assert.equal(threads[0].waiting, true)
+  assert.equal(threads[1].waiting, undefined)
+})
+
+test('chat.thread: o canal da execução, com a pergunta aberta, a citação e as ações de aprovação', async () => {
+  const c = ctx({
+    '/api/jobs/5': { job: { id: 5, title: 'Paginação', status: 'awaiting_approval', repo: 'loja' } },
+    '/api/jobs/5/canal': [
+      { id: 1, de: 'fixer', para: 'revisor', tipo: 'pergunta', texto: 'O 409 repete?', passo: 'fix-1', criado_em: '2026-12-09T01:00:00Z', anexos: [] },
+      { id: 2, de: 'pessoa:vvpost', para: 'fixer', tipo: 'texto', texto: 'Não repete.', responde_a: 1, criado_em: '2026-12-09T01:01:00Z', anexos: [{ nome: 'log.txt', bytes: 10, sha256: 'x' }] },
+      { id: 3, de: 'revisor', para: 'todos', tipo: 'pergunta', texto: 'E o 429?', criado_em: '2026-12-09T01:02:00Z', anexos: [] }
+    ]
+  }, 'chat.thread', { id: 'job:5' })
+  const v = await plugin.pages.console.call(c)
+  assert.equal(v.route, 'execucoes/5')
+  assert.equal(v.messages[0].open, undefined, 'a pergunta respondida não fica aberta')
+  assert.equal(v.messages[1].me, true)
+  assert.equal(v.messages[1].quote, 'Fixer: O 409 repete?')
+  assert.deepEqual(v.messages[1].attachments, [{ name: 'log.txt', size: 10 }])
+  assert.equal(v.messages[2].open, true)
+  assert.deepEqual(v.actions.map((a) => a.id), ['aprovar', 'pedir-mudanca', 'recusar'])
+  assert.equal(v.compose.to[0].value, 'todos')
+})
+
+test('chat.send e chat.action: canal com resposta, resposta ao Planner e pedir mudança com o comentário', async () => {
+  const c = ctx({ '/api/jobs/5/canal': {}, '/api/jobs/5/answer': {}, '/api/jobs/5/decision': {} }, 'chat.send', { id: 'job:5', text: 'Não repete.', to: 'fixer', replyTo: '3' })
+  await plugin.pages.console.call(c)
+  assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/jobs/5/canal', body: { texto: 'Não repete.', para: 'fixer', por: 'vvpost', responde_a: 3 } })
+  const p = ctx({ '/api/jobs/5/answer': {} }, 'chat.send', { id: 'job:5', text: 'Use cursor.', replyTo: 'pergunta-planner' })
+  await plugin.pages.console.call(p)
+  assert.deepEqual(p.pedidos[0].body, { answer: 'Use cursor.', by: 'vvpost' })
+  const m = ctx({ '/api/jobs/5/decision': {} }, 'chat.action', { id: 'job:5', action: 'pedir-mudanca', text: 'Falta o teste.' })
+  await plugin.pages.console.call(m)
+  assert.deepEqual(m.pedidos[0].body, { by: 'vvpost', note: 'Falta o teste.', approved: false, changes: true })
+  await assert.rejects(plugin.pages.console.call(ctx({}, 'chat.action', { id: 'job:5', action: 'pedir-mudanca' })), /comentário/)
+})
+
+test('docs: regras e aprendizados de cada repositório, o do workspace primeiro', async () => {
+  const c = ctx({
+    '/api/repos': [{ name: 'api' }, { name: 'loja' }],
+    '/api/repos/loja/memory': { entries: [{ kind: 'convencao', text: 'Datas em UTC', count: 1 }, { kind: 'gate', text: 'lint quebra', count: 3, valid_to: null }, { kind: 'revisor', text: 'velha', valid_to: '2026-01-01' }] },
+    '/api/repos/api/memory': { entries: [] },
+    '/api/repos/loja/codigo': { indices: [{ commit: 'c'.repeat(40), status: 'pronto', arquivos: 10, trechos: 50 }] },
+    '/api/repos/api/codigo': { indices: [] }
+  }, 'docs', { repo })
+  const { pages } = await plugin.pages.console.call(c)
+  assert.deepEqual(pages.map((p) => p.id), ['regras:loja', 'codigo:loja', 'regras:api'])
+  assert.match(pages[0].markdown, /## Convenções da equipe\n\n- Datas em UTC/)
+  assert.match(pages[0].markdown, /lint quebra _\(visto 3 vezes\)_/)
+  assert.doesNotMatch(pages[0].markdown, /velha/)
+  assert.match(pages[2].markdown, /Nada registrado/)
+})
+
+test('menu: abre a execução com o contexto do item e manda os commits que faltam', async () => {
+  const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: null }, '/api/jobs': { id: 12 } }, 'menu', { repo, target: { kind: 'endpoint', name: 'Listar pedidos', connectorId: 'api', endpointId: 'listar' } })
+  const r = await plugin.pages.console.call(c)
+  const job = c.pedidos.find((p) => p.url === '/api/jobs')
+  assert.equal(job.body.repo, 'loja')
+  assert.equal(job.body.title, 'Endpoint Listar pedidos')
+  assert.match(job.body.issue, /`listar` do conector `api`/)
+  assert.match(r.message, /#12/)
+  assert.deepEqual(r.sync, { url: '/api/repos/loja/vvpost', ref: 'main' })
+})
+
+test('status: o que espera você vem antes do resto', async () => {
+  const r = await plugin.pages.console.call(ctx({ '/api/state': { workers: [{ online: true }] }, '/api/jobs/page': (url) => (url.includes('awaiting') ? { total: 2, rows: [] } : { total: 1, rows: [] }) }, 'status'))
+  assert.deepEqual([r.text, r.tone], ['VVBuilder: 2 esperam você', 'warning'])
+  const livre = await plugin.pages.console.call(ctx({ '/api/state': { workers: [{ online: true }] }, '/api/jobs/page': { total: 0, rows: [] } }, 'status'))
+  assert.equal(livre.text, 'VVBuilder: livre')
 })

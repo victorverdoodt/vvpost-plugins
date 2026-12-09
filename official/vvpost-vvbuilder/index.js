@@ -45,47 +45,372 @@ const job = (j) => ({
   route: 'execucoes/' + j.id
 })
 
+// ---- O repositório do VVPost ------------------------------------------------------------------------------------
+// O VVBuilder não tem lista própria: o repositório é o workspace aberto no VVPost (ctx.params.repo, o mesmo de
+// vvpost.repo.info). O plugin o cadastra no orquestrador e pede ao app (sync) que mande os commits novos da branch
+// principal; o app faz o bundle e o envio pelo conector, sem a página aberta.
+
+const NOME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
+const nomeDoRepo = (info) => {
+  const n = String((info && info.name) || '').replace(/\.git$/, '').replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '')
+  return NOME.test(n) ? n : null
+}
+
+async function send(ctx, method, url, body) {
+  const r = await ctx.http.send({ method, url, ...(body !== undefined && { headers: [{ name: 'content-type', value: 'application/json' }], body: JSON.stringify(body) }) })
+  if (r.status >= 400) {
+    let detalhe = ''
+    try {
+      const d = r.json().detail
+      detalhe = typeof d === 'string' ? d : JSON.stringify(d)
+    } catch {
+      detalhe = ''
+    }
+    const err = new Error(`${method} ${url.split('?')[0]}: HTTP ${r.status}${detalhe ? ' – ' + detalhe.slice(0, 200) : ''}`)
+    err.code = 'HTTP_' + r.status
+    throw err
+  }
+  if (!r.body) return null
+  try {
+    return r.json()
+  } catch {
+    return r.body
+  }
+}
+
+/** Cadastra o repositório do workspace (o mesmo nome devolve o que existe) e diz o que falta mandar. */
+async function repositorio(ctx) {
+  const info = ctx.params && ctx.params.repo
+  const nome = nomeDoRepo(info)
+  if (!info || !info.head || !nome) return null
+  const principal = info.defaultBranch || info.branch || 'main'
+  await send(ctx, 'POST', '/api/repos/vvpost', { name: nome, default_branch: principal, ...(info.remote && { remote: info.remote }) })
+  const estado = await json(ctx, `/api/repos/${encodeURIComponent(nome)}/vvpost`)
+  const url = `/api/repos/${encodeURIComponent(nome)}/vvpost`
+  return { nome, principal, info, estado, sync: { url, ref: principal, ...(estado.head && { since: estado.head }) } }
+}
+
+// ---- Explorador ----------------------------------------------------------------------------------------------------
+
 /**
- * A seção do VVBuilder no Explorador do VVPost (contributes.pages[].explorer): a esteira (o que espera alguém, o que
- * roda e as últimas que terminaram), os projetos e as conversas. Cada item abre a página na tela dele (route).
+ * A seção do VVBuilder no Explorador do VVPost (contributes.pages[].explorer): o repositório do workspace (em dia ou
+ * mandando), a esteira (o que espera alguém, o que roda e as últimas entregas, com "Trazer a branch" nas que voltam ao
+ * VVPost), os projetos e o uso. As conversas e a esteira também estão no chat do balão.
  */
 async function explorer(ctx) {
-  const [esperando, rodando, terminadas, projetos, conversas] = await Promise.all([
+  const [repo, esperando, rodando, terminadas, projetos] = await Promise.all([
+    repositorio(ctx).catch((e) => ({ erro: e.message })),
     json(ctx, '/api/jobs/page?page=0&size=20&status=' + PEDEM_ALGUEM.join(',')),
     json(ctx, '/api/jobs/page?page=0&size=20&status=running,queued'),
     json(ctx, '/api/jobs/page?page=0&size=8&status=delivered,done,failed,gates_failed,cancelled,rejected'),
-    json(ctx, '/api/projetos?limit=10').catch(() => []),
-    json(ctx, '/api/conversas?limit=8').catch(() => [])
+    json(ctx, '/api/projetos?limit=10').catch(() => [])
   ])
+  // As entregas que voltam ao VVPost (repositório do workspace) ganham o botão de trazer a branch.
+  const entregas = await Promise.all(
+    (terminadas.rows || []).map(async (j) => {
+      const item = job(j)
+      if (j.status !== 'delivered' && j.status !== 'done') return item
+      const d = await json(ctx, '/api/jobs/' + j.id).catch(() => null)
+      const volta = d && d.job && d.job.result && d.job.result.delivery && d.job.result.delivery.vvpost
+      return volta ? { ...item, badge: 'branch', action: { label: 'Trazer a branch ' + volta.branch, method: 'trazer', params: { job: j.id, branch: volta.branch } } } : item
+    })
+  )
   const grupo = (id, label, d, extra) => ({ id, label, badge: String(d.total ?? (d.rows || []).length), route: 'execucoes', items: (d.rows || []).map(job), ...extra })
-  return {
-    items: [
-      grupo('esperam', 'Esperam você', esperando, (esperando.total || 0) > 0 ? { tone: 'warning' } : {}),
-      grupo('rodando', 'Rodando', rodando, (rodando.total || 0) > 0 ? { tone: 'success' } : {}),
-      { id: 'terminadas', label: 'Últimas entregas', route: 'execucoes', items: (terminadas.rows || []).map(job) },
-      {
-        id: 'projetos', label: 'Projetos', badge: String(projetos.length), route: 'projetos',
-        items: projetos.map((p) => ({ id: 'projeto-' + p.id, label: `#${p.id} ${String(p.objetivo || '').slice(0, 80)}`, detail: `${ROTULO[p.status] || p.status} · ${p.feitos}/${p.total} itens`, tone: TOM[p.status] || 'muted', route: 'projetos/' + p.id }))
-      },
-      {
-        id: 'conversas', label: 'Conversas', badge: String(conversas.length), route: 'conversa',
-        items: conversas.map((c) => ({ id: 'conversa-' + c.id, label: `#${c.id} ${String(c.titulo || c.primeira || c.repo || '').slice(0, 80)}`, detail: c.repo, route: 'conversa/' + c.id }))
-      },
-      { id: 'uso', label: 'Uso e custo', route: 'uso' },
-      { id: 'achados', label: 'Achados do workspace', route: 'achados' }
-    ]
+  const items = []
+  if (repo && repo.erro) items.push({ id: 'repo', label: 'Repositório', detail: repo.erro, tone: 'danger' })
+  else if (repo) {
+    const emDia = repo.estado.head === repo.info.head
+    items.push({
+      id: 'repo',
+      label: repo.nome,
+      detail: emDia ? `em dia · ${repo.principal} ${repo.info.head.slice(0, 10)}` : `mandando os commits novos de ${repo.principal}`,
+      badge: emDia ? '✓' : '↑',
+      tone: emDia ? 'success' : 'warning',
+      ...(repo.info.changes > 0 && { detail: `${emDia ? 'em dia' : 'mandando'} · ${repo.info.changes} alteração(ões) sem commit ficam aqui` })
+    })
   }
+  items.push(
+    grupo('esperam', 'Esperam você', esperando, (esperando.total || 0) > 0 ? { tone: 'warning' } : {}),
+    grupo('rodando', 'Rodando', rodando, (rodando.total || 0) > 0 ? { tone: 'success' } : {}),
+    { id: 'terminadas', label: 'Últimas entregas', route: 'execucoes', items: entregas },
+    {
+      id: 'projetos', label: 'Projetos', badge: String(projetos.length), route: 'projetos',
+      items: projetos.map((p) => ({ id: 'projeto-' + p.id, label: `#${p.id} ${String(p.objetivo || '').slice(0, 80)}`, detail: `${ROTULO[p.status] || p.status} · ${p.feitos}/${p.total} itens`, tone: TOM[p.status] || 'muted', route: 'projetos/' + p.id }))
+    },
+    { id: 'uso', label: 'Uso e custo', route: 'uso' }
+  )
+  const out = { items }
+  if (repo && !repo.erro && repo.estado.head !== repo.info.head) out.sync = repo.sync
+  return out
+}
+
+/** "Trazer a branch" de uma entrega: o app traz a branch do job para o repositório (receive), sem trocar a atual. */
+async function trazer(ctx) {
+  const p = ctx.params || {}
+  const id = Number(p.job)
+  if (!Number.isInteger(id) || !p.branch) throw Object.assign(new Error('trazer: job e branch são obrigatórios'), { code: 'BAD_PARAMS' })
+  return { receive: { url: `/api/jobs/${id}/vvpost`, branch: String(p.branch) }, message: `A branch ${p.branch} está no repositório. Troque para ela ou faça o push pelo painel Git.` }
+}
+
+// ---- Chat do balão -------------------------------------------------------------------------------------------------
+// As conversas com o agente (/api/conversas) e as execuções que rodam ou esperam alguém, cada uma com o canal do job:
+// os passos conversando entre si, e a pessoa entrando no meio.
+
+const PAPEL = { planner: 'Planner', coder: 'Coder', revisor: 'Revisor', reviewer: 'Revisor', critique: 'Revisor', fixer: 'Fixer', fix: 'Fixer', orquestrador: 'Orquestrador', sistema: 'Orquestrador' }
+const TIPO = { pergunta: 'pergunta', resposta: 'resposta', achado: 'achado', passagem: 'passagem', evidencia: 'evidência' }
+const quem = (de) => {
+  const s = String(de || '')
+  if (s === 'pessoa' || s === 'pessoa:vvpost') return 'Você'
+  if (s.startsWith('pessoa:')) return 'Pessoa (' + s.slice(7) + ')'
+  return PAPEL[s.split(/[:-]/)[0]] || s || 'Agente'
+}
+const ehVoce = (de) => de === 'pessoa' || de === 'pessoa:vvpost'
+const PARA = [{ value: 'todos', label: 'Todos' }, { value: 'planner', label: 'Planner' }, { value: 'coder', label: 'Coder' }, { value: 'revisor', label: 'Revisor' }, { value: 'fixer', label: 'Fixer' }]
+const ATIVO = ['queued', 'running', 'paused', ...PEDEM_ALGUEM]
+
+async function chatThreads(ctx) {
+  const [esperando, rodando, conversas] = await Promise.all([
+    json(ctx, '/api/jobs/page?page=0&size=30&status=' + PEDEM_ALGUEM.join(',')),
+    json(ctx, '/api/jobs/page?page=0&size=30&status=running,queued,paused'),
+    json(ctx, '/api/conversas?limit=20').catch(() => [])
+  ])
+  const threads = []
+  for (const j of esperando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '), badge: ROTULO[j.status] || j.status, tone: 'warning', waiting: true })
+  for (const j of rodando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'success' })
+  for (const c of conversas) {
+    if (!['conversa', 'running'].includes(c.status)) continue
+    threads.push({ id: 'conversa:' + c.id, title: String(c.titulo || 'Conversa #' + c.id), detail: ['conversa', c.repo].filter(Boolean).join(' · '), tone: c.status === 'running' ? 'success' : 'muted' })
+  }
+  return { threads }
+}
+
+const alvo = (id) => {
+  const m = /^(job|conversa):(\d+)$/.exec(String(id || ''))
+  if (!m) throw Object.assign(new Error('conversa desconhecida: ' + id), { code: 'BAD_PARAMS' })
+  return { tipo: m[1], id: Number(m[2]) }
+}
+
+async function chatThread(ctx) {
+  const a = alvo(ctx.params && ctx.params.id)
+  if (a.tipo === 'conversa') {
+    const c = await json(ctx, '/api/conversas/' + a.id)
+    const aberta = ['conversa', 'running'].includes(c.status)
+    return {
+      title: c.titulo || 'Conversa #' + c.id,
+      detail: [c.repo, c.modo, c.status === 'running' ? 'o agente está respondendo' : null].filter(Boolean).join(' · '),
+      route: 'conversa/' + c.id,
+      messages: (c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor }) })),
+      actions: aberta ? [{ id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar' }] : [],
+      ...(aberta && { compose: { placeholder: 'Escreva para o agente' } })
+    }
+  }
+  const [d, canal] = await Promise.all([json(ctx, '/api/jobs/' + a.id), json(ctx, `/api/jobs/${a.id}/canal`).catch(() => [])])
+  const j = d.job
+  const respondidas = new Set(canal.filter((m) => m.responde_a).map((m) => m.responde_a))
+  const porId = new Map(canal.map((m) => [m.id, m]))
+  const messages = canal.map((m) => {
+    const aberta = m.tipo === 'pergunta' && !respondidas.has(m.id) && m.estado !== 'respondida'
+    const citada = m.responde_a ? porId.get(m.responde_a) : null
+    return {
+      id: m.id,
+      from: quem(m.de),
+      me: ehVoce(m.de),
+      ...(m.para && m.para !== 'todos' && { to: quem(m.para) }),
+      ...(TIPO[m.tipo] && { kind: (TIPO[m.tipo] + (m.passo ? ' · ' + m.passo : '')).slice(0, 24) }),
+      text: m.texto || '',
+      at: m.criado_em,
+      ...((m.anexos || []).length && { attachments: m.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12), ...(x.bytes && { size: x.bytes }) })) }),
+      ...(aberta && ATIVO.includes(j.status) && { open: true }),
+      ...(m.responde_a && { replyTo: m.responde_a }),
+      ...(citada && { quote: quem(citada.de) + ': ' + String(citada.texto || '').slice(0, 160) })
+    }
+  })
+  // A pergunta do Planner (aguarda resposta) não passa pelo canal: entra no fim, como pergunta aberta.
+  if (j.status === 'awaiting_answer') {
+    const pergunta = (j.result && (j.result.pergunta || j.result.question)) || 'O Planner fez uma pergunta.'
+    messages.push({ id: 'pergunta-planner', from: 'Planner', kind: 'pergunta', text: String(pergunta), open: true })
+  }
+  const volta = j.result && j.result.delivery && j.result.delivery.vvpost
+  const actions = []
+  if (j.status === 'awaiting_approval') actions.push({ id: 'aprovar', label: 'Aprovar', primary: true, text: 'optional' }, { id: 'pedir-mudanca', label: 'Pedir mudança', text: 'required' }, { id: 'recusar', label: 'Recusar', text: 'optional' })
+  if (j.status === 'awaiting_answer') actions.push({ id: 'responder-planner', label: 'Responder ao Planner', primary: true, text: 'required' })
+  if (['queued', 'running', 'paused'].includes(j.status)) actions.push({ id: 'cancelar', label: 'Cancelar' })
+  if (['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) actions.push({ id: 'tentar', label: 'Tentar de novo' })
+  if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
+  return {
+    title: `#${j.id} ${j.title || ''}`.trim(),
+    detail: [ROTULO[j.status] || j.status, j.repo, j.current_step && 'passo ' + j.current_step].filter(Boolean).join(' · '),
+    route: 'execucoes/' + j.id,
+    messages,
+    actions,
+    ...(ATIVO.includes(j.status) && { compose: { placeholder: 'Escreva para os agentes desta execução. Chega aos próximos passos.', to: PARA } })
+  }
+}
+
+async function chatSend(ctx) {
+  const p = ctx.params || {}
+  const a = alvo(p.id)
+  const texto = String(p.text || '').trim()
+  if (!texto) throw Object.assign(new Error('mensagem vazia'), { code: 'BAD_PARAMS' })
+  if (a.tipo === 'conversa') {
+    await send(ctx, 'POST', `/api/conversas/${a.id}/mensagens`, { texto, por: 'vvpost' })
+    return { ok: true }
+  }
+  if (p.replyTo === 'pergunta-planner') {
+    await send(ctx, 'POST', `/api/jobs/${a.id}/answer`, { answer: texto, by: 'vvpost' })
+    return { ok: true, message: 'Resposta enviada ao Planner.' }
+  }
+  const responde = Number(p.replyTo)
+  await send(ctx, 'POST', `/api/jobs/${a.id}/canal`, { texto, para: p.to || 'todos', por: 'vvpost', ...(Number.isInteger(responde) && responde > 0 && { responde_a: responde }) })
+  return { ok: true }
+}
+
+async function chatAction(ctx) {
+  const p = ctx.params || {}
+  const a = alvo(p.id)
+  const texto = String(p.text || '').trim()
+  const acao = String(p.action || '')
+  if (a.tipo === 'conversa') {
+    if (acao === 'virar-job') {
+      const r = await send(ctx, 'POST', `/api/conversas/${a.id}/virar-job`, {})
+      return { message: r && r.id ? `A conversa virou a execução #${r.id}.` : 'A conversa virou uma execução.' }
+    }
+    if (acao === 'encerrar') {
+      await send(ctx, 'POST', `/api/conversas/${a.id}/encerrar`, { por: 'vvpost' })
+      return { message: 'Conversa encerrada.' }
+    }
+  } else {
+    const decisao = (corpo) => send(ctx, 'POST', `/api/jobs/${a.id}/decision`, { by: 'vvpost', note: texto, ...corpo })
+    if (acao === 'aprovar') return decisao({ approved: true }).then(() => ({ message: 'Aprovada.' }))
+    if (acao === 'pedir-mudanca') {
+      if (!texto) throw Object.assign(new Error('Pedir mudança precisa do comentário.'), { code: 'BAD_PARAMS' })
+      return decisao({ approved: false, changes: true }).then(() => ({ message: 'Mudança pedida: o Fixer corrige e volta para a revisão.' }))
+    }
+    if (acao === 'recusar') return decisao({ approved: false }).then(() => ({ message: 'Recusada.' }))
+    if (acao === 'responder-planner') {
+      if (!texto) throw Object.assign(new Error('Escreva a resposta na caixa.'), { code: 'BAD_PARAMS' })
+      await send(ctx, 'POST', `/api/jobs/${a.id}/answer`, { answer: texto, by: 'vvpost' })
+      return { message: 'Resposta enviada ao Planner.' }
+    }
+    if (acao === 'cancelar') return send(ctx, 'POST', `/api/jobs/${a.id}/cancel`, { by: 'vvpost' }).then(() => ({ message: 'Cancelada.' }))
+    if (acao === 'tentar') return send(ctx, 'POST', `/api/jobs/${a.id}/retry`, {}).then(() => ({ message: 'De volta na fila.' }))
+    if (acao === 'trazer') {
+      const d = await json(ctx, '/api/jobs/' + a.id)
+      const volta = d.job.result && d.job.result.delivery && d.job.result.delivery.vvpost
+      if (!volta) throw Object.assign(new Error('Esta execução não tem branch para trazer.'), { code: 'BAD_PARAMS' })
+      return trazer({ ...ctx, params: { job: a.id, branch: volta.branch } })
+    }
+  }
+  throw Object.assign(new Error('ação desconhecida: ' + acao), { code: 'BAD_PARAMS' })
+}
+
+// ---- Documentos ----------------------------------------------------------------------------------------------------
+
+const ESPECIE = { convencao: 'Convenções da equipe', revisor: 'O que o Revisor costuma apontar', gate: 'Gates que costumam falhar', fato: 'Fatos do ambiente' }
+const md = (s) => String(s || '').replace(/([\\`*_[\]<>|])/g, '\\$1')
+
+/**
+ * Em Documentos do VVPost, só leitura: o que o VVBuilder sabe de cada repositório (as regras da equipe e o que a
+ * esteira aprendeu) e o estado do índice do código. O repositório do workspace vem primeiro.
+ */
+async function docs(ctx) {
+  const lista = await json(ctx, '/api/repos').catch(() => [])
+  const atual = nomeDoRepo(ctx.params && ctx.params.repo)
+  const repos = lista.map((r) => r.name).filter(Boolean).sort((x, y) => (x === atual ? -1 : y === atual ? 1 : x.localeCompare(y))).slice(0, 20)
+  const pages = []
+  for (const nome of repos) {
+    const [mem, codigo] = await Promise.all([json(ctx, `/api/repos/${encodeURIComponent(nome)}/memory`).catch(() => null), json(ctx, `/api/repos/${encodeURIComponent(nome)}/codigo`).catch(() => null)])
+    const vigentes = ((mem && mem.entries) || []).filter((e) => !e.valid_to)
+    const partes = [`# Regras e aprendizados · ${md(nome)}`, '', 'O que o VVBuilder usa no prompt dos agentes neste repositório. Para mudar, fale no chat do VVBuilder ou edite pelo painel dele.', '']
+    if (!vigentes.length) partes.push('_Nada registrado ainda._')
+    for (const [k, titulo] of Object.entries(ESPECIE)) {
+      const doTipo = vigentes.filter((e) => e.kind === k)
+      if (!doTipo.length) continue
+      partes.push(`## ${titulo}`, '')
+      for (const e of doTipo) partes.push(`- ${md(e.text)}${e.count > 1 ? ` _(visto ${e.count} vezes)_` : ''}${(e.paths || []).length ? ` · \`${e.paths.slice(0, 3).join('`, `')}\`` : ''}`)
+      partes.push('')
+    }
+    const outras = vigentes.filter((e) => !ESPECIE[e.kind])
+    if (outras.length) {
+      partes.push('## Outras', '')
+      for (const e of outras) partes.push(`- **${md(e.kind)}**: ${md(e.text)}`)
+      partes.push('')
+    }
+    pages.push({ id: `regras:${nome}`, title: 'Regras e aprendizados', group: nome, markdown: partes.join('\n') })
+    const indices = (codigo && codigo.indices) || []
+    if (indices.length) {
+      const linhas = ['# Índice do código · ' + md(nome), '', 'Os commits que o VVBuilder indexou para a busca dos agentes.', '', '| Commit | Estado | Arquivos | Trechos | Pronto em |', '| --- | --- | --- | --- | --- |']
+      for (const i of indices.slice(0, 20)) linhas.push(`| \`${String(i.commit).slice(0, 10)}\` | ${md(i.status)} | ${i.arquivos ?? ''} | ${i.trechos ?? ''} | ${i.pronto_em ? String(i.pronto_em).slice(0, 16).replace('T', ' ') : ''} |`)
+      pages.push({ id: `codigo:${nome}`, title: 'Índice do código', group: nome, markdown: linhas.join('\n') })
+    }
+  }
+  return { pages }
+}
+
+// ---- Menu de contexto e barra de status ----------------------------------------------------------------------------
+
+const ALVO = {
+  connector: (t) => [`Conector ${t.name}`, `Trabalhe no conector \`${t.connectorId}\` do workspace VVPost deste repositório.`],
+  endpoint: (t) => [`Endpoint ${t.name}`, `Trabalhe no endpoint \`${t.endpointId}\` do conector \`${t.connectorId}\` (workspace VVPost deste repositório): confira a implementação contra o contrato, cubra com cenários o que faltar e deixe o contrato e os cenários passando.`],
+  scenario: (t) => [`Cenário ${t.name}`, `O cenário \`${t.scenarioId}\` do endpoint \`${t.endpointId}\` (conector \`${t.connectorId}\`) precisa passar: investigue a falha, corrija o código ou o cenário (o que estiver errado) e explique a escolha.`],
+  flow: (t) => [`Fluxo ${t.name}`, `Trabalhe no fluxo \`${t.flowId}\` do workspace VVPost (${t.file || ''}): faça-o passar e cubra o que faltar.`],
+  markdown: (t) => [`Documentação ${t.file}`, `Atualize a página \`${t.file}\` da documentação VVPost para refletir o código de agora: corrija o que o lint da documentação acusar e o que estiver desatualizado.`]
+}
+
+/** "Pedir ao VVBuilder" no clique direito: abre uma execução com o contexto do item, no repositório do workspace. */
+async function menu(ctx) {
+  const t = (ctx.params && ctx.params.target) || {}
+  const montar = ALVO[t.kind]
+  if (!montar) throw Object.assign(new Error('item desconhecido: ' + t.kind), { code: 'BAD_PARAMS' })
+  const repo = await repositorio(ctx)
+  if (!repo) throw Object.assign(new Error('O workspace aberto não é um repositório Git com commits: o VVBuilder trabalha sobre o histórico commitado.'), { code: 'NO_REPO' })
+  const [titulo, pedido] = montar(t)
+  const issue = `${pedido}\n\nPedido pelo VVPost (clique direito em ${titulo}).`
+  const r = await send(ctx, 'POST', '/api/jobs', { title: titulo.slice(0, 200), issue, repo: repo.nome })
+  const out = { message: `Execução #${r && r.id} aberta no VVBuilder: ${titulo}. Acompanhe pelo chat.` }
+  if (repo.estado.head !== repo.info.head) out.sync = repo.sync
+  return out
+}
+
+/** O item da barra de status: o que espera você, o que roda e os workers online. */
+async function status(ctx) {
+  const [estado, esperando, rodando] = await Promise.all([
+    json(ctx, '/api/state'),
+    json(ctx, '/api/jobs/page?page=0&size=1&status=' + PEDEM_ALGUEM.join(',')),
+    json(ctx, '/api/jobs/page?page=0&size=1&status=running,queued')
+  ])
+  const online = (estado.workers || []).filter((w) => w.online).length
+  const nEsperam = esperando.total ?? (esperando.rows || []).length
+  const nRodando = rodando.total ?? (rodando.rows || []).length
+  const title = `${online} worker(s) online · ${nRodando} rodando ou na fila · ${nEsperam} esperam você. Clique para abrir o chat.`
+  if (nEsperam) return { text: `VVBuilder: ${nEsperam} esperam você`, tone: 'warning', title }
+  if (!online) return { text: 'VVBuilder: sem worker', tone: 'danger', title }
+  if (nRodando) return { text: `VVBuilder: ${nRodando} rodando`, tone: 'success', title }
+  return { text: 'VVBuilder: livre', tone: 'muted', title }
+}
+
+const METODOS = {
+  aoVivo,
+  explorer,
+  trazer,
+  'chat.threads': chatThreads,
+  'chat.thread': chatThread,
+  'chat.send': chatSend,
+  'chat.action': chatAction,
+  docs,
+  menu,
+  status
 }
 
 module.exports = {
   PEDEM_ALGUEM,
   aoVivo,
   explorer,
+  nomeDoRepo,
   pages: {
     console: {
       async call(ctx) {
-        if (ctx.method === 'aoVivo') return aoVivo(ctx)
-        if (ctx.method === 'explorer') return explorer(ctx)
+        if (Object.prototype.hasOwnProperty.call(METODOS, ctx.method)) return METODOS[ctx.method](ctx)
         const err = new Error('método desconhecido: ' + ctx.method)
         err.code = 'UNKNOWN_METHOD'
         throw err

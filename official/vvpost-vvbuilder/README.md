@@ -1,58 +1,57 @@
 # VVBuilder
 
-Opera o [VVBuilder community](https://github.com/victorverdoodt/vvbuilder-community) de dentro do VVPost. O **VVBuilder**
-vira um módulo da barra lateral (em Integrações) e fala com o orquestrador pelo conector `vvbuilder` do workspace, no
-ambiente escolhido no topo da tela. A tela usa as cores, a fonte e os cantos do VVPost: parece parte do app.
+Liga o [VVBuilder community](https://github.com/victorverdoodt/vvbuilder-community) ao VVPost. O plugin não traz telas
+próprias para o que o VVPost já tem: ele entra nas partes do app pelos contratos de extensão de página
+(`chat`, `docs`, `menu`, `status` e `explorer`) e fala com o orquestrador pelo conector `vvbuilder` do workspace, no
+ambiente escolhido no topo da tela.
 
-## No Explorador
+## Chat (balão do canto)
 
-O Explorador ganha a seção **VVBuilder**, ao lado de Conectores e Fluxos, relida a cada 20 s:
+O balão do canto, ao lado do log do agente, ganha a aba **VVBuilder**: uma conversa por execução e por conversa aberta,
+com as que esperam você primeiro e a contagem no balão fechado (e um aviso do sistema quando chega uma nova).
 
-- **Esperam você**: o que aguarda aprovação, resposta ou liberação, com a contagem;
-- **Rodando**: o que está na fila ou rodando;
-- **Últimas entregas**, **Projetos** e **Conversas**;
-- **Uso e custo**, **Achados do workspace** e o conector `vvbuilder`.
+- Na execução, as mensagens do canal em que Planner, Coder, Revisor e Fixer falam entre si, ao vivo, com a pergunta
+  aberta destacada. Você manda mensagem para todos ou para um papel, e responde a pergunta no meio da execução.
+- Ações conforme o estado: aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
+  novo e **Trazer a branch**; na conversa, virar execução e encerrar.
 
-Clicar num item abre o módulo já nele (a execução, o projeto ou a conversa).
+## Explorador
 
-| Aba | O que faz |
-| --- | --- |
-| Execuções | Lista com filtro por status, repositório e busca; nova execução; o detalhe com os passos e a **conversa da execução** (o canal em que Planner, Coder, Revisor e Fixer falam entre si, ao vivo, com perguntas abertas destacadas; você manda mensagem para todos ou para um papel e responde uma pergunta no meio da execução; o log do worker entra na mesma linha com "Mostrar o log"), aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar e tentar de novo |
-| Ao vivo | Workers e agentes, o que está rodando e o que espera alguém, atualizado a cada 5 s |
-| Projetos | Lista com itens feitos e gasto contra o teto; novo projeto; retomar e cancelar |
-| Repositórios e regras | Os repositórios do VVBuilder e as regras de cada um (escritas pela equipe e aprendidas pela esteira): adicionar e encerrar |
-| Uso e custo | Custo, rodadas e tokens por dia, por agente, por repositório e por passo |
-| Conversa | Conversas com o agente num repositório: começar, mandar mensagem, virar execução e encerrar |
+A seção **VVBuilder**, relida a cada 20 s:
 
-Segredos, git, webhooks, histórico e relatórios ficam no próprio VVPost: o plugin não repete essas telas.
+- **o repositório**: o workspace aberto já é o repositório do VVBuilder. O plugin cadastra e manda os commits da branch
+  principal com o Git da sua máquina (sem GitHub), e de novo quando ela anda;
+- **Esperam você**, **Rodando** e **Terminadas**: numa execução entregue, **Trazer a branch** cria
+  `vvbuilder/job-<id>` no workspace sem trocar a branch atual; o push e o PR ficam no painel Git do VVPost;
+- **Projetos** e **Uso e custo**.
+
+## Documentos
+
+Em **Documentos**, cada repositório do VVBuilder traz **Regras e aprendizados** (as escritas pela equipe e as que a
+esteira aprendeu) e o **Índice do código**, só leitura, com o workspace aberto primeiro.
+
+## Botão direito e barra de status
+
+- **Pedir ao VVBuilder** no menu de arquivo, conector, endpoint, cenário e fluxo: cria uma execução com esse alvo no
+  contexto.
+- A barra de status mostra "VVBuilder: N esperam você", "N rodando", "livre" ou "sem worker".
+
+## Console
+
+O módulo **VVBuilder** (em Integrações) continua com Execuções, Ao vivo, Projetos, Uso e custo e **Achados** (os testes
+vermelhos do Histórico, o lint do contrato e da documentação virando execução, com o relatório como evidência e sem os
+segredos).
 
 ## Conector
 
-A página precisa do conector `vvbuilder` no workspace. Dois jeitos:
+A página precisa do conector `vvbuilder` no workspace:
 
 - abrir no VVPost o workspace `vvpost/` do vvbuilder-community, que já traz o conector e o ambiente `local`
   (`BASE_URL` = `http://localhost:8090`);
 - ou importar o contrato `vvpost/openapi/vvbuilder.json` do vvbuilder-community no seu workspace, com o id `vvbuilder`
   e a baseUrl do orquestrador.
 
-Sem o conector, a página avisa e não faz nenhuma requisição. A página roda isolada (sem rede própria): cada chamada
-passa pelo VVPost, com a baseUrl e a auth do conector, e conta no limite de requisições de uma página de plugin.
+Sem o conector, nada faz requisição. Cada chamada passa pelo VVPost, com a baseUrl e a auth do conector. As permissões
+do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu e status.
 
-## Repositório sem GitHub
-
-Na aba **Repositórios e regras**, **Enviar o repositório** cadastra o workspace aberto no VVPost como repositório do
-VVBuilder e manda o histórico commitado da branch principal, com o Git da sua máquina (sem conexão do GitHub). Da
-segunda vez em diante vai só o que mudou. Quando uma execução desse repositório é entregue, **Trazer a branch** na tela
-dela cria a branch `vvbuilder/job-<id>` no workspace, sem trocar a branch atual nem mexer nos arquivos; o push e o PR
-ficam no painel Git do VVPost. Para isso, o workspace do seu projeto precisa do conector `vvbuilder` (o segundo jeito
-acima). As permissões do plugin mostram que a página lê o Git e cria branches `vvbuilder/*`.
-
-## Achados
-
-A aba **Achados** lista o que está errado no workspace aberto: os testes vermelhos ou instáveis do Histórico do VVPost,
-o que o lint acusa no contrato (rota do código fora do `.obk`, rota sem cenário, backend que mudou) e na documentação.
-**Virar execução** cria uma execução no repositório escolhido com o achado na issue; num teste do Histórico, o relatório
-da execução que falhou vai junto como evidência, sem os segredos. As permissões do plugin mostram que a página lê os
-achados do workspace.
-
-Precisa do VVPost 0.5.6 ou mais novo (página como módulo, tema do app e seção no Explorador).
+Precisa do VVPost 0.5.7 ou mais novo.
