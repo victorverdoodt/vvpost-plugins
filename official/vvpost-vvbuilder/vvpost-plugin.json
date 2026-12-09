@@ -3,7 +3,7 @@
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
   "version": "0.3.0",
-  "description": "Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, a conversa com o agente os achados do workspace (teste vermelho, contrato, documentação) virando execução e a esteira no Explorador, pelo conector vvbuilder do workspace.",
+  "description": "Opera o VVBuilder community de dentro do VVPost: execuções com aprovar e pedir mudança, esteira ao vivo, projetos, repositórios e regras, uso e custo, a conversa com o agente, os achados do workspace (teste vermelho, contrato, documentação) virando execução e a esteira no Explorador, pelo conector vvbuilder do workspace.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
   "main": "index.js",
