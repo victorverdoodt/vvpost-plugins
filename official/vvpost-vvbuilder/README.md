@@ -52,6 +52,12 @@ branch principal. Aprovar, pedir mudança (com o comentário) e recusar ficam al
 do workspace, não numa branch, e some quando a revisão fecha; depois da entrega, **Trazer a branch** traz a branch como
 antes. A decisão vale só para a prévia que você leu: se o job andou, a revisão pede para abrir de novo.
 
+Para pedir uma mudança num ponto exato, clique no número da linha no diff e escreva a nota: ela fica presa ao arquivo e
+à linha, e as notas bastam para **Pedir mudança** sem o comentário. Cada nota chega ao Fixer com o arquivo, a linha e o
+trecho que você leu; com o mecanismo `canal`, vira uma mensagem aberta para ele no canal da execução, que ele responde
+(resolvida ou contestada), e a revisão seguinte confere cada uma. Em aprovar e recusar, as notas ficam no texto da
+decisão. As notas pedem o VVPost com notas na revisão e o vvbuilder-community 0.12.0 ou mais novo.
+
 ## Explorador
 
 A seção **VVBuilder**, relida a cada 20 s:
