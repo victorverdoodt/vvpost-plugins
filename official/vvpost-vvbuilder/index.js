@@ -182,10 +182,28 @@ async function send(ctx, method, url, body) {
  * workspace (o Explorador pede o setup). Num Git sem nenhum commit, o VVBuilder começa o repositório
  * (vazio) e o workspace traz a principal dele.
  */
+/** "dono/repo" do remoto do workspace no GitHub (https ou git@), ou null. */
+function doGitHub(remote) {
+  const m = /^(?:https:\/\/(?:www\.)?github\.com\/|(?:ssh:\/\/)?(?:git@)?github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(String(remote || ''))
+  return m ? `${m[1]}/${m[2]}` : null
+}
+
 async function repositorio(ctx) {
   const info = ctx.params && ctx.params.repo
   const nome = nomeDoRepo(info)
   if (!nome) return null
+  // O remoto no GitHub que o VVBuilder já tem pela conexão do GitHub App (VVBuilder em servidor): usa esse cadastro, sem
+  // mandar commits; o VVBuilder clona do GitHub e entrega por PR. No modo local, sem App, o workspace segue mandando os
+  // commits e o push e o PR saem do VVPost com o login da pessoa.
+  const gh = doGitHub(info.remote)
+  if (gh) {
+    const repos = await json(ctx, '/api/repos').catch(() => [])
+    const conectado = (Array.isArray(repos) ? repos : []).find((r) => r.kind === 'github' && String(r.full_name || '').toLowerCase() === gh.toLowerCase())
+    if (conectado) {
+      const principal = conectado.default_branch || info.defaultBranch || 'main'
+      return { nome: conectado.name, principal, info, github: gh, estado: { head: info.head, default_branch: principal }, trazer: false, sync: null }
+    }
+  }
   const principal = info.defaultBranch || info.branch || 'main'
   await send(ctx, 'POST', '/api/repos/vvpost', { name: nome, default_branch: principal, ...(info.remote && { remote: info.remote }), ...(!info.head && { vazio: true }) })
   const estado = await json(ctx, `/api/repos/${encodeURIComponent(nome)}/vvpost`)
@@ -194,7 +212,7 @@ async function repositorio(ctx) {
   const ref = estado.default_branch || principal
   // A principal que o VVBuilder fez (item de projeto juntado, repositório começado vazio) e que o workspace não tem.
   const trazer = estado.origem === 'vvbuilder' && estado.head && estado.head !== info.head
-  return { nome, principal: ref, info, estado, trazer, sync: { url, ref, ...(estado.head && { since: estado.head }) } }
+  return { nome, principal: ref, info, estado, trazer, ...(gh && { remotoGitHub: gh }), sync: { url, ref, ...(estado.head && { since: estado.head }) } }
 }
 
 /** O nó do workspace no Explorador: o Git dele, se está em dia com o VVBuilder, a principal para trazer e os projetos. */
@@ -222,13 +240,20 @@ function noDoWorkspace(repo, projetos) {
       badge: p.status === 'paused' ? 'pausado' : curto(p.status), tone: TOM[p.status] || 'muted', route: 'projetos/' + p.id })
   }
   itens.push({ id: 'pedir', label: doRepo.length ? 'Pedir ou começar outro projeto' : 'Pedir algo ou começar um projeto', route: 'inicio', detail: 'Uma execução, ou um projeto com backlog, neste repositório' })
+  if (repo.github) {
+    return {
+      id: 'repo', label: repo.nome, badge: 'GitHub', tone: 'success', route: 'inicio', items: itens,
+      detail: `no GitHub pelo VVBuilder: ele clona de lá e entrega por PR; traga com pull no painel Git`
+    }
+  }
   const detalhe = !head ? `sem commit ainda · o VVBuilder começou ${repo.principal}`
     : repo.trazer ? `o VVBuilder tem commits novos em ${repo.principal}`
     : emDia ? `em dia · ${repo.principal} ${head.slice(0, 10)}` : `mandando os commits novos de ${repo.principal}`
+  const comRemoto = repo.remotoGitHub ? ` · remoto ${repo.remotoGitHub}: push e PR pelo painel Git` : ''
   return {
     id: 'repo',
     label: repo.nome,
-    detail: repo.info.changes > 0 ? `${detalhe} · ${repo.info.changes} alteração(ões) sem commit ficam aqui` : detalhe,
+    detail: (repo.info.changes > 0 ? `${detalhe} · ${repo.info.changes} alteração(ões) sem commit ficam aqui` : detalhe) + comRemoto,
     badge: repo.trazer ? 'trazer' : emDia ? '✓' : '↑',
     tone: repo.trazer ? 'warning' : emDia ? 'success' : 'warning',
     route: 'inicio',
@@ -829,7 +854,7 @@ async function menu(ctx) {
   const issue = `${pedido}\n\nPedido pelo VVPost (clique direito em ${titulo}).`
   const r = await send(ctx, 'POST', '/api/jobs', { title: titulo.slice(0, 200), issue, repo: repo.nome })
   const out = { message: `Execução #${r && r.id} aberta no VVBuilder: ${titulo}.`, ...(r && r.id && { chat: 'job:' + r.id }) }
-  if (repo.estado.head !== repo.info.head) out.sync = repo.sync
+  if (repo.sync && repo.estado.head !== repo.info.head) out.sync = repo.sync
   return out
 }
 
@@ -862,7 +887,7 @@ async function chatCreate(ctx) {
     out = { message: `Execução #${r && r.id} aberta: o Planner começa por aqui.`, ...(r && r.id && { chat: 'job:' + r.id }) }
   }
   // O VVBuilder só vê o que está commitado: manda os commits novos antes de o Planner ler.
-  if (repo.estado.head !== repo.info.head) out.sync = repo.sync
+  if (repo.sync && repo.estado.head !== repo.info.head) out.sync = repo.sync
   return out
 }
 
@@ -1035,6 +1060,7 @@ const COMANDOS = require('./comandos')({ json, send, status, ROTULO })
 module.exports = {
   commands: COMANDOS,
   PEDEM_ALGUEM,
+  doGitHub,
   esquecerVistas,
   aoVivo,
   pergunta,

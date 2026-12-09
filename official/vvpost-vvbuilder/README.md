@@ -121,7 +121,11 @@ A seção **VVBuilder**, relida a cada 20 s:
   VVBuilder (o que os projetos já juntaram), os projetos desse repositório e **Pedir ao VVBuilder**. Quando o VVBuilder
   juntou algo que o workspace ainda não tem, o item diz **trazer a principal** e o envio espera até você trazê-la
   (um clique: ela chega como `vvbuilder/principal` para você juntar no painel Git). Workspace fora do Git ou num Git sem
-  commits: o item é **Workspace sem Git** e abre o Início, que diz o que fazer;
+  commits: o item é **Workspace sem Git** e abre o Início, que diz o que fazer. Com remoto no GitHub, o VVBuilder local
+  (sem GitHub App) continua recebendo os commits daqui e devolvendo a entrega como branch, e o push e o PR saem do painel
+  Git com o seu login. Se esse repositório do GitHub já está conectado ao VVBuilder pelo GitHub App (VVBuilder em
+  servidor), o plugin usa esse cadastro, sem mandar commits nem criar uma cópia: o VVBuilder clona do GitHub e entrega
+  por PR, e o pull no painel Git traz a entrega;
 - **Esperam você**, **Rodando** e **Terminadas**, com o estado escrito à direita de cada execução (aprovar, rodando,
   entregue, falhou...), e não só na cor da bolinha. Numa execução entregue, **Trazer a branch** cria
   `vvbuilder/job-<id>` no workspace sem trocar a branch atual; o push e o PR ficam no painel Git do VVPost;

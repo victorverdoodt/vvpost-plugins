@@ -347,6 +347,10 @@ async function repoDoWorkspace() {
   if (!podeRepo()) return { semPonte: true }
   try { return { info: await vvpost.repo.info() } } catch (e) { return { semGit: true, erro: e.message || String(e) } }
 }
+const doGitHub = (remote) => {
+  const m = /^(?:https:\/\/(?:www\.)?github\.com\/|(?:ssh:\/\/)?(?:git@)?github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(String(remote || ''))
+  return m ? `${m[1]}/${m[2]}` : null
+}
 const nomeLocal = (info) => {
   const n = String((info && info.name) || '').replace(/\.git$/, '').replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '')
   return /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(n) ? n : null
@@ -363,8 +367,13 @@ async function trazerPrincipal(nome) {
 async function inicio(main) {
   const [estado, ws, repos] = await Promise.all([get('/api/state'), repoDoWorkspace(), get('/api/repos').catch(() => [])])
   const info = ws.info
-  const nome = nomeLocal(info)
-  const doVvpost = nome ? await get(`/api/repos/${encodeURIComponent(nome)}/vvpost`).catch(() => null) : null
+  // Remoto no GitHub: com o repositório já conectado ao VVBuilder pelo GitHub App (VVBuilder em servidor), o pedido vai
+  // para esse cadastro e a entrega volta por PR; sem App (modo local), o workspace manda os commits e o push e o PR saem
+  // do painel Git com o login da pessoa.
+  const gh = doGitHub(info && info.remote)
+  const peloGitHub = gh ? (repos || []).find((r) => r.kind === 'github' && String(r.full_name || '').toLowerCase() === gh.toLowerCase()) : null
+  const nome = peloGitHub ? peloGitHub.name : nomeLocal(info)
+  const doVvpost = nome && !peloGitHub ? await get(`/api/repos/${encodeURIComponent(nome)}/vvpost`).catch(() => null) : null
   const cadastro = (repos || []).find((r) => r.name === nome)
   const ambienteAtual = (vvpost.context() || {}).environmentId
   const online = (estado.workers || []).filter((w) => w.online).length
@@ -392,9 +401,12 @@ async function inicio(main) {
     const head = info.head
     const trazer = doVvpost && doVvpost.origem === 'vvbuilder' && doVvpost.head && doVvpost.head !== head
     passos.push(passo(!!head, 'Git do workspace', el('div', { class: 'muted' }, head
-      ? `${nome} · ${info.branch || 'HEAD solto'} ${head.slice(0, 10)}${info.changes ? ` · ${info.changes} alteração(ões) sem commit (não vão ao VVBuilder)` : ''}`
+      ? `${nome} · ${info.branch || 'HEAD solto'} ${head.slice(0, 10)}${info.changes ? ` · ${info.changes} alteração(ões) sem commit (não vão ao VVBuilder)` : ''}${gh && !peloGitHub ? ` · remoto ${gh}: o VVBuilder local recebe os commits daqui e devolve a entrega como branch; o push e o PR saem do painel Git com o seu login` : ''}`
       : `${nome} sem nenhum commit: o VVBuilder começa a principal, e você a traz abaixo.`)))
-    passos.push(passo(!!doVvpost && !trazer && (!head || doVvpost.head === head), 'Ligado ao VVBuilder',
+    if (peloGitHub) {
+      passos.push(passo(true, 'Ligado ao VVBuilder pelo GitHub', el('div', { class: 'muted' },
+        `${gh}: o VVBuilder clona do GitHub e entrega por PR. Faça o push do que quer que ele veja e traga a entrega com pull no painel Git.`)))
+    } else passos.push(passo(!!doVvpost && !trazer && (!head || doVvpost.head === head), 'Ligado ao VVBuilder',
       el('div', { class: 'muted' }, !doVvpost ? 'Cadastrando pelo Explorador (seção VVBuilder)…'
         : trazer ? `O VVBuilder tem commits novos em ${doVvpost.default_branch} (${doVvpost.head.slice(0, 10)}): traga antes de mandar os seus.`
         : doVvpost.head === head ? `Em dia: ${doVvpost.default_branch} ${String(head).slice(0, 10)}.` : `O Explorador manda os commits novos de ${doVvpost.default_branch} sozinho.`),
@@ -434,7 +446,9 @@ async function inicio(main) {
     el('div', { class: 'card' }, el('b', {}, 'Preparo'), passos),
     el('div', { class: 'card' }, el('b', {}, 'Pedir ao VVBuilder'), texto,
       el('div', { class: 'row' }, alvo, modo, el('label', {}, 'Teto do projeto US$ ', teto), aprovar, el('label', { for: 'aprov-inicio' }, 'Execução espera minha aprovação'), enviar),
-      el('p', { class: 'muted' }, 'Uma execução faz um pedido e entrega uma branch. Um projeto planeja (visão, arquitetura, gates e backlog, que você aprova) e entrega item a item; cada item aprovado entra na principal do VVBuilder, e você a traz para o workspace.')),
+      el('p', { class: 'muted' }, peloGitHub
+        ? 'Uma execução faz um pedido e abre um PR no GitHub. Um projeto planeja (visão, arquitetura, gates e backlog, que você aprova) e entrega item a item, um PR por item; o pull no painel Git traz o que entrou.'
+        : 'Uma execução faz um pedido e entrega uma branch. Um projeto planeja (visão, arquitetura, gates e backlog, que você aprova) e entrega item a item; cada item aprovado entra na principal do VVBuilder, e você a traz para o workspace.')),
     meus.length ? el('div', { class: 'card' }, el('b', {}, 'Projetos deste repositório'), el('table', {}, el('tbody', {}, meus.map((p) => el('tr', { class: 'click', onclick: () => mostrar('projetos', p.id) },
       el('td', {}, '#' + p.id), el('td', {}, String(p.objetivo || '').slice(0, 100)), el('td', {}, pill(p.status)), el('td', {}, `${p.feitos}/${p.total} itens`)))))) : null,
     (jobs.rows || []).length ? el('div', { class: 'card' }, el('b', {}, 'Últimas execuções deste repositório'), el('table', {}, el('tbody', {}, jobs.rows.map((j) => el('tr', { class: 'click', onclick: () => mostrar('execucoes', j.id) },
