@@ -463,6 +463,7 @@ test('chat.threads: orquestrador fora vira só o preparo; erro HTTP de quem resp
   assert.equal(r.setup[0].id, 'orquestrador')
   assert.equal(r.setup[0].done, false)
   assert.match(r.setup[0].detail, /ECONNREFUSED/)
+  assert.deepEqual(r.setup[0].action, { label: 'Instalar ou ligar', route: 'instalacao' })
   const semState = await plugin.pages.console.call(ctx({ ...fila }, 'chat.threads'))
   assert.equal(semState.setup, undefined)
   assert.ok(semState.threads.length > 0)
@@ -556,4 +557,24 @@ test('regressão V5: o menu com draft só sugere o pedido, e o chat.create com o
   assert.match(job.body.issue, /Comece pela paginação\.\n\nPedido pelo VVPost \(clique direito em Endpoint Listar pedidos\)\.$/)
   assert.equal(r2.chat, 'job:22')
   assert.equal(r2.sync, undefined)
+})
+
+test('instalação: o Compose do plugin usa só as imagens do manifesto, os segredos, a porta e o grupo do socket', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const manifesto = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
+  const c = manifesto.contributes.pages[0].containers
+  const compose = fs.readFileSync(path.join(__dirname, c.compose), 'utf8')
+  const imagens = [...compose.matchAll(/^\s+image:\s*(\S+)\s*$/gm)].map((m) => m[1])
+  assert.deepEqual([...new Set(imagens)].sort(), [...c.images].sort())
+  assert.match(compose, new RegExp('^name: ' + c.project + '$', 'm'))
+  for (const s of c.secrets) assert.ok(compose.includes('${' + s), s)
+  assert.ok(compose.includes('${' + c.port.variable), 'porta')
+  assert.ok(compose.includes('${' + c.socketGroup.variable), 'grupo do socket')
+  assert.ok(c.images.includes(c.socketGroup.image))
+  assert.ok(!/^\s+build:/m.test(compose), 'sem build')
+  assert.ok(!/^\s+- \.\//m.test(compose), 'sem pasta montada')
+  assert.ok(compose.includes('127.0.0.1:${' + c.port.variable), 'a porta só nesta máquina')
+  // A versão das imagens do VVBuilder é uma só.
+  assert.equal(new Set(c.images.filter((i) => i.includes('vvbuilder-')).map((i) => i.split(':')[1])).size, 1)
 })

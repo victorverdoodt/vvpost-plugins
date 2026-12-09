@@ -1,0 +1,128 @@
+# VVBuilder no modo local, para o VVPost subir sem o clone do vvbuilder-community (gerado por
+# scripts/compose_vvpost.py a partir do docker-compose.local.yml, na versão v0.11.0). O VVPost grava o .env ao lado,
+# com os segredos gerados uma vez, a porta (VVBUILDER_PORT) e o grupo do socket do Docker (DOCKER_GID). As chaves
+# dos agentes (ANTHROPIC_API_KEY...) podem ir no mesmo .env ou no painel.
+
+name: vvbuilder-local
+services:
+  db:
+    image: pgvector/pgvector:pg16-trixie
+    environment:
+      POSTGRES_USER: vvbuilder
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?rode ./setup.sh --local}
+      POSTGRES_DB: vvbuilder
+    volumes:
+    - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U vvbuilder -d vvbuilder
+      interval: 5s
+      retries: 20
+  orchestrator:
+    image: ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.11.0
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://vvbuilder:${POSTGRES_PASSWORD:?rode ./setup.sh --local}@db:5432/vvbuilder
+      WORKER_TOKEN: ${WORKER_TOKEN:?rode ./setup.sh --local}
+      VVBUILDER_PUBLIC_URL: ${VVBUILDER_PUBLIC_URL:-http://localhost:${VVBUILDER_PORT:-8090}}
+      VVBUILDER_SECRET_KEY: ${VVBUILDER_SECRET_KEY:?rode ./setup.sh --local}
+      VVBUILDER_GITHUB_WEBHOOKS: ${VVBUILDER_GITHUB_WEBHOOKS:-auto}
+      GITHUB_URL: ${GITHUB_URL:-https://github.com}
+      GITHUB_API_URL: ${GITHUB_API_URL:-https://api.github.com}
+      VVBUILDER_WORKER_IMAGE: ghcr.io/victorverdoodt/vvbuilder-worker:v0.11.0
+      VVBUILDER_PRECOS: ${VVBUILDER_PRECOS:-}
+      VVBUILDER_RETENCAO_DIAS: ${VVBUILDER_RETENCAO_DIAS:-}
+      VVBUILDER_AVISOS_URL: ${VVBUILDER_AVISOS_URL:-}
+      VVBUILDER_ADIANTAR_CONFLITOS: ${VVBUILDER_ADIANTAR_CONFLITOS:-}
+      VVBUILDER_ARQUIVOS_DO_GERENTE: ${VVBUILDER_ARQUIVOS_DO_GERENTE:-}
+      VVBUILDER_AUTOAJUSTE: ${VVBUILDER_AUTOAJUSTE:-observar}
+      VVBUILDER_CONDUTOR: ${VVBUILDER_CONDUTOR:-observar}
+      VVBUILDER_CONDUTOR_AGENTE: ${VVBUILDER_CONDUTOR_AGENTE:-}
+      VVBUILDER_CONDUTOR_TETO_USD: ${VVBUILDER_CONDUTOR_TETO_USD:-}
+      VVBUILDER_EMBEDDING: ${VVBUILDER_EMBEDDING:-}
+      VVBUILDER_EMBEDDING_MODEL: ${VVBUILDER_EMBEDDING_MODEL:-}
+      VVBUILDER_ESTEIRA_NOVA: ${VVBUILDER_ESTEIRA_NOVA:-}
+      VVBUILDER_JUNTAR_COM_GATES: ${VVBUILDER_JUNTAR_COM_GATES:-}
+      VVBUILDER_LEVES_PREFEREM: ${VVBUILDER_LEVES_PREFEREM:-}
+      VVBUILDER_NUCLEO: ${VVBUILDER_NUCLEO:-}
+      VVBUILDER_OPS_LABEL: ${VVBUILDER_OPS_LABEL:-vvbuilder-operacao}
+      VVBUILDER_PASSOS_DA_MEMORIA: ${VVBUILDER_PASSOS_DA_MEMORIA:-}
+      VVBUILDER_PROJETO_APROVACAO: ${VVBUILDER_PROJETO_APROVACAO:-}
+      VVBUILDER_PROJETO_PARALELO_MAX: ${VVBUILDER_PROJETO_PARALELO_MAX:-}
+      VVBUILDER_PROJETO_RESOLVER_CONFLITO: ${VVBUILDER_PROJETO_RESOLVER_CONFLITO:-}
+      VVBUILDER_PROJETO_VEZ_CONFLITOS: ${VVBUILDER_PROJETO_VEZ_CONFLITOS:-}
+      VVBUILDER_REPLICA: ${VVBUILDER_REPLICA:-}
+      VVBUILDER_STEP_TIMEOUT_S: ${VVBUILDER_STEP_TIMEOUT_S:-}
+      VVBUILDER_VEZ_POR_ARQUIVO: ${VVBUILDER_VEZ_POR_ARQUIVO:-}
+    volumes:
+    - anexos:/data/anexos
+    ports:
+    - 127.0.0.1:${VVBUILDER_PORT:-8090}:8090
+  worker:
+    image: ghcr.io/victorverdoodt/vvbuilder-worker:v0.11.0
+    restart: unless-stopped
+    depends_on:
+      orchestrator:
+        condition: service_started
+    environment:
+      ORCHESTRATOR_URL: http://orchestrator:8090
+      WORKER_TOKEN: ${WORKER_TOKEN:?rode ./setup.sh --local}
+      WORKER_NAME: ${WORKER_NAME:-worker-local}
+      WORKER_PUBLIC_HOST: 127.0.0.1
+      TENANT_ENABLED: 'false'
+      VVPOST_ENTERPRISE_MODULE: ''
+      DEMO_API_TOKEN: ${DEMO_API_TOKEN:-}
+      VVPOST_SECRETS_ENGINE_TOKEN: ${VVPOST_SECRETS_ENGINE_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      VVBUILDER_RPM_NVIDIA: ${VVBUILDER_RPM_NVIDIA:-}
+      OPENCODE_MODEL: ${OPENCODE_MODEL:-}
+      VVBUILDER_MCPS: ${VVBUILDER_MCPS-rea}
+      VVBUILDER_SANDBOX: ${VVBUILDER_SANDBOX:-auto}
+      VVBUILDER_SANDBOX_IMAGE: ghcr.io/victorverdoodt/vvbuilder-worker:v0.11.0
+      VVBUILDER_SANDBOX_VOLUME: vvbuilder-local_worker-data
+      VVBUILDER_SANDBOX_ATTACH: vvbuilder-local-worker-1
+      VVBUILDER_SANDBOX_GATEWAY_HOST: worker
+      VVBUILDER_SANDBOX_RUNTIME: ${VVBUILDER_SANDBOX_RUNTIME:-}
+      VVBUILDER_SANDBOX_MEMORY: ${VVBUILDER_SANDBOX_MEMORY:-6g}
+      VVBUILDER_SANDBOX_CPUS: ${VVBUILDER_SANDBOX_CPUS:-2}
+      VVBUILDER_SANDBOX_LIMITES: ${VVBUILDER_SANDBOX_LIMITES:-}
+      WORKER_LANES: ${WORKER_LANES:-}
+      VVBUILDER_EGRESS_ALLOW: ${VVBUILDER_EGRESS_ALLOW:-}
+      WORKER_LOGIN_CLI: ${WORKER_LOGIN_CLI:-}
+      WORKER_LOGIN_HOME: ${WORKER_LOGIN_HOME:-}
+      VVBUILDER_DISCO_FOLGA_GB: ${VVBUILDER_DISCO_FOLGA_GB:-}
+      VVBUILDER_AJUSTE: ${VVBUILDER_AJUSTE:-}
+      VVBUILDER_BUILD_CACHE_GB: ${VVBUILDER_BUILD_CACHE_GB:-}
+      VVBUILDER_EXTERNAL_EGRESS: ${VVBUILDER_EXTERNAL_EGRESS:-}
+      VVBUILDER_EXTERNAL_IMAGES: ${VVBUILDER_EXTERNAL_IMAGES:-}
+      VVBUILDER_MODELO_RESERVA: ${VVBUILDER_MODELO_RESERVA:-}
+      VVBUILDER_ORACULO: ${VVBUILDER_ORACULO:-}
+      VVBUILDER_PASSOS_DA_MEMORIA: ${VVBUILDER_PASSOS_DA_MEMORIA:-}
+      VVBUILDER_SANDBOX_FORWARD: ${VVBUILDER_SANDBOX_FORWARD:-}
+      VVBUILDER_SANDBOX_MAX: ${VVBUILDER_SANDBOX_MAX:-}
+      VVBUILDER_STEP_TIMEOUT_S: ${VVBUILDER_STEP_TIMEOUT_S:-}
+      VVBUILDER_VISAO_MODELO: ${VVBUILDER_VISAO_MODELO:-}
+      VVBUILDER_VISAO_TETO: ${VVBUILDER_VISAO_TETO:-}
+    group_add:
+    - ${DOCKER_GID:-0}
+    extra_hosts:
+    - host.docker.internal:host-gateway
+    volumes:
+    - worker-data:/data
+    - /var/run/docker.sock:/var/run/docker.sock
+volumes:
+  pgdata: null
+  anexos: null
+  worker-data: null

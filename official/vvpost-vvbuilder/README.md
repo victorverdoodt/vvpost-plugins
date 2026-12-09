@@ -5,6 +5,25 @@ próprias para o que o VVPost já tem: ele entra nas partes do app pelos contrat
 (`chat`, `docs`, `menu`, `status` e `explorer`) e fala com o orquestrador pelo conector `vvbuilder` do workspace, no
 ambiente escolhido no topo da tela.
 
+## Instalação (Docker ou Rancher Desktop)
+
+Logo depois de instalar o plugin, a aba **Instalação** da página do VVBuilder sobe o orquestrador, o worker e o banco
+nesta máquina, sem clonar o vvbuilder-community nem editar `.env` (precisa do VVPost 0.5.9 ou mais novo). A página abre
+nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrador não responde.
+
+- O VVPost acha o runtime pela API do Docker: Docker Desktop, Docker Engine, Rancher Desktop no modo dockerd (moby),
+  Colima, OrbStack ou o `DOCKER_HOST`. Rancher Desktop no modo containerd, ou o app instalado e parado, aparece com o
+  que fazer e **Verificar de novo**. Sem nenhum runtime, a aba mostra o Rancher Desktop (gratuito, inclusive para
+  empresas) e o Docker Desktop para instalar.
+- **Subir** baixa as imagens da versão que o plugin fixa (as três estão na aba, e nas permissões antes de instalar),
+  gera as senhas uma vez, escolhe outra porta se a 8090 estiver ocupada (só em `127.0.0.1`) e mostra o progresso.
+  **Parar** e **Remover** mantêm os dados.
+- **Ligar o conector nesta máquina** cria o conector `vvbuilder` no workspace aberto; **Usar este endereço** liga a um
+  VVBuilder que já roda em outro lugar.
+- Depois, entre num agente em Documentos → VVBuilder → Agentes e login.
+
+O Compose é o `setup/compose.yml`, gerado por `scripts/compose_vvpost.py` do vvbuilder-community na versão fixada.
+
 ## Chat (balão do canto)
 
 O balão do canto, ao lado do log do agente, ganha a aba **VVBuilder**: uma conversa por execução e por conversa aberta,
@@ -110,4 +129,4 @@ A página precisa do conector `vvbuilder` no workspace:
 Sem o conector, nada faz requisição. Cada chamada passa pelo VVPost, com a baseUrl e a auth do conector. As permissões
 do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu, status e Histórico.
 
-Precisa do VVPost 0.5.8 ou mais novo (o painel Git com revisão e as execuções no Histórico) e do VVBuilder community com a prévia da execução.
+Precisa do VVPost 0.5.9 ou mais novo (a instalação pelo VVPost, o painel Git com revisão e as execuções no Histórico) e do VVBuilder community com a prévia da execução.

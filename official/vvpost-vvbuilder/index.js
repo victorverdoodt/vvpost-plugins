@@ -386,7 +386,7 @@ const ATIVO = ['queued', 'running', 'paused', ...PEDEM_ALGUEM]
 function preparo(estado, erro) {
   if (!estado) {
     return [
-      { id: 'orquestrador', label: 'Orquestrador respondendo', done: false, detail: `O VVBuilder não respondeu pelo conector vvbuilder${erro ? ': ' + String(erro).slice(0, 160) : ''}. Suba o orquestrador ou confira a baseUrl do ambiente.` },
+      { id: 'orquestrador', label: 'Orquestrador respondendo', done: false, detail: `O VVBuilder não respondeu pelo conector vvbuilder${erro ? ': ' + String(erro).slice(0, 160) : ''}. Suba o orquestrador ou confira a baseUrl do ambiente.`, action: { label: 'Instalar ou ligar', route: 'instalacao' } },
       { id: 'worker', label: 'Worker online', done: false },
       { id: 'agente', label: 'Agente com login', done: false }
     ]
