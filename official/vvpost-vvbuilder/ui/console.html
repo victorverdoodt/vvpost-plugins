@@ -242,6 +242,27 @@ async function novaExecucao(main) {
       el('button', { class: 'act', onclick: () => mostrar('execucoes') }, 'Voltar'))))
 }
 
+// Os Eventos de uma execução: os últimos 200 por padrão, com o filtro por passo (plan, spec, code...) e o botão que mostra
+// todos desde o começo. O filtro vale para a execução aberta e volta ao padrão ao abrir outra.
+const LIMITE_EVENTOS = 200
+let filtroEventos = { job: null, passo: '', todos: false }
+const passoBase = (step) => String(step || '').replace(/-\d+$/, '')
+function cartaoEventos(main, id, d) {
+  if (filtroEventos.job !== id) filtroEventos = { job: id, passo: '', todos: false }
+  const passos = [...new Set([...d.tasks.map((t) => passoBase(t.key)), ...d.events.map((e) => passoBase(e.step))].filter(Boolean))]
+  const lista = filtroEventos.passo ? d.events.filter((e) => passoBase(e.step) === filtroEventos.passo) : d.events
+  const escondidos = filtroEventos.todos ? 0 : Math.max(0, lista.length - LIMITE_EVENTOS)
+  const mudar = (x) => { filtroEventos = { ...filtroEventos, ...x }; execucao(main, id) }
+  const sel = el('select', { 'aria-label': 'Passo dos eventos', onchange: () => mudar({ passo: sel.value }) },
+    el('option', { value: '' }, 'Todos os passos'), passos.map((p) => el('option', { value: p }, p)))
+  sel.value = filtroEventos.passo
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('b', {}, 'Eventos'), sel,
+      escondidos ? el('button', { class: 'act', onclick: () => mudar({ todos: true }) }, `Mostrar os ${escondidos} anteriores`) : null,
+      filtroEventos.todos && lista.length > LIMITE_EVENTOS ? el('button', { class: 'act', onclick: () => mudar({ todos: false }) }, `Só os últimos ${LIMITE_EVENTOS}`) : null),
+    el('div', { class: 'events' }, lista.slice(escondidos).map((e) =>
+      el('div', {}, el('span', { class: 'muted' }, `${quando(e.at)} ${e.step || ''} `), el('pre', {}, e.text)))))
+}
 async function execucao(main, id) {
   const d = await get('/api/jobs/' + id)
   const j = d.job
@@ -296,8 +317,7 @@ async function execucao(main, id) {
     el('div', { class: 'card' }, el('b', {}, 'Passos'), el('table', {}, el('tbody', {}, d.tasks.map((t) => el('tr', {},
       el('td', {}, t.key), el('td', {}, pill(t.status)), el('td', { class: 'muted' }, t.worker || ''), el('td', { class: 'err' }, t.error || '')))))),
     el('p', { class: 'muted' }, 'A conversa desta execução (os agentes entre si, perguntas e mensagens) fica no chat do VVBuilder, no balão do canto do VVPost.'),
-    el('div', { class: 'card' }, el('b', {}, 'Eventos'), el('div', { class: 'events' }, d.events.slice(-200).map((e) =>
-      el('div', {}, el('span', { class: 'muted' }, `${quando(e.at)} ${e.step || ''} `), el('pre', {}, e.text))))))
+    cartaoEventos(main, id, d))
   if (ativo) repetir(async () => { if (aba === 'execucoes') await execucao(main, id) }, 8000)
 }
 async function trazer(id, branch) {
