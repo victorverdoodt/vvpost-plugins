@@ -50,7 +50,7 @@ _Mantidos pela equipe do VVPost em [`official/`](official), montados e assinados
 - **[Extrator Ruby](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** por [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites p  
   `v2.2.1` · 🔒 ✍️ · Apache-2.0
 - **[VVBuilder](https://github.com/victorverdoodt/vvbuilder-community)** por [@victorverdoodt](https://github.com/victorverdoodt): Liga o VVBuilder community ao VVPost: chat das execuções no balão, esteira no Explorador, regras nos Documentos, "Pedir ao VVBuilder", estado na barra de status e os gates no Histórico.  
-  `v0.6.1` · 🔒 ✍️ · Apache-2.0
+  `v0.7.0` · 🔒 ✍️ · Apache-2.0
 
 ## Como funciona
 
