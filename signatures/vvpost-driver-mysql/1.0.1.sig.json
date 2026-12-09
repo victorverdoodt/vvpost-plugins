@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "algorithm": "ed25519",
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "plugin": {
+    "id": "vvpost-driver-mysql",
+    "version": "1.0.1"
+  },
+  "files": {
+    "catalogo.json": "86d3eee1882a657b1a9aa093f931fd619de42b50be5c6acef9a848617f609433",
+    "index.js": "5863af12b6a95260089778766107ac4b76e05c3ae5e607c23872fda758dce3f3",
+    "vvpost-plugin.json": "f83cab703696520d70ad862234a767a78c82237a0a048c0e99a37b682a5532bf"
+  },
+  "signature": "uxSu/Gh55T/sWmetc8l+GDdU58Ro+eU4Efge4hCASKDCt1N6/1l25YBJzAwkX2qISoTzx6pj01W0seUYsP5HAQ=="
+}

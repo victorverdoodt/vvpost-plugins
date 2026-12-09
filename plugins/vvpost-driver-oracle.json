@@ -1,0 +1,37 @@
+{
+  "id": "vvpost-driver-oracle",
+  "name": "Oracle",
+  "summary": "Driver do Oracle (node-oracledb no modo thin, sem Instant Client): consulta SQL com parâmetros :nome no banco do conector, com limite de linhas e dados pessoais mascarados.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md",
+  "license": "Apache-2.0",
+  "categories": [
+    "banco-de-dados"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "1.0.1",
+      "commit": "9610d768a96583480d39c528ce961b66294d37ad",
+      "path": "official/vvpost-driver-oracle",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "ad740c87839a8d55e8a1e091765271b97bbef28d84dc248e776728dcb765ee83",
+      "permissions": {
+        "network": [
+          "connector"
+        ],
+        "connectorCredentials": true
+      },
+      "contributes": {
+        "adapters": [
+          "oracle"
+        ]
+      }
+    }
+  ]
+}

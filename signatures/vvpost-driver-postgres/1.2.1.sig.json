@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "algorithm": "ed25519",
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "plugin": {
+    "id": "vvpost-driver-postgres",
+    "version": "1.2.1"
+  },
+  "files": {
+    "catalogo.json": "41fc8f36ef3b5b075a92b8ca2b781d9552b1bc0ec92ee695eb9736c87d6a70e1",
+    "index.js": "970c3ca033cfe48f34d354f227e7dc7e3bdee790e90de61782a428c122b60ba8",
+    "vvpost-plugin.json": "0a812a68dfab2742a3b0d75a54a68603b5419004410f755988e40ca6d65011e4"
+  },
+  "signature": "1bFHmr8YXfD0ewyvVqZw5+qEhprefRsReElYW06k9O2JDImis5iSAm9rD0Vy5v51ONKBCYMAY+w0H5g5KXo2Bg=="
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "algorithm": "ed25519",
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "plugin": {
+    "id": "vvpost-driver-oracle",
+    "version": "1.0.1"
+  },
+  "files": {
+    "THIRD_PARTY_LICENSES.txt": "8363aaad120e37bc6c51b64750d195824e9d40abd2e0340e99071114787375ff",
+    "catalogo.json": "f91791f66a7ce38815a27a615e1303a605ce28c55fc906b933ee7f0b64e47a26",
+    "index.js": "98d4c5c7afaab61d011d9c8740ca558d3ad49bd0e7d8232edee946dbbf0b895f",
+    "vvpost-plugin.json": "f18e35e86d72c31d351be8d2b6e99c06b33ea59f19ebc28daaaae7661ebe7d7c"
+  },
+  "signature": "7cwE0LVGy48XUz3We7Ps2vMBsCfdVxAH1t0AthxU5yfUud+sjkH0dlXyvgaJ4N5GGMrH+VuXm00VikYau+TpBQ=="
+}

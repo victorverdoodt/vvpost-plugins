@@ -1,0 +1,37 @@
+{
+  "id": "vvpost-driver-mysql",
+  "name": "MySQL e MariaDB",
+  "summary": "Driver do MySQL e do MariaDB: consulta SQL com parâmetros :nome no banco do conector, só leitura quando o comando só lê, com limite de linhas e dados pessoais mascarados.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md",
+  "license": "Apache-2.0",
+  "categories": [
+    "banco-de-dados"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "1.0.1",
+      "commit": "9610d768a96583480d39c528ce961b66294d37ad",
+      "path": "official/vvpost-driver-mysql",
+      "build": "none",
+      "apiVersion": 1,
+      "artifactSha256": "c5f25890867b94bdc2fff7cf8717c1e3d0c25d3bd8a9f9c37eb6a1f06435d63b",
+      "permissions": {
+        "network": [
+          "connector"
+        ],
+        "connectorCredentials": true
+      },
+      "contributes": {
+        "adapters": [
+          "mysql"
+        ]
+      }
+    }
+  ]
+}
