@@ -846,7 +846,7 @@ async function chavesCard() {
     : el('p', { class: 'muted' }, 'Nenhuma chave colada: os workers usam o login da CLI ou a chave do .env.')
   if (!temCofre) {
     return el('div', { class: 'card' }, el('b', {}, 'Chaves de IA'), tabela,
-      el('p', { class: 'muted' }, 'Para colar uma chave do cofre do VVPost aqui, com o escopo de uma conta ou de um cliente, atualize o VVPost para 0.5.15 ou mais novo. Até lá, cole pelo painel do VVBuilder (Configurações).'))
+      el('p', { class: 'muted' }, 'Para colar uma chave do cofre do VVPost aqui, com o escopo de uma conta ou de um cliente, atualize o VVPost para 0.5.16 ou mais novo. Até lá, cole pelo painel do VVBuilder (Configurações).'))
   }
   const variavel = el('select', { 'aria-label': 'Variável' }, (k.vars || []).map((v) => el('option', { value: v, selected: v === 'ANTHROPIC_API_KEY' }, v)))
   const escopo = el('select', { 'aria-label': 'Escopo' },
