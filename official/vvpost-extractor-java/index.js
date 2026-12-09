@@ -1,6 +1,6 @@
-// Gerado por scripts/build-official-extractors.mjs do victorverdoodt/vvpost-community (VVPost 0.5.2-beta) a partir de
+// Gerado por scripts/build-official-extractors.mjs do victorverdoodt/vvpost-community (VVPost 0.5.9-beta) a partir de
 // packages/extractors (os arquivos de java). Não edite à mão.
-// packages/core/src/docs/facts/shared.ts
+// ../vvpost-community/packages/core/src/docs/facts/shared.ts
 /** A linha (a partir de 1) de um índice do texto. */
 let lastText = "";
 let breaks = [];
@@ -116,14 +116,14 @@ function withoutComments(text) {
 /** O nome do arquivo sem pasta e sem extensão. */
 const baseName = (file) => file.split("/").pop().replace(/\.[^.]+$/, "");
 
-// packages/core/src/docs/code-http.ts
+// ../vvpost-community/packages/core/src/docs/code-http.ts
 /** Caminho comparável: parâmetros como {}, sem barra no fim, sem query, minúsculas. */
 function normalizePath(path) {
 	const p = path.split("?")[0].replace(/\$\{[^}]*\}|\{[^}]*\}|<[^>]*>|:[A-Za-z_]\w*\??/g, "{}").replace(/\/{2,}/g, "/").replace(/\/$/, "").toLowerCase();
 	return p.startsWith("/") ? p || "/" : `/${p}`;
 }
 
-// packages/core/src/docs/facts/access.ts
+// ../vvpost-community/packages/core/src/docs/facts/access.ts
 function compileMarkers(markers, issues = []) {
 	const out = [];
 	for (const [i, marker] of (markers ?? []).entries()) try {
@@ -137,7 +137,7 @@ function compileMarkers(markers, issues = []) {
 	return out;
 }
 
-// packages/extractors/src/statements.ts
+// ../vvpost-community/packages/extractors/src/statements.ts
 /** A instrução a partir de `from`, até o `;` fora de parênteses, chaves e textos (a cadeia `.MapGet(...).RequireAuthorization()`). */
 function statementAt(text, from) {
 	let depth = 0;
@@ -165,7 +165,7 @@ function chainAfterCall(stmt, open) {
 	return "";
 }
 
-// packages/extractors/src/api-versioning.ts
+// ../vvpost-community/packages/extractors/src/api-versioning.ts
 /**
 * ASP.NET API Versioning (Asp.Versioning, antes Microsoft.AspNetCore.Mvc.Versioning): a rota com o segmento
 * `v{version:apiVersion}` atende cada versão que a ação declara, e o caminho que o cliente chama tem a versão concreta
@@ -312,7 +312,7 @@ function csharpApiVersions(text) {
 	};
 }
 
-// packages/extractors/src/http-frameworks.ts
+// ../vvpost-community/packages/extractors/src/http-frameworks.ts
 const lineAt$1 = (text, index) => text.slice(0, index).split("\n").length;
 const join = (...parts) => `/${parts.map((p) => p.replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/")}`;
 /** O primeiro texto entre aspas de uma lista de argumentos: `'x'`, `"x"`, `{"x", "y"}` (o primeiro), `value = "x"`. */
@@ -557,6 +557,82 @@ function mapGroupRoutes(text) {
 	}
 	return out;
 }
+const ABP_VERBS = [
+	[/^(GetList|GetAll|Get)/, "GET"],
+	[/^(Put|Update)/, "PUT"],
+	[/^(Delete|Remove)/, "DELETE"],
+	[/^(Create|Add|Insert|Post)/, "POST"],
+	[/^Patch/, "PATCH"]
+];
+const kebab = (s) => s.replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2").toLowerCase();
+/**
+* ABP: o application service vira controller por convenção, sem `[Route]` (`BookAppService : ApplicationService` ou
+* `CrudAppService<...>`). A rota é `/api/app/<serviço>` com o nome da classe sem `AppService` em kebab-case, o verbo
+* pelo começo do método (Get, GetList → GET; Update, Put → PUT; Delete, Remove → DELETE; Create, Add, Insert, Post →
+* POST; Patch → PATCH; o resto POST), o parâmetro `id` como `{id}` e o que sobra do nome (sem o verbo e o `Async`) como
+* o último segmento. O `CrudAppService` traz os cinco métodos herdados na linha da classe. A classe com `[Route]` ou
+* `[RemoteService(false)]` fica de fora (a primeira já sai pelos atributos do MVC).
+*/
+function abpRoutes(text) {
+	if (!/\bclass\s+\w+AppService\b/.test(text)) return [];
+	const out = [];
+	for (const c of text.matchAll(/\bclass\s+(\w+?)(?:AppService|ApplicationService)\b(?:<[^>{]*>)?\s*:\s*([^{]*)\{/g)) {
+		const bases = c[2];
+		if (!/\b(?:ApplicationService|\w*AppService|IApplicationService|I\w+AppService)\b/.test(bases)) continue;
+		const at = c.index ?? 0;
+		const attrs = text.slice(Math.max(0, at - 400), at).split(/[;}]/).pop() ?? "";
+		if (/\[\s*(?:Route|RemoteService\s*\(\s*(?:false|IsEnabled\s*=\s*false))/.test(attrs)) continue;
+		const base = `/api/app/${kebab(c[1])}`;
+		const classLine = lineAt$1(text, at);
+		if (/\b(?:Abstract)?KeyedCrudAppService\b|\bCrudAppService\b/.test(bases)) out.push({
+			method: "GET",
+			path: `${base}/{id}`,
+			line: classLine
+		}, {
+			method: "GET",
+			path: base,
+			line: classLine
+		}, {
+			method: "POST",
+			path: base,
+			line: classLine
+		}, {
+			method: "PUT",
+			path: `${base}/{id}`,
+			line: classLine
+		}, {
+			method: "DELETE",
+			path: `${base}/{id}`,
+			line: classLine
+		});
+		const open = at + c[0].length - 1;
+		const body = text.slice(open, blockEnd(text, open));
+		let depth = 0;
+		for (let i = 0; i < body.length; i++) {
+			const ch = body[i];
+			if (ch === "{") depth++;
+			else if (ch === "}") depth--;
+			else if (depth === 1 && ch === "p" && /^public\b/.test(body.slice(i, i + 7)) && /\W/.test(body[i - 1] ?? " ")) {
+				const sig = /^public\s+(?!static\b|class\b|const\b|enum\b|interface\b|record\b|struct\b)(?:(?:virtual|override|async|new|sealed)\s+)*[\w<>\[\],.?\s]+?\s+(\w+)\s*\(([^)]*)\)/.exec(body.slice(i, i + 600));
+				if (!sig || sig[1] === c[1] + "AppService" || sig[1] === c[1] + "ApplicationService") continue;
+				const name = sig[1].replace(/Async$/, "");
+				const verb = ABP_VERBS.find(([re]) => re.test(name));
+				const rest = verb ? name.replace(verb[0], "") : name;
+				const path = [
+					base,
+					/(?:^|,)\s*(?:\[[^\]]*\]\s*)?[\w.<>?]+\s+id\s*(?:[,=]|$)/.test(sig[2].trim()) ? "{id}" : "",
+					rest ? kebab(rest) : ""
+				].filter(Boolean).join("/");
+				out.push({
+					method: verb?.[1] ?? "POST",
+					path,
+					line: lineAt$1(text, open + i)
+				});
+			}
+		}
+	}
+	return out;
+}
 /** O corpo de um bloco `{ ... }` a partir do `{` em `open`: o índice depois do `}` que o fecha. */
 function blockEnd(text, open) {
 	let depth = 0;
@@ -728,12 +804,12 @@ function frameworkRoutes(file, text) {
 	if (/(^|\/)config\/routes(\/[\w-]+)?\.rb$/.test(file)) return railsRoutes(text);
 	if (/\.(java|kt)$/i.test(file)) return springRoutes(text);
 	if (/\.go$/i.test(file)) return goRoutes(text);
-	if (/\.cs$/i.test(file)) return mapGroupRoutes(text);
+	if (/\.cs$/i.test(file)) return [...mapGroupRoutes(text), ...abpRoutes(text)];
 	if (/\.(ts|js|mjs)$/i.test(file)) return [...nestRoutes(text), ...fileRoutes(file, text)];
 	return [];
 }
 
-// packages/extractors/src/http.ts
+// ../vvpost-community/packages/extractors/src/http.ts
 /**
 * As rotas HTTP que o código declara e as chamadas HTTP que ele faz para fora, lidas do texto, sem rodar nada: os fatos
 * `route` e `call`. Com eles, o lint diz onde o catálogo e o código divergiram (code-route-undocumented,
@@ -1062,7 +1138,7 @@ const httpSource = {
 	citation: (f) => f.kind === "route" || f.kind === "call" ? routeCitation(f.name) : void 0
 };
 
-// packages/extractors/src/limits.ts
+// ../vvpost-community/packages/extractors/src/limits.ts
 /**
 * Cache e limites. Dois fatos citáveis:
 *
@@ -1266,7 +1342,7 @@ function routeLimitsIn(text) {
 	};
 }
 
-// packages/extractors/src/access.ts
+// ../vvpost-community/packages/extractors/src/access.ts
 /**
 * Autenticação e acesso por rota, lidos do código: o esquema de autenticação (`auth`), os papéis (`role`) e o que cada
 * rota exige (`route-access`, com os marcadores do projeto em `facts.access`, que chegam pela config do extrator).
@@ -1636,6 +1712,9 @@ function routeAccessInText(file, raw, markers = []) {
 				if (!r.prefixed) full = joinPath(group.prefix, defaultVersion(r.path));
 				inherited = !!group.inherited;
 			}
+		} else if (DOTNET.test(file) && /^\s*(?:public\b|(?:public\s+|internal\s+)?(?:(?:abstract|sealed|partial)\s+)*class\s)/.test(lineText)) {
+			found = requirementsIn(annotationBlock(lines, r.line - 1, false), markers);
+			if (!found.anonymous && !/\bclass\s/.test(lineText)) found = merge(requirementsIn(classAt(offset), markers), found);
 		} else if (/^\s*(\[|@)/.test(lineText)) {
 			const own = annotationBlock(lines, r.line - 1);
 			const signature = lines.slice(r.line - 1, r.line + 6).join("\n");
@@ -1688,7 +1767,7 @@ const routeAccessSource = {
 	}
 };
 
-// packages/extractors/src/config.ts
+// ../vvpost-community/packages/extractors/src/config.ts
 const SETTINGS$1 = /(^|\/)(appsettings[^/]*\.json|application[^/]*\.(properties|ya?ml)|\.env\.example)$/i;
 /**
 * Chaves de configuração que o código lê: .NET (`cfg["Smtp:Host"]`, `GetValue<bool>("X:Y")`, `GetSection`,
@@ -1805,7 +1884,7 @@ function jsonKeys(file, text) {
 	return out;
 }
 
-// packages/extractors/src/database.ts
+// ../vvpost-community/packages/extractors/src/database.ts
 const ENGINES = [
 	[
 		/\bUseNpgsql\b|\bnew\s+Pool\(|require\(['"]pg['"]\)|from\s+['"]pg['"]|postgres(?:ql)?:\/\/|jdbc:postgresql|psycopg|sql\.Open\(\s*"postgres"|provider\s*=\s*"postgresql"/,
@@ -1858,7 +1937,7 @@ const databaseSource = {
 	citation: (f) => citeByName("database", f.name)
 };
 
-// packages/extractors/src/errors.ts
+// ../vvpost-community/packages/extractors/src/errors.ts
 /** Um código de erro próprio: maiúsculas com sublinhado (`HORARIO_OCUPADO`, `E_AUTH_01`). */
 const CODE_NAME = `[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`;
 /**
@@ -1903,7 +1982,7 @@ const errorsSource = {
 	citation: (f) => citeByName("error", f.name)
 };
 
-// packages/core/src/docs/facts/infra.ts
+// ../vvpost-community/packages/core/src/docs/facts/infra.ts
 const ROLES = [
 	[
 		/^(AWS::Serverless::Function|AWS::Lambda::Function|aws_lambda_function)$/,
@@ -2140,7 +2219,7 @@ function infraRole(type, image) {
 	} : null;
 }
 
-// packages/extractors/src/infra.ts
+// ../vvpost-community/packages/extractors/src/infra.ts
 /**
 * A infraestrutura como código: os recursos do Terraform (`resource "aws_sqs_queue" "pedidos"`, pelo endereço
 * `aws_sqs_queue.pedidos`) e dos templates do CloudFormation, do SAM e do `serverless.template` (o id lógico,
@@ -2310,7 +2389,7 @@ const infraSource = {
 	citation: (f) => citeByName("infra", f.name)
 };
 
-// packages/extractors/src/observability.ts
+// ../vvpost-community/packages/extractors/src/observability.ts
 /**
 * Observabilidade como fatos citáveis (a página `type: runbook` cita `metric:pedidos_criados_total`, `alert:FilaParada`):
 *
@@ -2493,7 +2572,7 @@ const observabilitySource = {
 	citation: (f) => citeByName(f.kind, f.name)
 };
 
-// packages/extractors/src/ecosystems.ts
+// ../vvpost-community/packages/extractors/src/ecosystems.ts
 /**
 * O extrator oficial que lê um arquivo: cada arquivo cai em um só, para que a união dos oficiais dê os mesmos fatos que
 * todas as fontes juntas (test/official-extractors.test.ts). A configuração vai com a linguagem que a lê (appsettings
@@ -2514,7 +2593,7 @@ function ecosystemOf(file) {
 	if (/\.(sql|prisma|proto|graphqls?|gql)$/.test(f) || ENV_FILE.test(f)) return "contratos";
 }
 
-// packages/extractors/src/flags.ts
+// ../vvpost-community/packages/extractors/src/flags.ts
 /**
 * Feature flags. Dois fatos: a flag que o código lê (`flag`, citável: `flag:Atividade`) e o valor dela num ambiente
 * (`flag-value`, `Atividade@Production`, interno: o {{> flags}} monta a coluna de cada ambiente e o lint
@@ -2719,18 +2798,31 @@ const flagsSource = {
 	citation: (f) => f.kind === "flag" ? citeByName("flag", f.name) : void 0
 };
 
-// packages/extractors/src/graphql.ts
+// ../vvpost-community/packages/extractors/src/graphql.ts
 /**
 * Operações GraphQL do schema em SDL (`schema.graphql`, `*.graphqls`, `*.gql`): cada campo de `type Query`,
 * `type Mutation` e `type Subscription` (e dos `extend type`) é uma operação `query produtos`, `mutation criarPedido`.
 * O GraphQL fica numa rota só (`POST /graphql`), então as rotas HTTP não diziam o que a API faz. Achado na etapa 5 do
-* Open Backend (Saleor: 0 de 416 operações).
+* Open Backend (Saleor: 0 de 416 operações). As raízes renomeadas no `schema { }` do mesmo arquivo valem (a operação
+* leva o nome do campo, e o `detail` o do tipo).
 */
-const ROOTS = {
-	Query: "query",
-	Mutation: "mutation",
-	Subscription: "subscription"
-};
+/**
+* As raízes que o arquivo usa: o `schema { query: Consulta }` manda; sem ele, os nomes de sempre e os que os geradores
+* usam (`QueryRoot`, `RootQueryType`, `query_root` do Hasura, `MutationType`).
+*/
+function rootsOf(clean) {
+	const roots = /* @__PURE__ */ new Map();
+	const block = /\b(?:extend\s+)?schema\b[^{]*\{([^}]*)\}/.exec(clean);
+	if (block) {
+		for (const m of block[1].matchAll(/\b(query|mutation|subscription)\s*:\s*([A-Za-z_]\w*)/g)) roots.set(m[2], m[1]);
+		return roots;
+	}
+	for (const m of clean.matchAll(/\b(?:extend\s+)?type\s+([A-Za-z_]\w*)/g)) {
+		const op = /^(?:Root)?(Query|Mutation|Subscription)(?:Root|Type|_root)?$/i.exec(m[1])?.[1];
+		if (op) roots.set(m[1], op.toLowerCase());
+	}
+	return roots;
+}
 const graphqlSource = {
 	id: "graphql",
 	kinds: ["operation"],
@@ -2738,8 +2830,10 @@ const graphqlSource = {
 	facts(file, text) {
 		const out = [];
 		const clean = text.replace(/"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*/g, (s) => s.replace(/[^\n]/g, " "));
-		for (const t of clean.matchAll(/\b(?:extend\s+)?type\s+(Query|Mutation|Subscription)\b[^{]*\{/g)) {
-			const op = ROOTS[t[1]];
+		const roots = rootsOf(clean);
+		for (const t of clean.matchAll(/\b(?:extend\s+)?type\s+([A-Za-z_]\w*)\b[^{]*\{/g)) {
+			const op = roots.get(t[1]);
+			if (!op) continue;
 			let i = (t.index ?? 0) + t[0].length;
 			let paren = 0;
 			let atField = true;
@@ -2770,7 +2864,7 @@ const graphqlSource = {
 	citation: (f) => citeByName("operation", f.name)
 };
 
-// packages/extractors/src/integrations.ts
+// ../vvpost-community/packages/extractors/src/integrations.ts
 const SDKS = [
 	{
 		name: "s3",
@@ -3011,7 +3105,7 @@ const integrationsSource = {
 	citation: (f) => citeByName("integration", f.name)
 };
 
-// packages/extractors/src/jobs.ts
+// ../vvpost-community/packages/extractors/src/jobs.ts
 /**
 * Jobs em segundo plano e agendados: .NET (`BackgroundService`, `IHostedService`, Quartz `IJob`, Hangfire
 * `RecurringJob.AddOrUpdate`), Spring (`@Scheduled`), Agenda (`agenda.define`), Bree (`{ name, cron }`), Sidekiq e ActiveJob, APScheduler (`add_job`,
@@ -3096,7 +3190,7 @@ const jobsSource = {
 	citation: (f) => citeByName("job", f.name)
 };
 
-// packages/extractors/src/kubernetes.ts
+// ../vvpost-community/packages/extractors/src/kubernetes.ts
 /**
 * Kubernetes e Helm como infraestrutura: cada objeto de um manifesto (Deployment, StatefulSet, DaemonSet, Service,
 * Ingress, CronJob, Job, HorizontalPodAutoscaler, ConfigMap...) vira um fato `infra` pelo `Tipo/nome`
@@ -3238,7 +3332,7 @@ const kubernetesSource = {
 	citation: (f) => citeByName("infra", f.name)
 };
 
-// packages/extractors/src/message-schemas.ts
+// ../vvpost-community/packages/extractors/src/message-schemas.ts
 /**
 * A declaração dos tipos de mensagem que passam pelos canais (a classe, o record, a interface, o dataclass), lida do
 * código para o `{{> events}}` e o AsyncAPI. Os nomes pedidos chegam pela config do extrator (`config.messages`).
@@ -3356,7 +3450,7 @@ const messageSchemaSource = {
 	}
 };
 
-// packages/extractors/src/messaging.ts
+// ../vvpost-community/packages/extractors/src/messaging.ts
 const NOT_MESSAGE = /^(Uri|Url|URL|Dictionary|List|HashSet|Set|Map|Array|Object|TimeSpan|DateTime|DateTimeOffset|Date|Guid|Message|Message\w*Builder|ProducerRecord|Buffer|Promise|Error|Exception|CancellationToken\w*|JsonSerializerOptions|StringContent|MemoryStream|KeyValuePair|Headers?|MessageAttributeValue|PublishRequest|SendMessageRequest|PutEventsRequest\w*|\w*Command|\w*Options|\w*Request)$/;
 /** O primeiro `new Tipo(` (ou `new Tipo {`) da instrução, a partir de `from`: o tipo da mensagem publicada. */
 function newTypeAfter(text, from) {
@@ -3593,7 +3687,7 @@ const messagingSource = {
 	citation: (f) => citeByName(f.kind, f.name)
 };
 
-// packages/extractors/src/migrations.ts
+// ../vvpost-community/packages/extractors/src/migrations.ts
 const MIGRATION_FILE = new RegExp(`\\.(${MIGRATION_EXTENSIONS.join("|")})$`, "i");
 /**
 * Migrations: um fato por arquivo de migration (EF Core, Alembic, Knex, Rails, Flyway, golang-migrate), com as
@@ -3624,7 +3718,7 @@ const migrationsSource = {
 	citation: (f) => kindCitation(f)
 };
 
-// packages/extractors/src/paths.ts
+// ../vvpost-community/packages/extractors/src/paths.ts
 /**
 * Caminhos de URL escritos no código como texto, em qualquer linguagem e sem framework: `"/pedidos/{id}"`,
 * `r"^/pedidos/([\w-]+)/cancelamento$"`, `'/v1/frete'`. É o que um roteador caseiro (uma lista de regex, um switch)
@@ -3666,7 +3760,7 @@ function pathOf(raw) {
 	return /^\/(?:[\w.-]+|\{\})(?:\/(?:[\w.-]+|\{\}))*$/.test(n) ? n : null;
 }
 
-// packages/extractors/src/permissions.ts
+// ../vvpost-community/packages/extractors/src/permissions.ts
 const PERMISSION_CLASS = /\b(?:class|object|enum)\s+(\w*(?:Permiss|Permission|Polic|Scope|Escopo)\w*)\b[^{]*\{/g;
 /**
 * Permissões e políticas de acesso: as constantes de texto de uma classe de permissões (`Permissoes.EquipeGerir =
@@ -3715,7 +3809,7 @@ const permissionsSource = {
 	citation: (f) => citeByName("permission", f.name)
 };
 
-// packages/extractors/src/queues.ts
+// ../vvpost-community/packages/extractors/src/queues.ts
 /** Um consumidor .NET: a classe que implementa ITrabalho, IConsumer, IHandler... e o nome do que ela consome. */
 const CONSUMER_CLASS = /\bclass\s+(\w+)[^{;]{0,300}?:\s*[^{;]{0,300}?\bI\w*(?:Trabalho|Consumer|Handler|Worker|Processor)\w*\b[^{]*\{/g;
 const CONSUMER_NAME = /\b(?:const\s+string|static\s+readonly\s+string|string)\s+(?:Nome|Name|Tipo|Type|Fila|Queue|Topico|Topic)\s*(?:=>|=)\s*"([^"]+)"|\b(?:Nome|Name|Tipo|Type|Fila|Queue|Topico|Topic)\s*=>\s*"([^"]+)"/;
@@ -3791,11 +3885,11 @@ const queuesSource = {
 	citation: (f) => citeByName("queue", f.name)
 };
 
-// packages/core/src/docs/facts/schedules.ts
+// ../vvpost-community/packages/core/src/docs/facts/schedules.ts
 /** O detalhe do fato: `expr · tz → alvo`. */
 const scheduleDetail = (s) => `${s.expr}${s.tz ? ` · ${s.tz}` : ""}${s.target ? ` → ${s.target}` : ""}`;
 
-// packages/extractors/src/schedules.ts
+// ../vvpost-community/packages/extractors/src/schedules.ts
 /**
 * Agendamento: quando cada job roda. Um fato `schedule` por agenda, com a expressão, o fuso e o alvo no detalhe
 * (`rate(5 minutes) · UTC → aws_lambda_function.limpeza`), lido de onde ela está:
@@ -4012,7 +4106,7 @@ const schedulesSource = {
 	citation: (f) => citeByName("schedule", f.name)
 };
 
-// packages/extractors/src/states.ts
+// ../vvpost-community/packages/extractors/src/states.ts
 /**
 * Os estados do domínio: cada enum de estado (`StatusExame`, `SituacaoGestacao`, `OrderState`, `FaseCiclo`) vira o fato
 * `state` com os valores (`state:StatusExame`), dos enums do C#, Java, Kotlin, TypeScript (também a união de textos),
@@ -4079,7 +4173,7 @@ const statesSource = {
 	citation: (f) => citeByName("state", f.name)
 };
 
-// packages/extractors/src/tables.ts
+// ../vvpost-community/packages/extractors/src/tables.ts
 /**
 * Tabelas que o modelo do código declara: EF Core (`ToTable("x")`, `[Table("x")]`), JPA (`@Table(name = "x")`),
 * TypeORM (`@Entity('x')`), SQLAlchemy e Django (`__tablename__`, `db_table`), Sequelize (`tableName`), Prisma
@@ -4215,7 +4309,7 @@ function xormModels(file, text) {
 	return out;
 }
 
-// packages/extractors/src/index.ts
+// ../vvpost-community/packages/extractors/src/index.ts
 /**
 * Os extratores de fatos do VVPost: leem o código (rotas, tabelas, filas, configuração...) e ficam fora do núcleo. Os
 * plugins oficiais por linguagem (official/<id> do vvpost-plugins) são montados daqui por
