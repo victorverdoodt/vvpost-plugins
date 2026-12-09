@@ -61,6 +61,10 @@ de um erro 404.
   volta ao começo da execução, e o filtro por passo (plan, spec, code, gates...) mostra só os eventos daquele passo.
 - A pergunta do Planner aparece com o texto e, quando ela traz opções ("(a) …; (b) …" ou uma por linha), um botão por
   opção, no balão e na Console: o botão responde na hora, com o comentário da caixa junto; a resposta livre continua.
+- Enquanto a execução roda, o balão mostra o **agora** acima das mensagens (VVPost 0.5.15-beta ou mais novo): quem está
+  trabalhando e o que faz ("Coder: editando src/app.js", "Spec: VVPost backend_contract"), há quanto tempo, e os arquivos
+  que o agente já escreveu. No Explorador, a execução em **Rodando** lista os mesmos arquivos. Os dois leem só as linhas
+  novas do log do passo atual a cada volta.
 - Na Instalação, depois de atualizar o plugin, um aviso quando a pilha ainda roda as imagens da versão anterior
   (VVPost 0.5.12-beta ou mais novo), com o botão de subir de novo. O ao vivo se atualiza a cada 10 s e o balão a cada
   15 s, dentro do limite de requisições por minuto da página.

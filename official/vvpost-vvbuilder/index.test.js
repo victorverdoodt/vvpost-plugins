@@ -1080,3 +1080,44 @@ test('leituras: o Explorador, o balão e a barra de status dividem as mesmas lei
   await plugin.pages.console.call(c('status'))
   assert.ok(urls.length > depois)
 })
+
+test('chat.thread: o agora da execução rodando, com os arquivos escritos, e só as linhas novas a cada volta', async () => {
+  let volta = 0
+  const logs = (url) => {
+    volta++
+    if (volta === 1) {
+      assert.match(url, /step=code&after=0$/)
+      return [
+        { id: 10, at: '2026-12-09T20:50:00Z', text: '[claude] → Write /data/work/job-2/repo/src/app.js' },
+        { id: 11, at: '2026-12-09T20:50:05Z', text: '[claude] → Edit /data/work/job-2/repo/test/tasks.test.js' },
+        { id: 12, at: '2026-12-09T20:50:06Z', text: '[claude] ← erro: nada' }
+      ]
+    }
+    assert.match(url, /after=12$/)
+    return [{ id: 13, at: '2026-12-09T20:50:09Z', text: '[claude] → Bash node --test' }]
+  }
+  const respostas = {
+    '/api/jobs/2': { job: { id: 2, title: 'API de tarefas', status: 'running', current_step: 'code', repo: 'x' }, tasks: [{ key: 'code', status: 'running', claimed_at: '2026-12-09T20:49:00Z' }] },
+    '/api/jobs/2/canal': [],
+    '/api/jobs/2/logs': logs
+  }
+  const r = await plugin.pages.console.call(ctx(respostas, 'chat.thread', { id: 'job:2' }))
+  assert.deepEqual(r.live, { text: 'Coder: editando test/tasks.test.js', at: '2026-12-09T20:50:05Z', files: ['test/tasks.test.js', 'src/app.js'] })
+  const r2 = await plugin.pages.console.call(ctx(respostas, 'chat.thread', { id: 'job:2' }))
+  assert.deepEqual(r2.live, { text: 'Coder: rodando node --test', at: '2026-12-09T20:50:09Z', files: ['test/tasks.test.js', 'src/app.js'] })
+  // A execução que não roda não tem agora.
+  const parada = await plugin.pages.console.call(ctx({ ...respostas, '/api/jobs/2': { job: { id: 2, status: 'awaiting_approval', current_step: 'review' }, tasks: [] } }, 'chat.thread', { id: 'job:2' }))
+  assert.equal(parada.live, undefined)
+})
+
+test('explorer: a execução rodando lista os arquivos que o agente já mexeu', async () => {
+  const c = ctx({
+    '/api/jobs/page': (url) => (url.includes('running') ? { rows: [{ id: 3, status: 'running', current_step: 'spec', title: 'X' }], total: 1 } : { rows: [], total: 0 }),
+    '/api/jobs/3/logs': [{ id: 1, at: '2026-12-09T20:50:00Z', text: '[claude] → mcp__vvpost__backend_contract {}' }, { id: 2, at: '2026-12-09T20:50:01Z', text: '[claude] → Write /data/work/job-3/repo/vvpost/requisitos/req-01.md' }],
+    '/api/projetos': [],
+    '/api/repos': []
+  }, 'explorer', {})
+  const r = await plugin.pages.console.call(c)
+  const rodando = JSON.stringify(r).includes('vvpost/requisitos/req-01.md')
+  assert.ok(rodando, 'o arquivo escrito aparece debaixo da execução rodando')
+})
