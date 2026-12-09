@@ -132,9 +132,10 @@ const marcarVista = (id) => {
 }
 
 // ---- O repositório do VVPost ------------------------------------------------------------------------------------
-// O VVBuilder não tem lista própria: o repositório é o workspace aberto no VVPost (ctx.params.repo, o mesmo de
-// vvpost.repo.info). O plugin o cadastra no orquestrador e pede ao app (sync) que mande os commits novos da branch
-// principal; o app faz o bundle e o envio pelo conector, sem a página aberta.
+// O VVBuilder não tem lista própria: os repositórios são os Gits dos projetos do workspace aberto no VVPost
+// (ctx.params.projects e ctx.params.repo, os mesmos de vvpost.repo.projects() e vvpost.repo.info()). O plugin os
+// cadastra no orquestrador e pede ao app (sync) que mande os commits novos da branch principal de cada um; o app faz o
+// bundle e o envio pelo conector, sem a página aberta.
 
 const NOME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
 /** O texto da pergunta do Planner: o orquestrador grava result.question como {text, asked, pacote}; antes era texto. */
@@ -177,21 +178,102 @@ async function send(ctx, method, url, body) {
   }
 }
 
-/**
- * Cadastra o repositório do workspace (o mesmo nome devolve o que existe) e diz o que falta mandar; null sem Git no
- * workspace (o Explorador pede o setup). Num Git sem nenhum commit, o VVBuilder começa o repositório
- * (vazio) e o workspace traz a principal dele.
- */
 /** "dono/repo" do remoto do workspace no GitHub (https ou git@), ou null. */
 function doGitHub(remote) {
   const m = /^(?:https:\/\/(?:www\.)?github\.com\/|(?:ssh:\/\/)?(?:git@)?github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(String(remote || ''))
   return m ? `${m[1]}/${m[2]}` : null
 }
 
-async function repositorio(ctx) {
-  const info = ctx.params && ctx.params.repo
-  const nome = nomeDoRepo(info)
-  if (!nome) return null
+// ---- Os destinos: o Git de cada projeto do workspace -----------------------------------------------------------
+// O VVPost diz onde está o Git de cada projeto (o campo git do vvpost.project.json; ctx.params.projects, o mesmo de
+// vvpost.repo.projects()). Cada projeto é um destino possível de uma execução: o do Compartilhado e os que usam o Git
+// da raiz trabalham no repositório da raiz (o pedido diz a pasta do projeto), e um projeto com Git próprio trabalha no
+// dele. A entrega volta ao Git do destino. Sem ctx.params.projects (VVPost antigo), o destino é o Git da raiz.
+
+/** O formato de vvpost.repo.info() a partir do estado de um Git em ctx.params.projects. */
+const infoDoEstado = (s, nome) => ({ name: nome, branch: s.branch || null, head: s.head || null, defaultBranch: s.defaultBranch || s.branch || null, remote: s.remote || null, changes: s.changes || 0 })
+
+/**
+ * Os destinos do workspace, o aberto no VVPost primeiro. Cada um: projeto ("/" para o Compartilhado), rotulo, pasta (a do
+ * projeto na raiz), git ("raiz", "proprio" ou "conector"), aberto, nome (o repositório no VVBuilder; null sem Git) e
+ * info (o Git, como o vvpost.repo.info()).
+ */
+function destinos(params) {
+  const p = params || {}
+  const ws = p.projects
+  if (!ws || !ws.shared || !Array.isArray(ws.projects)) {
+    const nome = nomeDoRepo(p.repo)
+    return [nome ? { projeto: '/', rotulo: 'Workspace', pasta: '', git: 'raiz', aberto: true, nome, info: p.repo } : { projeto: '/', rotulo: 'Workspace', pasta: '', git: 'raiz', aberto: true, nome: null, info: null }]
+  }
+  const aberto = ws.open || '/'
+  const raiz = ws.shared.state || {}
+  // O info da raiz vem de ctx.params.repo quando há (o mesmo Git): é o que o VVBuilder já conhece por esse nome.
+  const infoRaiz = raiz.repo ? (p.repo && nomeDoRepo(p.repo) ? p.repo : infoDoEstado(raiz, raiz.name)) : null
+  const nomeRaiz = infoRaiz ? nomeDoRepo(infoRaiz) : null
+  const out = []
+  const usamRaiz = ws.projects.filter((x) => x.mode === 'raiz')
+  // O Compartilhado entra quando tem Git, quando algum projeto usa o Git dele ou quando não há projeto nenhum.
+  if (raiz.repo || usamRaiz.length || !ws.projects.length) {
+    out.push({ projeto: '/', rotulo: ws.projects.length ? 'Compartilhado (raiz)' : 'Workspace', pasta: '', git: 'raiz', aberto: aberto === '/', nome: nomeRaiz, info: infoRaiz })
+  }
+  const nomes = new Set(nomeRaiz ? [nomeRaiz] : [])
+  for (const x of ws.projects) {
+    const base = { projeto: String(x.id), rotulo: String(x.name || x.id), pasta: String(x.folder || x.id), git: x.mode || 'raiz', aberto: aberto === x.id }
+    if (base.git === 'raiz') {
+      out.push({ ...base, nome: nomeRaiz, info: infoRaiz })
+      continue
+    }
+    const s = x.state || {}
+    if (!s.repo) {
+      out.push({ ...base, nome: null, info: null })
+      continue
+    }
+    // Sem remoto, o nome da pasta do Git ("codigo", no formato central) se repetiria entre projetos: vale o id do projeto.
+    let nome = nomeDoRepo({ name: s.remote ? s.name : x.id }) || nomeDoRepo({ name: x.id })
+    if (nome && nomes.has(nome)) nome = nomeDoRepo({ name: `${nome}-${x.id}` })
+    if (nome) nomes.add(nome)
+    out.push({ ...base, nome, info: nome ? infoDoEstado(s, nome) : null })
+  }
+  return out.sort((a, b) => Number(b.aberto) - Number(a.aberto))
+}
+
+/** O destino de um projeto (o pedido), ou o aberto no VVPost. */
+function destinoDe(params, projeto) {
+  const lista = destinos(params)
+  if (projeto !== undefined && projeto !== null && projeto !== '') {
+    const d = lista.find((x) => x.projeto === String(projeto))
+    if (!d) throw Object.assign(new Error(`O projeto ${projeto} não está no workspace aberto.`), { code: 'BAD_PARAMS' })
+    return d
+  }
+  return lista.find((x) => x.aberto) || lista[0] || null
+}
+
+/** O destino que recebe as entregas de um repositório do VVBuilder: o aberto, se é dele, ou o primeiro com esse nome. */
+const destinoDoRepo = (params, nome) => {
+  const lista = destinos(params).filter((d) => d.nome && d.nome === nome)
+  return lista.find((d) => d.aberto) || lista[0] || null
+}
+
+/** O project das diretivas do app: só para um projeto com Git próprio (o da raiz é o padrão). */
+const doProjeto = (d) => (d && d.projeto !== '/' && d.git !== 'raiz' ? { project: d.projeto } : {})
+
+/** O texto que o pedido leva sobre o projeto do VVPost: a pasta dele, quando o Git é o da raiz. */
+function notaDoProjeto(d) {
+  if (!d || d.projeto === '/') return ''
+  return d.git === 'raiz'
+    ? `\n\nProjeto do VVPost: ${d.rotulo} (id ${d.projeto}), na pasta \`${d.pasta}/\` deste repositório. Trabalhe nessa pasta; o que fica fora dela é compartilhado com os outros projetos.`
+    : `\n\nProjeto do VVPost: ${d.rotulo} (id ${d.projeto}).`
+}
+
+/**
+ * Cadastra o repositório do destino no VVBuilder (o mesmo nome devolve o que existe) e diz o que falta mandar; null sem
+ * Git. Num Git sem nenhum commit, o VVBuilder começa o repositório (vazio) e o workspace traz a principal dele.
+ */
+async function repositorio(ctx, destino = destinoDe(ctx.params)) {
+  if (!destino || !destino.nome || !destino.info) return null
+  const info = destino.info
+  const nome = destino.nome
+  const proj = doProjeto(destino)
   // O remoto no GitHub que o VVBuilder já tem pela conexão do GitHub App (VVBuilder em servidor): usa esse cadastro, sem
   // mandar commits; o VVBuilder clona do GitHub e entrega por PR. No modo local, sem App, o workspace segue mandando os
   // commits e o push e o PR saem do VVPost com o login da pessoa.
@@ -201,7 +283,7 @@ async function repositorio(ctx) {
     const conectado = (Array.isArray(repos) ? repos : []).find((r) => r.kind === 'github' && String(r.full_name || '').toLowerCase() === gh.toLowerCase())
     if (conectado) {
       const principal = conectado.default_branch || info.defaultBranch || 'main'
-      return { nome: conectado.name, principal, info, github: gh, estado: { head: info.head, default_branch: principal }, trazer: false, sync: null }
+      return { nome: conectado.name, principal, info, destino, github: gh, estado: { head: info.head, default_branch: principal }, trazer: false, sync: null }
     }
   }
   const principal = info.defaultBranch || info.branch || 'main'
@@ -212,19 +294,30 @@ async function repositorio(ctx) {
   const ref = estado.default_branch || principal
   // A principal que o VVBuilder fez (item de projeto juntado, repositório começado vazio) e que o workspace não tem.
   const trazer = estado.origem === 'vvbuilder' && estado.head && estado.head !== info.head
-  return { nome, principal: ref, info, estado, trazer, ...(gh && { remotoGitHub: gh }), sync: { url, ref, ...(estado.head && { since: estado.head }) } }
+  return { nome, principal: ref, info, destino, estado, trazer, ...(gh && { remotoGitHub: gh }), sync: { url, ref, ...(estado.head && { since: estado.head }), ...proj } }
 }
 
-/** O nó do workspace no Explorador: o Git dele, se está em dia com o VVBuilder, a principal para trazer e os projetos. */
-function noDoWorkspace(repo, projetos) {
+/** O nó de um Git do workspace no Explorador: se está em dia com o VVBuilder, a principal para trazer e os projetos. */
+function noDoDestino(repo, projetos, opts) {
+  const { id, rotulo, varios } = opts
+  const titulo = (nome) => (varios ? `${rotulo} · ${nome}` : nome)
   if (repo && repo.semGit) {
+    const d = repo.destino
+    const ehProjeto = d && d.projeto !== '/'
     return {
-      id: 'repo', label: 'Workspace sem Git', tone: 'warning', badge: 'setup', route: 'inicio',
-      detail: 'O VVBuilder trabalha num repositório Git: inicie o Git aqui (painel Git, Inicializar repositório, e um commit) ou comece um repositório vazio no VVBuilder.'
+      id, label: ehProjeto ? `${d.rotulo}: sem Git` : 'Workspace sem Git', tone: 'warning', badge: 'setup', route: 'inicio' + (ehProjeto ? '/' + d.projeto : ''),
+      detail: ehProjeto
+        ? 'O VVBuilder trabalha num repositório Git: no Preparo, inicie o Git deste projeto (ou pela árvore Workspace do Explorador, que também liga ao GitHub).'
+        : 'O VVBuilder trabalha num repositório Git: inicie o Git aqui (painel Git, Inicializar repositório, e um commit), escolha um projeto com Git no Preparo ou comece um repositório vazio no VVBuilder.'
     }
   }
-  if (repo && repo.erro) return { id: 'repo', label: 'Repositório', detail: repo.erro, tone: 'danger', route: 'inicio' }
+  if (repo && repo.naoLigado) {
+    const d = repo.destino
+    return { id, label: titulo(d.nome), detail: 'ainda não ligado ao VVBuilder: peça algo neste projeto pelo Preparo e ele se liga', tone: 'muted', route: 'inicio/' + d.projeto }
+  }
+  if (repo && repo.erro) return { id, label: varios ? rotulo : 'Repositório', detail: repo.erro, tone: 'danger', route: 'inicio' }
   if (!repo) return null
+  const rota = 'inicio' + (repo.destino && repo.destino.projeto !== '/' ? '/' + repo.destino.projeto : '')
   const head = repo.info.head
   const emDia = !!head && repo.estado.head === head
   const itens = []
@@ -232,17 +325,17 @@ function noDoWorkspace(repo, projetos) {
     itens.push({ id: 'principal', label: 'Trazer a principal do VVBuilder', detail: `${repo.principal} ${String(repo.estado.head).slice(0, 10)}: o que o VVBuilder juntou; chega como vvbuilder/principal`,
       tone: 'warning', badge: 'trazer',
       // Num Git sem commit o app não faz o receive do Explorador: a página do VVBuilder traz (vvpost.repo.receive).
-      ...(head ? { action: { label: 'Trazer a principal', method: 'trazerPrincipal', params: { repo: repo.nome } } } : { route: 'inicio' }) })
+      ...(head ? { action: { label: 'Trazer a principal', method: 'trazerPrincipal', params: { repo: repo.nome, ...(repo.destino && repo.destino.projeto !== '/' && { projeto: repo.destino.projeto }) } } } : { route: rota }) })
   }
   const doRepo = projetos.filter((p) => p.repo === repo.nome)
   for (const p of doRepo) {
     itens.push({ id: 'projeto-' + p.id, label: `Projeto #${p.id} ${String(p.objetivo || '').slice(0, 70)}`, detail: `${ROTULO[p.status] || p.status} · ${p.feitos}/${p.total} itens`,
       badge: p.status === 'paused' ? 'pausado' : curto(p.status), tone: TOM[p.status] || 'muted', route: 'projetos/' + p.id })
   }
-  itens.push({ id: 'pedir', label: doRepo.length ? 'Pedir ou começar outro projeto' : 'Pedir algo ou começar um projeto', route: 'inicio', detail: 'Uma execução, ou um projeto com backlog, neste repositório' })
+  itens.push({ id: 'pedir', label: doRepo.length ? 'Pedir ou começar outro projeto' : 'Pedir algo ou começar um projeto', route: rota, detail: 'Uma execução, ou um projeto com backlog, neste repositório' })
   if (repo.github) {
     return {
-      id: 'repo', label: repo.nome, badge: 'GitHub', tone: 'success', route: 'inicio', items: itens,
+      id, label: titulo(repo.nome), badge: 'GitHub', tone: 'success', route: rota, items: itens,
       detail: `no GitHub pelo VVBuilder: ele clona de lá e entrega por PR; traga com pull no painel Git`
     }
   }
@@ -251,23 +344,59 @@ function noDoWorkspace(repo, projetos) {
     : emDia ? `em dia · ${repo.principal} ${head.slice(0, 10)}` : `mandando os commits novos de ${repo.principal}`
   const comRemoto = repo.remotoGitHub ? ` · remoto ${repo.remotoGitHub}: push e PR pelo painel Git` : ''
   return {
-    id: 'repo',
-    label: repo.nome,
+    id,
+    label: titulo(repo.nome),
     detail: (repo.info.changes > 0 ? `${detalhe} · ${repo.info.changes} alteração(ões) sem commit ficam aqui` : detalhe) + comRemoto,
     badge: repo.trazer ? 'trazer' : emDia ? '✓' : '↑',
     tone: repo.trazer ? 'warning' : emDia ? 'success' : 'warning',
-    route: 'inicio',
+    route: rota,
     items: itens
   }
+}
+
+/** Precisa mandar os commits novos: com outra branch aberta, o head local não diz nada da principal (o app confere). */
+const precisaSync = (r) => !!(r && r.sync && r.info && r.info.head && !r.trazer && (r.estado.head !== r.info.head || r.info.branch !== r.principal))
+
+/**
+ * Os Gits do workspace no Explorador, um nó por repositório (os projetos que usam o Git da raiz ficam no nó dela). O
+ * aberto no VVPost e os que o VVBuilder já conhece se cadastram e mandam os commits; os outros ficam à espera de um
+ * pedido, para o VVBuilder não receber o histórico de um projeto em que ninguém pediu nada.
+ */
+async function reposDoWorkspace(ctx) {
+  const lista = destinos(ctx.params)
+  const varios = lista.length > 1
+  const porNome = new Map()
+  const semGit = []
+  for (const d of lista) {
+    if (!d.nome) {
+      if (d.aberto || d.projeto === '/' || !lista.some((x) => x.nome)) semGit.push(d)
+      continue
+    }
+    if (!porNome.has(d.nome)) porNome.set(d.nome, [])
+    porNome.get(d.nome).push(d)
+  }
+  const conhecidos = porNome.size > 1 || (porNome.size === 1 && ![...porNome.values()][0].some((d) => d.aberto))
+    ? new Set(((await json(ctx, '/api/repos').catch(() => [])) || []).map((r) => r && r.name).filter(Boolean)) : new Set()
+  const grupos = await Promise.all([...porNome.entries()].map(async ([nome, ds]) => {
+    // O representante: o aberto, senão o primeiro projeto com Git próprio, senão o Compartilhado.
+    const d = ds.find((x) => x.aberto) || ds.find((x) => x.git !== 'raiz') || ds[0]
+    const rotulo = ds.map((x) => x.rotulo).join(', ')
+    const id = d.projeto === '/' || d.git === 'raiz' ? 'repo' : 'repo-' + d.projeto
+    if (!ds.some((x) => x.aberto) && !conhecidos.has(nome)) return { id, rotulo, repo: { naoLigado: true, destino: d } }
+    const repo = await repositorio(ctx, d).catch((e) => ({ erro: e.message, destino: d }))
+    return { id, rotulo, repo }
+  }))
+  for (const d of semGit) grupos.push({ id: d.projeto === '/' ? 'repo' : 'repo-' + d.projeto, rotulo: d.rotulo, repo: { semGit: true, destino: d } })
+  return { grupos, varios }
 }
 
 // ---- Explorador ----------------------------------------------------------------------------------------------------
 
 /**
- * A seção do VVBuilder no Explorador do VVPost (contributes.pages[].explorer), na ordem do trabalho: o workspace (o Git,
- * se está em dia com o VVBuilder, a principal para trazer e os projetos dele, ou o setup que falta), o que espera você,
- * o que roda, as últimas entregas (com "Trazer a branch" nas que voltam ao VVPost), todos os projetos e a configuração
- * (esteira e gates, etapas e CLIs, uso). As conversas e a esteira também estão no chat do balão.
+ * A seção do VVBuilder no Explorador do VVPost (contributes.pages[].explorer), na ordem do trabalho: os Gits do
+ * workspace (cada um com o estado no VVBuilder, a principal para trazer e os projetos dele, ou o setup que falta), o que
+ * espera você, o que roda, as últimas entregas (com "Trazer a branch" nas que voltam ao VVPost), todos os projetos e a
+ * configuração (esteira e gates, etapas e CLIs, uso). As conversas e a esteira também estão no chat do balão.
  */
 async function explorer(ctx) {
   try {
@@ -294,14 +423,14 @@ function foraDoAr() {
 }
 
 async function explorerDoVVBuilder(ctx) {
-  const [repo, esperando, rodando, terminadas, projetos] = await Promise.all([
-    ctx.params && ctx.params.repo ? repositorio(ctx).catch((e) => ({ erro: e.message })) : { semGit: true },
+  const [ws, esperando, rodando, terminadas, projetos] = await Promise.all([
+    reposDoWorkspace(ctx),
     json(ctx, '/api/jobs/page?page=0&size=20&status=' + PEDEM_ALGUEM.join(',')),
     json(ctx, '/api/jobs/page?page=0&size=20&status=running,queued'),
     json(ctx, '/api/jobs/page?page=0&size=8&status=delivered,done,failed,gates_failed,cancelled,rejected'),
     json(ctx, '/api/projetos?limit=10').catch(() => [])
   ])
-  // As entregas que voltam ao VVPost (repositório do workspace) ganham o botão de trazer a branch.
+  // As entregas que voltam ao VVPost (um Git do workspace) ganham o botão de trazer a branch, para o Git do projeto.
   const entregas = await Promise.all(
     (terminadas.rows || []).map(async (j) => {
       const item = job(j)
@@ -310,13 +439,18 @@ async function explorerDoVVBuilder(ctx) {
       if (j.status !== 'delivered' && j.status !== 'done') return item
       const d = await json(ctx, '/api/jobs/' + j.id).catch(() => null)
       const volta = d && d.job && d.job.result && d.job.result.delivery && d.job.result.delivery.vvpost
-      return volta ? { ...item, action: { label: 'Trazer a branch ' + volta.branch, method: 'trazer', params: { job: j.id, branch: volta.branch } } } : item
+      if (!volta) return item
+      const destino = destinoDoRepo(ctx.params, j.repo || (d.job && d.job.repo))
+      const projeto = destino && destino.projeto !== '/' && destino.git !== 'raiz' ? { projeto: destino.projeto } : {}
+      return { ...item, action: { label: 'Trazer a branch ' + volta.branch, method: 'trazer', params: { job: j.id, branch: volta.branch, ...projeto } } }
     })
   )
   const grupo = (id, label, d, extra) => ({ id, label, badge: String(d.total ?? (d.rows || []).length), route: 'execucoes', items: (d.rows || []).map(job), ...extra })
   const items = []
-  const ws = noDoWorkspace(repo, projetos)
-  if (ws) items.push(ws)
+  for (const g of ws.grupos) {
+    const no = noDoDestino(g.repo, projetos, { id: g.id, rotulo: g.rotulo, varios: ws.varios })
+    if (no) items.push(no)
+  }
   items.push(
     {
       ...grupo('esperam', 'Esperam você', esperando, (esperando.total || 0) > 0 ? { tone: 'warning' } : {}),
@@ -339,18 +473,26 @@ async function explorerDoVVBuilder(ctx) {
     }
   )
   const out = { items }
-  // Com outra branch aberta, o head local não diz nada da principal: o app confere (since igual ao head não manda nada).
+  // O app manda um sync por vez: o primeiro Git que precisa (o aberto vem primeiro); os outros vão nas próximas leituras.
   // Com a principal do VVBuilder ainda fora do workspace, o envio seria recusado: primeiro a pessoa a traz.
-  if (repo && repo.sync && repo.info && repo.info.head && !repo.trazer && (repo.estado.head !== repo.info.head || repo.info.branch !== repo.principal)) out.sync = repo.sync
+  const proximo = ws.grupos.map((g) => g.repo).find(precisaSync)
+  if (proximo) out.sync = proximo.sync
   return out
 }
 
-/** "Trazer a principal": o que o VVBuilder juntou chega ao workspace como vvbuilder/principal, sem trocar a branch atual. */
+/** Os destinos para a página (Preparo): ela passa o vvpost.repo.projects() e o vvpost.repo.info() que leu. */
+function destinosDaPagina(ctx) {
+  const p = ctx.params || {}
+  return destinos({ projects: p.projects, repo: p.repo })
+}
+
+/** "Trazer a principal": o que o VVBuilder juntou chega ao Git do projeto como vvbuilder/principal, sem trocar a branch atual. */
 async function trazerPrincipal(ctx) {
-  const nome = nomeDoRepo({ name: (ctx.params || {}).repo })
+  const p = ctx.params || {}
+  const nome = nomeDoRepo({ name: p.repo })
   if (!nome) throw Object.assign(new Error('trazerPrincipal: repo é obrigatório'), { code: 'BAD_PARAMS' })
   return {
-    receive: { url: `/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, branch: PRINCIPAL },
+    receive: { url: `/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, branch: PRINCIPAL, ...(p.projeto && { project: String(p.projeto) }) },
     message: `A principal do VVBuilder está em ${PRINCIPAL}. No painel Git, junte-a na sua principal (fast-forward quando não há mudança sua) e o Explorador mostra a entrega.`
   }
 }
@@ -403,7 +545,9 @@ async function trazer(ctx) {
   const p = ctx.params || {}
   const id = Number(p.job)
   if (!Number.isInteger(id) || !p.branch) throw Object.assign(new Error('trazer: job e branch são obrigatórios'), { code: 'BAD_PARAMS' })
-  return { receive: { url: `/api/jobs/${id}/vvpost`, branch: String(p.branch) }, message: `A branch ${p.branch} está no repositório. Troque para ela ou faça o push pelo painel Git.` }
+  // projeto: a entrega volta ao Git próprio desse projeto do workspace, não ao da raiz.
+  const projeto = p.projeto ? { project: String(p.projeto) } : {}
+  return { receive: { url: `/api/jobs/${id}/vvpost`, branch: String(p.branch), ...projeto }, message: `A branch ${p.branch} está no repositório${p.projeto ? ' do projeto ' + p.projeto : ''}. Troque para ela ou faça o push pelo painel Git.` }
 }
 
 // ---- Revisão no painel Git -----------------------------------------------------------------------------------------
@@ -456,7 +600,9 @@ async function revisar(ctx) {
   const j = (await json(ctx, '/api/jobs/' + id)).job
   const review = revisao(j)
   if (!review) throw Object.assign(new Error(`A execução #${id} ainda não tem prévia: ela chega depois dos gates.`), { code: 'NO_PREVIEW' })
-  return { review, message: `A prévia de #${id} abriu no painel Git.` }
+  // A prévia abre no Git do projeto que recebe as entregas desse repositório.
+  const destino = destinoDoRepo(ctx.params, j.repo)
+  return { review: { ...review, ...doProjeto(destino) }, message: `A prévia de #${id} abriu no painel Git.` }
 }
 
 /** A decisão tomada no painel Git: só vale para a prévia que a pessoa leu (o head) e com o job ainda esperando. */
@@ -580,18 +726,19 @@ async function chatThreads(ctx) {
     if (!['conversa', 'running'].includes(c.status)) continue
     threads.push({ id: 'conversa:' + c.id, title: String(c.titulo || 'Conversa #' + c.id), detail: ['conversa', c.repo].filter(Boolean).join(' · '), tone: c.status === 'running' ? 'running' : 'muted' })
   }
-  // O pedido novo do balão (chat.create): só com o workspace num repositório Git, que é onde o VVBuilder trabalha.
-  const nome = nomeDoRepo(ctx.params && ctx.params.repo)
+  // O pedido novo do balão (chat.create): no Git do projeto aberto no VVPost, que é onde o VVBuilder trabalha.
+  const destino = destinoDe(ctx.params)
+  const nome = destino && destino.nome
   const create = nome && {
     placeholder: 'O que você quer? Ex.: cubra o endpoint de login com cenários e faça passar.',
-    detail: `No repositório ${nome}. Executar abre uma execução na esteira; Conversar fala com o agente antes.`,
+    detail: `${destino.projeto !== '/' ? `No projeto ${destino.rotulo} (repositório ${nome})` : `No repositório ${nome}`}. Executar abre uma execução na esteira; Conversar fala com o agente antes. Outro projeto: no Preparo do VVBuilder.`,
     actions: [{ id: 'executar', label: 'Executar', primary: true }, { id: 'conversar', label: 'Conversar' }]
   }
   // Sem repositório e sem nada na lista, o balão ficaria vazio e mudo: um passo de preparo diz o que falta. Com conversas,
   // o passo não entra (um passo pendente esconde a lista); a página da execução conta onde a entrega ficou.
   if (!create && !threads.length && setup) {
-    setup.push({ id: 'repositorio', label: 'Workspace num repositório Git', done: false,
-      detail: 'O VVBuilder trabalha sobre o histórico commitado do workspace e devolve a branch para ele. Abra no VVPost uma pasta que seja um repositório Git com ao menos um commit (git init e um commit bastam).' })
+    setup.push({ id: 'repositorio', label: destino && destino.projeto !== '/' ? `Projeto ${destino.rotulo} num repositório Git` : 'Workspace num repositório Git', done: false,
+      detail: 'O VVBuilder trabalha sobre o histórico commitado do projeto e devolve a branch para ele. Ponha o projeto aberto num repositório Git (Preparo do VVBuilder ou a árvore Workspace do Explorador) ou abra no VVPost um projeto que já tenha Git.' })
   }
   return { threads, ...(setup && { setup }), ...(create && { create }) }
 }
@@ -788,7 +935,8 @@ async function chatAction(ctx) {
       const d = await json(ctx, '/api/jobs/' + a.id)
       const volta = d.job.result && d.job.result.delivery && d.job.result.delivery.vvpost
       if (!volta) throw Object.assign(new Error('Esta execução não tem branch para trazer.'), { code: 'BAD_PARAMS' })
-      return trazer({ ...ctx, params: { job: a.id, branch: volta.branch } })
+      const destino = destinoDoRepo(ctx.params, d.job.repo)
+      return trazer({ ...ctx, params: { job: a.id, branch: volta.branch, ...(doProjeto(destino).project && { projeto: destino.projeto }) } })
     }
   }
   throw Object.assign(new Error('ação desconhecida: ' + acao), { code: 'BAD_PARAMS' })
@@ -805,7 +953,8 @@ const md = (s) => String(s || '').replace(/([\\`*_[\]<>|])/g, '\\$1')
  */
 async function docs(ctx) {
   const lista = await json(ctx, '/api/repos').catch(() => [])
-  const atual = nomeDoRepo(ctx.params && ctx.params.repo)
+  const aberto = destinoDe(ctx.params)
+  const atual = aberto && aberto.nome
   const repos = lista.map((r) => r.name).filter(Boolean).sort((x, y) => (x === atual ? -1 : y === atual ? 1 : x.localeCompare(y))).slice(0, 20)
   const pages = []
   for (const nome of repos) {
@@ -873,14 +1022,16 @@ async function menu(ctx) {
   if (!montar) throw Object.assign(new Error('item desconhecido: ' + t.kind), { code: 'BAD_PARAMS' })
   if (ctx.params.draft) return { draft: montar(t)[1] }
   const repo = await repositorio(ctx)
-  if (!repo) throw Object.assign(new Error('O workspace aberto não é um repositório Git com commits: o VVBuilder trabalha sobre o histórico commitado.'), { code: 'NO_REPO' })
+  if (!repo) throw Object.assign(new Error(SEM_GIT), { code: 'NO_REPO' })
   const [titulo, pedido] = montar(t)
-  const issue = `${pedido}\n\nPedido pelo VVPost (clique direito em ${titulo}).`
+  const issue = `${pedido}${notaDoProjeto(repo.destino)}\n\nPedido pelo VVPost (clique direito em ${titulo}).`
   const r = await send(ctx, 'POST', '/api/jobs', { title: titulo.slice(0, 200), issue, repo: repo.nome })
   const out = { message: `Execução #${r && r.id} aberta no VVBuilder: ${titulo}.`, ...(r && r.id && { chat: 'job:' + r.id }) }
   if (repo.sync && repo.estado.head !== repo.info.head) out.sync = repo.sync
   return out
 }
+
+const SEM_GIT = 'O projeto aberto no VVPost não está num repositório Git: o VVBuilder trabalha sobre o histórico commitado. Inicie o Git dele no Preparo do VVBuilder.'
 
 /** O título da execução pedida no balão: o do item do menu ou a primeira linha do pedido. */
 function tituloDoPedido(texto, t) {
@@ -898,8 +1049,9 @@ async function chatCreate(ctx) {
   const p = ctx.params || {}
   const texto = String(p.text || '').trim()
   if (!texto) throw Object.assign(new Error('Escreva o pedido na caixa.'), { code: 'BAD_PARAMS' })
-  const repo = await repositorio(ctx)
-  if (!repo) throw Object.assign(new Error('O workspace aberto não é um repositório Git com commits: o VVBuilder trabalha sobre o histórico commitado.'), { code: 'NO_REPO' })
+  // projeto: o Preparo pede num projeto do workspace; sem ele, o aberto no VVPost.
+  const repo = await repositorio(ctx, destinoDe(ctx.params, p.projeto))
+  if (!repo) throw Object.assign(new Error(SEM_GIT), { code: 'NO_REPO' })
   const titulo = tituloDoPedido(texto, p.target).padEnd(3, '.').slice(0, 200)
   let out
   if (p.action === 'conversar') {
@@ -907,7 +1059,7 @@ async function chatCreate(ctx) {
     out = { message: `Conversa aberta: ${titulo}. O agente responde aqui.`, ...(r && r.id && { chat: 'conversa:' + r.id }) }
   } else {
     const origem = p.target && ALVO[p.target.kind] ? `\n\nPedido pelo VVPost (clique direito em ${titulo}).` : '\n\nPedido pelo VVPost.'
-    const r = await send(ctx, 'POST', '/api/jobs', { title: titulo, issue: (texto + origem).slice(0, 20000), repo: repo.nome })
+    const r = await send(ctx, 'POST', '/api/jobs', { title: titulo, issue: (texto + notaDoProjeto(repo.destino) + origem).slice(0, 20000), repo: repo.nome })
     out = { message: `Execução #${r && r.id} aberta: o Planner começa por aqui.`, ...(r && r.id && { chat: 'job:' + r.id }) }
   }
   // O VVBuilder só vê o que está commitado: manda os commits novos antes de o Planner ler.
@@ -1060,6 +1212,7 @@ const METODOS = {
   aoVivo,
   pergunta,
   explorer,
+  destinos: destinosDaPagina,
   trazer,
   trazerPrincipal,
   revisar,
@@ -1091,6 +1244,7 @@ module.exports = {
   opcoesDaPergunta,
   perguntaDoPlanner,
   explorer,
+  destinos,
   nomeDoRepo,
   pages: {
     console: {
