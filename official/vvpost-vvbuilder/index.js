@@ -832,6 +832,15 @@ const ESCREVE = /^(write|edit|multiedit|notebookedit|write_file|edit_file|create
 const VERBO = [[ESCREVE, 'editando'], [/^(read|read_file|view|notebookread)$/i, 'lendo'], [/^(bash|shell|run_shell_command|exec\w*)$/i, 'rodando'],
   [/^(grep|glob|search\w*|find\w*|ls|list\w*)$/i, 'procurando'], [/^(webfetch|websearch|fetch)$/i, 'consultando'], [/^(task|agent)$/i, 'delegando'], [/^todowrite$/i, 'planejando']]
 const agoras = new Map()
+// Só a fala e as ferramentas do agente entram no agora: a linha de comando ("$ claude -p ..."), o worker, o sandbox e o
+// começo e o fim da sessão não dizem o que ele está fazendo.
+const AGENTE = /^\[(claude|codex|gemini|opencode|acp-[\w-]+|copilot[\w-]*|deepseek[\w-]*)\]\s+(.*)$/
+function doAgente(texto) {
+  const m = AGENTE.exec(String(texto || ''))
+  if (!m) return false
+  const resto = m[2].trim()
+  return !!resto && !/^(←|sessão |fim \()/.test(resto)
+}
 
 /** O caminho do arquivo dentro do repositório: tira o /data/work/job-N/repo/ do sandbox do worker. */
 function noRepo(caminho) {
@@ -875,7 +884,7 @@ async function agoraDoJob(ctx, j) {
   const linhas = await json(ctx, `/api/jobs/${j.id}/logs?step=${encodeURIComponent(passo)}&after=${a.depois}`).catch(() => [])
   for (const e of linhas) {
     a.depois = Math.max(a.depois, Number(e.id) || 0)
-    if (!e.text || /^\s*←/.test(String(e.text).replace(/^\[[^\]]+\]\s*/, ''))) continue
+    if (!doAgente(e.text)) continue
     a.ultima = { text: e.text, at: e.at }
     const f = ferramenta(e.text)
     if (f && ESCREVE.test(f.nome) && f.arg) {
