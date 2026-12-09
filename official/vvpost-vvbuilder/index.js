@@ -153,30 +153,76 @@ async function send(ctx, method, url, body) {
   }
 }
 
-/** Cadastra o repositório do workspace (o mesmo nome devolve o que existe) e diz o que falta mandar. */
+/**
+ * Cadastra o repositório do workspace (o mesmo nome devolve o que existe) e diz o que falta mandar; null sem Git no
+ * workspace (o Explorador pede o setup). Num Git sem nenhum commit, o VVBuilder começa o repositório
+ * (vazio) e o workspace traz a principal dele.
+ */
 async function repositorio(ctx) {
   const info = ctx.params && ctx.params.repo
   const nome = nomeDoRepo(info)
-  if (!info || !info.head || !nome) return null
+  if (!nome) return null
   const principal = info.defaultBranch || info.branch || 'main'
-  await send(ctx, 'POST', '/api/repos/vvpost', { name: nome, default_branch: principal, ...(info.remote && { remote: info.remote }) })
+  await send(ctx, 'POST', '/api/repos/vvpost', { name: nome, default_branch: principal, ...(info.remote && { remote: info.remote }), ...(!info.head && { vazio: true }) })
   const estado = await json(ctx, `/api/repos/${encodeURIComponent(nome)}/vvpost`)
   const url = `/api/repos/${encodeURIComponent(nome)}/vvpost`
   // O repositório já cadastrado recebe só a branch principal dele, mesmo com outra branch aberta no workspace.
   const ref = estado.default_branch || principal
-  return { nome, principal: ref, info, estado, sync: { url, ref, ...(estado.head && { since: estado.head }) } }
+  // A principal que o VVBuilder fez (item de projeto juntado, repositório começado vazio) e que o workspace não tem.
+  const trazer = estado.origem === 'vvbuilder' && estado.head && estado.head !== info.head
+  return { nome, principal: ref, info, estado, trazer, sync: { url, ref, ...(estado.head && { since: estado.head }) } }
+}
+
+/** O nó do workspace no Explorador: o Git dele, se está em dia com o VVBuilder, a principal para trazer e os projetos. */
+function noDoWorkspace(repo, projetos) {
+  if (repo && repo.semGit) {
+    return {
+      id: 'repo', label: 'Workspace sem Git', tone: 'warning', badge: 'setup', route: 'inicio',
+      detail: 'O VVBuilder trabalha num repositório Git: inicie o Git aqui (painel Git, Inicializar repositório, e um commit) ou comece um repositório vazio no VVBuilder.'
+    }
+  }
+  if (repo && repo.erro) return { id: 'repo', label: 'Repositório', detail: repo.erro, tone: 'danger', route: 'inicio' }
+  if (!repo) return null
+  const head = repo.info.head
+  const emDia = !!head && repo.estado.head === head
+  const itens = []
+  if (repo.trazer) {
+    itens.push({ id: 'principal', label: 'Trazer a principal do VVBuilder', detail: `${repo.principal} ${String(repo.estado.head).slice(0, 10)}: o que o VVBuilder juntou; chega como vvbuilder/principal`,
+      tone: 'warning', badge: 'trazer',
+      // Num Git sem commit o app não faz o receive do Explorador: a página do VVBuilder traz (vvpost.repo.receive).
+      ...(head ? { action: { label: 'Trazer a principal', method: 'trazerPrincipal', params: { repo: repo.nome } } } : { route: 'inicio' }) })
+  }
+  const doRepo = projetos.filter((p) => p.repo === repo.nome)
+  for (const p of doRepo) {
+    itens.push({ id: 'projeto-' + p.id, label: `Projeto #${p.id} ${String(p.objetivo || '').slice(0, 70)}`, detail: `${ROTULO[p.status] || p.status} · ${p.feitos}/${p.total} itens`,
+      badge: p.status === 'paused' ? 'pausado' : curto(p.status), tone: TOM[p.status] || 'muted', route: 'projetos/' + p.id })
+  }
+  itens.push({ id: 'pedir', label: doRepo.length ? 'Pedir ou começar outro projeto' : 'Pedir algo ou começar um projeto', route: 'inicio', detail: 'Uma execução, ou um projeto com backlog, neste repositório' })
+  const detalhe = !head ? `sem commit ainda · o VVBuilder começou ${repo.principal}`
+    : repo.trazer ? `o VVBuilder tem commits novos em ${repo.principal}`
+    : emDia ? `em dia · ${repo.principal} ${head.slice(0, 10)}` : `mandando os commits novos de ${repo.principal}`
+  return {
+    id: 'repo',
+    label: repo.nome,
+    detail: repo.info.changes > 0 ? `${detalhe} · ${repo.info.changes} alteração(ões) sem commit ficam aqui` : detalhe,
+    badge: repo.trazer ? 'trazer' : emDia ? '✓' : '↑',
+    tone: repo.trazer ? 'warning' : emDia ? 'success' : 'warning',
+    route: 'inicio',
+    items: itens
+  }
 }
 
 // ---- Explorador ----------------------------------------------------------------------------------------------------
 
 /**
- * A seção do VVBuilder no Explorador do VVPost (contributes.pages[].explorer): o repositório do workspace (em dia ou
- * mandando), a esteira (o que espera alguém, o que roda e as últimas entregas, com "Trazer a branch" nas que voltam ao
- * VVPost), os projetos e o uso. As conversas e a esteira também estão no chat do balão.
+ * A seção do VVBuilder no Explorador do VVPost (contributes.pages[].explorer), na ordem do trabalho: o workspace (o Git,
+ * se está em dia com o VVBuilder, a principal para trazer e os projetos dele, ou o setup que falta), o que espera você,
+ * o que roda, as últimas entregas (com "Trazer a branch" nas que voltam ao VVPost), todos os projetos e a configuração
+ * (esteira e gates, etapas e CLIs, uso). As conversas e a esteira também estão no chat do balão.
  */
 async function explorer(ctx) {
   const [repo, esperando, rodando, terminadas, projetos] = await Promise.all([
-    repositorio(ctx).catch((e) => ({ erro: e.message })),
+    ctx.params && ctx.params.repo ? repositorio(ctx).catch((e) => ({ erro: e.message })) : { semGit: true },
     json(ctx, '/api/jobs/page?page=0&size=20&status=' + PEDEM_ALGUEM.join(',')),
     json(ctx, '/api/jobs/page?page=0&size=20&status=running,queued'),
     json(ctx, '/api/jobs/page?page=0&size=8&status=delivered,done,failed,gates_failed,cancelled,rejected'),
@@ -196,18 +242,8 @@ async function explorer(ctx) {
   )
   const grupo = (id, label, d, extra) => ({ id, label, badge: String(d.total ?? (d.rows || []).length), route: 'execucoes', items: (d.rows || []).map(job), ...extra })
   const items = []
-  if (repo && repo.erro) items.push({ id: 'repo', label: 'Repositório', detail: repo.erro, tone: 'danger' })
-  else if (repo) {
-    const emDia = repo.estado.head === repo.info.head
-    items.push({
-      id: 'repo',
-      label: repo.nome,
-      detail: emDia ? `em dia · ${repo.principal} ${repo.info.head.slice(0, 10)}` : `mandando os commits novos de ${repo.principal}`,
-      badge: emDia ? '✓' : '↑',
-      tone: emDia ? 'success' : 'warning',
-      ...(repo.info.changes > 0 && { detail: `${emDia ? 'em dia' : 'mandando'} · ${repo.info.changes} alteração(ões) sem commit ficam aqui` })
-    })
-  }
+  const ws = noDoWorkspace(repo, projetos)
+  if (ws) items.push(ws)
   items.push(
     {
       ...grupo('esperam', 'Esperam você', esperando, (esperando.total || 0) > 0 ? { tone: 'warning' } : {}),
@@ -218,15 +254,34 @@ async function explorer(ctx) {
     { id: 'terminadas', label: 'Terminadas', route: 'execucoes', items: entregas },
     {
       id: 'projetos', label: 'Projetos', badge: String(projetos.length), route: 'projetos',
-      items: projetos.map((p) => ({ id: 'projeto-' + p.id, label: `#${p.id} ${String(p.objetivo || '').slice(0, 80)}`, detail: `${ROTULO[p.status] || p.status} · ${p.feitos}/${p.total} itens`, badge: p.status === 'paused' ? 'pausado' : curto(p.status), tone: TOM[p.status] || 'muted', route: 'projetos/' + p.id }))
+      items: projetos.map((p) => ({ id: 'projeto-' + p.id, label: `#${p.id} ${String(p.objetivo || '').slice(0, 80)}`, detail: `${ROTULO[p.status] || p.status} · ${p.feitos}/${p.total} itens${p.repo ? ' · ' + p.repo : ''}`, badge: p.status === 'paused' ? 'pausado' : curto(p.status), tone: TOM[p.status] || 'muted', route: 'projetos/' + p.id }))
     },
-    { id: 'uso', label: 'Uso e custo', route: 'uso' }
+    {
+      id: 'configurar', label: 'Configurar', route: 'esteira',
+      items: [
+        { id: 'esteira', label: 'Esteira e gates', detail: 'O que dispara, as etapas, quem aprova e o ambiente dos cenários', route: 'esteira' },
+        { id: 'etapas', label: 'Etapas e CLIs', detail: 'A CLI e o modelo de cada etapa e o teto por execução', route: 'etapas' },
+        { id: 'uso', label: 'Uso e custo', route: 'uso' }
+      ]
+    }
   )
   const out = { items }
   // Com outra branch aberta, o head local não diz nada da principal: o app confere (since igual ao head não manda nada).
-  if (repo && !repo.erro && (repo.estado.head !== repo.info.head || repo.info.branch !== repo.principal)) out.sync = repo.sync
+  // Com a principal do VVBuilder ainda fora do workspace, o envio seria recusado: primeiro a pessoa a traz.
+  if (repo && repo.sync && repo.info && repo.info.head && !repo.trazer && (repo.estado.head !== repo.info.head || repo.info.branch !== repo.principal)) out.sync = repo.sync
   return out
 }
+
+/** "Trazer a principal": o que o VVBuilder juntou chega ao workspace como vvbuilder/principal, sem trocar a branch atual. */
+async function trazerPrincipal(ctx) {
+  const nome = nomeDoRepo({ name: (ctx.params || {}).repo })
+  if (!nome) throw Object.assign(new Error('trazerPrincipal: repo é obrigatório'), { code: 'BAD_PARAMS' })
+  return {
+    receive: { url: `/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, branch: PRINCIPAL },
+    message: `A principal do VVBuilder está em ${PRINCIPAL}. No painel Git, junte-a na sua principal (fast-forward quando não há mudança sua) e o Explorador mostra a entrega.`
+  }
+}
+const PRINCIPAL = 'vvbuilder/principal'
 
 // ---- Assumir no terminal ------------------------------------------------------------------------------------------
 // O job parado (nos gates, que falhou ou que espera aprovação) vai para a máquina da pessoa: o orquestrador marca o job
@@ -912,6 +967,7 @@ const METODOS = {
   aoVivo,
   explorer,
   trazer,
+  trazerPrincipal,
   revisar,
   'review.action': revisaoAcao,
   'chat.threads': chatThreads,
