@@ -1,5 +1,5 @@
 # VVBuilder no modo local, para o VVPost subir sem o clone do vvbuilder-community (gerado por
-# scripts/compose_vvpost.py a partir do docker-compose.local.yml, na versão v0.18.3). O VVPost grava o .env ao lado,
+# scripts/compose_vvpost.py a partir do docker-compose.local.yml, na versão v0.18.8). O VVPost grava o .env ao lado,
 # com os segredos gerados uma vez, a porta (VVBUILDER_PORT) e o grupo do socket do Docker (DOCKER_GID). As chaves
 # dos agentes (ANTHROPIC_API_KEY...) podem ir no mesmo .env ou no painel.
 
@@ -20,7 +20,7 @@ services:
       interval: 5s
       retries: 20
   orchestrator:
-    image: ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.18.3
+    image: ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.18.8
     restart: unless-stopped
     depends_on:
       db:
@@ -33,7 +33,7 @@ services:
       VVBUILDER_GITHUB_WEBHOOKS: ${VVBUILDER_GITHUB_WEBHOOKS:-auto}
       GITHUB_URL: ${GITHUB_URL:-https://github.com}
       GITHUB_API_URL: ${GITHUB_API_URL:-https://api.github.com}
-      VVBUILDER_WORKER_IMAGE: ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.3
+      VVBUILDER_WORKER_IMAGE: ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.8
       VVBUILDER_PRECOS: ${VVBUILDER_PRECOS:-}
       VVBUILDER_RETENCAO_DIAS: ${VVBUILDER_RETENCAO_DIAS:-}
       VVBUILDER_AVISOS_URL: ${VVBUILDER_AVISOS_URL:-}
@@ -63,7 +63,7 @@ services:
     ports:
     - 127.0.0.1:${VVBUILDER_PORT:-8090}:8090
   worker:
-    image: ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.3
+    image: ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.8
     restart: unless-stopped
     depends_on:
       orchestrator:
@@ -90,7 +90,7 @@ services:
       OPENCODE_MODEL: ${OPENCODE_MODEL:-}
       VVBUILDER_MCPS: ${VVBUILDER_MCPS-rea}
       VVBUILDER_SANDBOX: ${VVBUILDER_SANDBOX:-auto}
-      VVBUILDER_SANDBOX_IMAGE: ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.3
+      VVBUILDER_SANDBOX_IMAGE: ghcr.io/victorverdoodt/vvbuilder-worker:v0.18.8
       VVBUILDER_SANDBOX_VOLUME: vvbuilder-local_worker-data
       VVBUILDER_SANDBOX_ATTACH: vvbuilder-local-worker-1
       VVBUILDER_SANDBOX_GATEWAY_HOST: worker
@@ -102,6 +102,7 @@ services:
       VVBUILDER_EGRESS_ALLOW: ${VVBUILDER_EGRESS_ALLOW:-}
       WORKER_LOGIN_CLI: ${WORKER_LOGIN_CLI:-}
       WORKER_LOGIN_HOME: ${WORKER_LOGIN_HOME:-}
+      WORKER_LOGIN_CONTAS: ${WORKER_LOGIN_CONTAS:-}
       VVBUILDER_DISCO_FOLGA_GB: ${VVBUILDER_DISCO_FOLGA_GB:-}
       VVBUILDER_AJUSTE: ${VVBUILDER_AJUSTE:-}
       VVBUILDER_BUILD_CACHE_GB: ${VVBUILDER_BUILD_CACHE_GB:-}
