@@ -126,9 +126,15 @@ A seção **VVBuilder**, relida a cada 20 s:
   Git com o seu login. Se esse repositório do GitHub já está conectado ao VVBuilder pelo GitHub App (VVBuilder em
   servidor), o plugin usa esse cadastro, sem mandar commits nem criar uma cópia: o VVBuilder clona do GitHub e entrega
   por PR, e o pull no painel Git traz a entrega;
+- **um nó por Git do workspace** (VVPost 0.5.12-beta ou mais novo, com projetos): cada projeto com Git próprio
+  (`git` no `vvpost.project.json`) tem o nó dele, e os que usam o Git da raiz ficam no nó da raiz. O projeto aberto no
+  VVPost e os repositórios que o VVBuilder já conhece se ligam e mandam os commits sozinhos (um envio por leitura); os
+  outros ficam **ainda não ligado** até o primeiro pedido nele, para o VVBuilder não receber o histórico de um projeto
+  em que ninguém pediu nada. Clicar num nó abre o Preparo com aquele projeto escolhido;
 - **Esperam você**, **Rodando** e **Terminadas**, com o estado escrito à direita de cada execução (aprovar, rodando,
   entregue, falhou...), e não só na cor da bolinha. Numa execução entregue, **Trazer a branch** cria
-  `vvbuilder/job-<id>` no workspace sem trocar a branch atual; o push e o PR ficam no painel Git do VVPost;
+  `vvbuilder/job-<id>` no Git do projeto que recebe aquele repositório (o aberto, se for dele) sem trocar a branch
+  atual; o push e o PR ficam no painel Git do VVPost. A prévia de **Revisar no painel Git** abre no mesmo Git;
 - **Projetos** e **Configurar** (a esteira, as etapas e o uso e custo).
 
 ## Documentos
@@ -161,7 +167,16 @@ o repositório ligado ao VVBuilder e o ambiente dos cenários), cada um com o es
 **Pedir ao VVBuilder** (repositório, execução ou projeto, teto de custo e aprovação), com os projetos e as últimas
 execuções do repositório embaixo.
 
-- **Git do workspace**: fora do Git, mostra o caminho pelo painel Git (Inicializar repositório) ou **Começar vazio**,
+- **Projeto de destino**: a lista dos projetos do workspace, cada um com o Git dele (o da raiz, um próprio ou um do
+  conector), o aberto no VVPost primeiro. A execução e o projeto do VVBuilder trabalham no Git do projeto escolhido e a
+  entrega volta para ele; num projeto que usa o Git da raiz, o pedido diz a pasta do projeto. **+ Projeto novo no
+  workspace** cria a pasta com o `vvpost.project.json`, com Git próprio (um projeto do zero) ou o da raiz, sem trocar o
+  que está aberto (VVPost 0.5.13-beta ou mais novo). Projeto sem Git: **Iniciar o Git do projeto** (com o commit inicial
+  do que já está na pasta). Um repositório do GitHub entra pela árvore Workspace do Explorador do VVPost (Escolher do
+  conector) e aparece aqui. Escolher um projeto que ainda não fala com o VVBuilder e pedir liga o repositório e manda os
+  commits antes (ou **Ligar e mandar os commits**). Os repositórios do VVBuilder fora do workspace continuam no pedido,
+  marcados: a entrega deles não volta à pasta.
+- **Git do workspace**: num VVPost sem projetos, fora do Git, mostra o caminho pelo painel Git (Inicializar repositório) ou **Começar vazio**,
   que cria no VVBuilder um repositório com o primeiro commit para você trazer. Os projetos rodam no repositório do
   workspace sem GitHub: cada item entregue é juntado na principal do VVBuilder, que você traz com **Trazer a
   principal** (precisa do vvbuilder-community 0.17.0 ou mais novo).

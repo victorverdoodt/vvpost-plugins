@@ -834,3 +834,85 @@ test('doGitHub: https, ssh e outros hosts', () => {
   assert.equal(doGitHub('git@github.com:a/b.git'), 'a/b')
   assert.equal(doGitHub('https://gitlab.com/a/b.git'), null)
 })
+
+// ---- Destinos por projeto (ctx.params.projects, vvpost.repo.projects()) --------------------------------------------
+
+const estado = (extra) => ({ repo: true, branch: 'main', head: 'e'.repeat(40), defaultBranch: 'main', remote: null, changes: 0, ...extra })
+const workspace = (open = 'site') => ({
+  root: '/ws',
+  open,
+  shared: { id: '/', name: 'Compartilhado', folder: '', mode: 'raiz', state: estado({ name: 'ws', head: 'b'.repeat(40) }), next: [] },
+  projects: [
+    { id: 'loja', name: 'Loja', folder: 'loja', mode: 'raiz', state: estado({ name: 'ws' }), next: [] },
+    { id: 'site', name: 'Site', folder: 'site', mode: 'proprio', git: { pasta: 'codigo' }, state: estado({ name: 'codigo', head: 'f'.repeat(40) }), next: [] },
+    { id: 'blog', name: 'Blog', folder: 'blog', mode: 'proprio', git: { pasta: 'codigo' }, state: estado({ name: 'codigo' }), next: [] },
+    { id: 'novo', name: 'Novo', folder: 'novo', mode: 'proprio', git: { pasta: '.' }, state: { repo: false, branch: null, head: null, remote: null, name: null, changes: 0 }, next: ['init'] }
+  ]
+})
+const raizInfo = { name: 'ws', branch: 'main', head: 'b'.repeat(40), defaultBranch: 'main', remote: null, changes: 0 }
+
+test('destinos: cada projeto com o Git dele, o aberto primeiro; Git próprio sem remoto leva o id do projeto', () => {
+  const d = plugin.destinos({ projects: workspace(), repo: raizInfo })
+  assert.deepEqual(d.map((x) => [x.projeto, x.nome, x.git, x.aberto]), [
+    ['site', 'site', 'proprio', true],
+    ['/', 'ws', 'raiz', false],
+    ['loja', 'ws', 'raiz', false],
+    ['blog', 'blog', 'proprio', false],
+    ['novo', null, 'proprio', false]
+  ])
+  assert.equal(d[0].info.head, 'f'.repeat(40))
+  assert.equal(d[1].rotulo, 'Compartilhado (raiz)')
+  // VVPost sem projects: o Git da raiz, como antes.
+  assert.deepEqual(plugin.destinos({ repo: raizInfo }).map((x) => [x.projeto, x.nome, x.rotulo]), [['/', 'ws', 'Workspace']])
+  assert.deepEqual(plugin.destinos({}).map((x) => x.nome), [null])
+})
+
+test('explorer por projeto: liga o aberto e os já conhecidos, manda os commits com o project e deixa os outros à espera', async () => {
+  const c = ctx({ ...fila, '/api/repos': [{ name: 'blog' }], '/api/repos/vvpost': {}, '/api/repos/site/vvpost': { head: 'a'.repeat(40) }, '/api/repos/blog/vvpost': { head: 'e'.repeat(40) } }, 'explorer', { repo: raizInfo, projects: workspace() })
+  const r = await plugin.pages.console.call(c)
+  const ids = r.items.map((i) => i.id)
+  // O projeto sem Git que não está aberto fica para a árvore Workspace do VVPost (que tem o Iniciar Git).
+  assert.deepEqual(ids.slice(0, 4), ['repo-site', 'repo', 'repo-blog', 'esperam'])
+  const de = (id) => r.items.find((i) => i.id === id)
+  assert.equal(de('repo-site').label, 'Site · site')
+  assert.equal(de('repo-site').route, 'inicio/site')
+  // A raiz (Compartilhado e Loja) não está no VVBuilder: espera um pedido, sem cadastro.
+  assert.match(de('repo').detail, /ainda não ligado/)
+  assert.equal(de('repo').label, 'Compartilhado (raiz), Loja · ws')
+  assert.equal(de('repo-blog').badge, '✓')
+  assert.ok(!c.pedidos.some((p) => p.url === '/api/repos/ws/vvpost'), 'a raiz não se cadastra sozinha')
+  assert.deepEqual(r.sync, { url: '/api/repos/site/vvpost', ref: 'main', since: 'a'.repeat(40), project: 'site' })
+  // A entrega de um repositório volta ao Git do projeto dele.
+  const c2 = ctx({ ...fila, '/api/jobs/page': () => ({ total: 1, rows: [{ id: 4, title: 'Filtro', status: 'delivered', repo: 'site' }] }), '/api/repos/vvpost': {}, '/api/repos/site/vvpost': { head: 'f'.repeat(40) } }, 'explorer', { repo: raizInfo, projects: workspace() })
+  const r2 = await plugin.pages.console.call(c2)
+  const entrega = r2.items.find((i) => i.id === 'terminadas').items[0]
+  assert.deepEqual(entrega.action.params, { job: 4, branch: 'vvbuilder/job-4', projeto: 'site' })
+  const t = await plugin.pages.console.call(ctx({}, 'trazer', entrega.action.params))
+  assert.deepEqual(t.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4', project: 'site' })
+})
+
+test('pedido num projeto que usa o Git da raiz: vai ao repositório da raiz com a pasta do projeto no pedido', async () => {
+  const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/ws/vvpost': { head: 'a'.repeat(40) }, '/api/jobs': { id: 31 } }, 'chat.create', { text: 'Tela de produtos', projeto: 'loja', repo: raizInfo, projects: workspace() })
+  const r = await plugin.pages.console.call(c)
+  const job = c.pedidos.find((p) => p.url === '/api/jobs').body
+  assert.equal(job.repo, 'ws')
+  assert.match(job.issue, /Projeto do VVPost: Loja \(id loja\), na pasta `loja\/`/)
+  // O Git da raiz manda os commits sem project.
+  assert.deepEqual(r.sync, { url: '/api/repos/ws/vvpost', ref: 'main', since: 'a'.repeat(40) })
+  await assert.rejects(plugin.pages.console.call(ctx({}, 'chat.create', { text: 'x', projeto: 'nao-existe', projects: workspace() })), /não está no workspace/)
+  await assert.rejects(plugin.pages.console.call(ctx({}, 'chat.create', { text: 'x', projeto: 'novo', projects: workspace() })), (e) => e.code === 'NO_REPO')
+})
+
+test('revisar e trazer a principal no Git do projeto; destinos para a página', async () => {
+  const c = ctx({ '/api/jobs/5': { job: { id: 5, title: 'X', status: 'awaiting_approval', repo: 'site', result: { previa_vvpost: { head: 'c'.repeat(40), base: 'main' } } } } }, 'revisar', { job: 5, projects: workspace(), repo: raizInfo })
+  const r = await plugin.pages.console.call(c)
+  assert.equal(r.review.project, 'site')
+  const t = await plugin.pages.console.call(ctx({}, 'trazerPrincipal', { repo: 'site', projeto: 'site' }))
+  assert.deepEqual(t.receive, { url: '/api/repos/site/vvpost/principal', branch: 'vvbuilder/principal', project: 'site' })
+  const d = await plugin.pages.console.call(ctx({}, 'destinos', { projects: workspace('loja'), repo: raizInfo }))
+  assert.equal(d[0].projeto, 'loja')
+  // Aberto um projeto sem Git: o nó dele pede o setup, levando ao Preparo dele.
+  const semGit = await plugin.pages.console.call(ctx({ ...fila, '/api/repos': [] }, 'explorer', { repo: raizInfo, projects: workspace('novo') }))
+  const no = semGit.items.find((i) => i.id === 'repo-novo')
+  assert.deepEqual([no.label, no.route], ['Novo: sem Git', 'inicio/novo'])
+})
