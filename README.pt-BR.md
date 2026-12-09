@@ -66,6 +66,8 @@ Depois, cada plugin roda num processo isolado, só com a rede que declara.
 
 Os plugins oficiais moram em [`official/`](official), neste repositório: depois do merge, o **Oficiais** monta a versão nova a partir do commit, assina com a chave da curadoria e põe no índice.
 
+Uma organização pode ter o próprio **índice privado** neste layout: `vvpost plugin index init` cria, com o CI que chama o workflow reutilizável [`indice-privado.yml`](.github/workflows/indice-privado.yml), e `vvpost plugin index mirror <id>` copia para ele as versões aprovadas da Comunidade, com as assinaturas dos autores.
+
 ## Enviar um plugin
 
 Leia o [CONTRIBUTING.pt-BR.md](CONTRIBUTING.pt-BR.md). Em resumo: `vvpost plugin keygen`, `vvpost plugin build . --key <chave>` e um pull request com `plugins/<id>.json`, `owners/<id>.json` e a assinatura.
