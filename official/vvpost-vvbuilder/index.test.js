@@ -1,7 +1,9 @@
 // O lado do processo da página: aoVivo junta estado e filas numa resposta só, e método desconhecido falha com código.
-const { test } = require('node:test')
+const { test, beforeEach } = require('node:test')
 const assert = require('node:assert/strict')
 const plugin = require('./index.js')
+// Cada teste começa sem as leituras guardadas pelo anterior (o processo do plugin guarda por alguns segundos).
+beforeEach(() => { plugin._esquecer(); plugin._validade(0) })
 
 function ctx(respostas, method = 'aoVivo', params) {
   const urls = []
@@ -978,6 +980,16 @@ test('console: os Eventos mostram os últimos 200, filtram por passo e mostram o
   assert.equal(caixa(card).kids.length, 200)
 })
 
+test('chat.thread: execução que não existe mais (pilha apagada) vira uma conversa que diz isso, sem o erro 404', async () => {
+  const c = ctx({}, 'chat.thread', { id: 'job:5' })
+  const r = await plugin.pages.console.call(c)
+  assert.equal(r.title, 'Execução #5 não existe mais')
+  assert.deepEqual(r.actions, [])
+  assert.ok(!r.compose)
+  assert.match(r.messages[0].text, /apagada/)
+  assert.ok(!/HTTP_404/.test(JSON.stringify(r)))
+})
+
 // ---- Contas, cotas e regras de modelo ------------------------------------------------------------------------------
 
 test('contas: uma linha por conta com as cotas e o que bateu', async () => {
@@ -1041,4 +1053,30 @@ test('console: a aba Contas e regras monta as regras e as cotas e recusa o que f
   assert.deepEqual(cotasDoFormulario([{ conta: 'claude-code', janela: '7d', ate: '60 %', ao_bater: 'pular' }, { conta: '', ate: '' }, { conta: '*', janela: 'mes', ate: '30 USD', ao_bater: 'parar' }]),
     [{ conta: 'claude-code', janela: '7d', ate: '60 %', ao_bater: 'pular' }, { conta: '*', janela: 'mes', ate: '30 usd', ao_bater: 'parar' }])
   assert.throws(() => cotasDoFormulario([{ conta: 'x', ate: 'muito' }]), /Cota 1/)
+})
+
+test('leituras: o Explorador, o balão e a barra de status dividem as mesmas leituras por 5 s, e uma escrita esquece', async () => {
+  plugin._validade(1)
+  const respostas = {
+    '/api/state': { workers: [{ name: 'w', online: true }], agents: [] },
+    '/api/jobs/page': { rows: [], total: 0 },
+    '/api/conversas': []
+  }
+  const urls = []
+  const c = (method) => {
+    const x = ctx(respostas, method)
+    const send = x.http.send
+    x.http.send = (req) => { urls.push(req.method + ' ' + req.url.split('?')[0]); return send(req) }
+    return x
+  }
+  await plugin.pages.console.call(c('status'))
+  const primeira = urls.length
+  await plugin.pages.console.call(c('status'))
+  assert.equal(urls.length, primeira, 'a segunda volta dentro de 5 s não vai ao orquestrador')
+  // Uma escrita (send) esquece o que estava guardado.
+  await plugin.pages.console.call(c('chat.threads'))
+  const depois = urls.length
+  plugin._esquecer()
+  await plugin.pages.console.call(c('status'))
+  assert.ok(urls.length > depois)
 })
