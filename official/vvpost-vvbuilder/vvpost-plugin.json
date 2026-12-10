@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
-  "version": "0.19.1",
+  "version": "0.19.2",
   "description": "Liga o VVBuilder community ao VVPost e o instala: sobe o orquestrador e o worker no Docker ou no Rancher Desktop desta máquina com um clique; o chat das execuções no balão do canto (aprovar, pedir mudança, responder ao Planner), o diff da execução no painel Git antes de aprovar, com notas na linha que voltam ao Fixer, a esteira e as branches entregues no Explorador, regras e índice do código nos Documentos, \"Pedir ao VVBuilder\" no botão direito, o estado na barra de status, os cenários dos gates no Histórico (com o job e o link para o chat), a história de cada endpoint no Catálogo, os comandos `vvpost vvbuilder` na CLI e as ferramentas `vvbuilder_*` no MCP do VVPost (execuções, aprovar, pedir, status, contas, cotas, regras e simular) e o console com execuções, esteira ao vivo, projetos, uso, achados e a CLI de cada etapa (pela dificuldade, fixa ou pela cota, com o teto por execução), e contas e regras de modelo (as contas de cada CLI com os limites dos planos e as cotas da esteira, a chave de IA de uma conta ou de um cliente colada do cofre do VVPost, cifrada para cada worker, e a lista de regras de escolha de modelo com Simular), pelo conector vvbuilder do workspace.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
@@ -34,8 +34,8 @@
           "project": "vvbuilder-local",
           "compose": "setup/compose.yml",
           "images": [
-            "ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.19.0",
-            "ghcr.io/victorverdoodt/vvbuilder-worker:v0.19.0",
+            "ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.19.1",
+            "ghcr.io/victorverdoodt/vvbuilder-worker:v0.19.1",
             "pgvector/pgvector:pg16-trixie"
           ],
           "secrets": [
@@ -50,7 +50,7 @@
           },
           "socketGroup": {
             "variable": "DOCKER_GID",
-            "image": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.19.0"
+            "image": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.19.1"
           },
           "login": {
             "home": "WORKER_LOGIN_HOME",
