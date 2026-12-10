@@ -1,20 +1,47 @@
 {
   "compatibility": [
     {
-      "vvpost": "0.5.8-beta",
-      "channel": "next",
-      "checkedAt": "2026-12-09T04:26:11.344Z",
+      "vvpost": "0.5.18-beta",
+      "channel": "release",
+      "checkedAt": "2026-12-10T04:26:43.650Z",
       "results": {
-        "vvpost-extractor-contratos@2.2.1": "ok",
-        "vvpost-extractor-dotnet@2.2.1": "ok",
-        "vvpost-extractor-go@2.2.1": "ok",
-        "vvpost-extractor-iac@2.2.1": "ok",
-        "vvpost-extractor-java@2.2.1": "ok",
-        "vvpost-extractor-node@2.2.1": "ok",
-        "vvpost-extractor-php@2.2.1": "ok",
-        "vvpost-extractor-python@2.2.1": "ok",
-        "vvpost-extractor-ruby@2.2.1": "ok",
-        "vvpost-vvbuilder@0.6.1": "ok"
+        "vvpost-driver-mongodb@1.0.1": "ok",
+        "vvpost-driver-mysql@1.0.1": "ok",
+        "vvpost-driver-oracle@1.0.1": "ok",
+        "vvpost-driver-postgres@1.2.1": "ok",
+        "vvpost-driver-sqlserver@1.0.1": "ok",
+        "vvpost-extractor-contratos@2.3.0": "ok",
+        "vvpost-extractor-dotnet@2.3.0": "ok",
+        "vvpost-extractor-go@2.3.0": "ok",
+        "vvpost-extractor-iac@2.3.0": "ok",
+        "vvpost-extractor-java@2.3.0": "ok",
+        "vvpost-extractor-node@2.3.0": "ok",
+        "vvpost-extractor-php@2.3.0": "ok",
+        "vvpost-extractor-python@2.3.0": "ok",
+        "vvpost-extractor-ruby@2.3.0": "ok",
+        "vvpost-vvbuilder@0.19.2": "ok"
+      }
+    },
+    {
+      "vvpost": "0.5.18-beta",
+      "channel": "next",
+      "checkedAt": "2026-12-10T04:26:41.111Z",
+      "results": {
+        "vvpost-driver-mongodb@1.0.1": "ok",
+        "vvpost-driver-mysql@1.0.1": "ok",
+        "vvpost-driver-oracle@1.0.1": "ok",
+        "vvpost-driver-postgres@1.2.1": "ok",
+        "vvpost-driver-sqlserver@1.0.1": "ok",
+        "vvpost-extractor-contratos@2.3.0": "ok",
+        "vvpost-extractor-dotnet@2.3.0": "ok",
+        "vvpost-extractor-go@2.3.0": "ok",
+        "vvpost-extractor-iac@2.3.0": "ok",
+        "vvpost-extractor-java@2.3.0": "ok",
+        "vvpost-extractor-node@2.3.0": "ok",
+        "vvpost-extractor-php@2.3.0": "ok",
+        "vvpost-extractor-python@2.3.0": "ok",
+        "vvpost-extractor-ruby@2.3.0": "ok",
+        "vvpost-vvbuilder@0.19.2": "ok"
       }
     }
   ]
