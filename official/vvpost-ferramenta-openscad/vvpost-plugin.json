@@ -2,15 +2,40 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-openscad",
   "name": "Ferramenta OpenSCAD",
-  "version": "0.1.0",
-  "description": "OpenSCAD sem tela no worker do VVBuilder, com o vv-scad: parâmetros, peças e âncoras do modelo em JSON, uma malha por peça e estado, conferência da malha e vista em PNG. Não sabe de domínio: os kits (prototipagem, gamedev) o usam pela regra deles.",
+  "version": "0.2.0",
+  "description": "OpenSCAD no VVPost: abre e cria os .scad do projeto num editor com a prévia 3D, os parâmetros e as peças, gerada pelo OpenSCAD fixado no Docker da máquina; e o vv-scad no worker do VVBuilder (parâmetros, peças e âncoras em JSON, uma malha por peça, conferência da malha e vista em PNG). Não sabe de domínio: os kits (prototipagem, gamedev) o usam pela regra deles.",
   "author": "VVPost",
   "main": "index.js",
   "apiVersion": 1,
   "engines": {
-    "vvpost": ">=0.5.22-beta"
+    "vvpost": ">=0.5.28-beta"
   },
   "contributes": {
+    "pages": [
+      {
+        "id": "editor",
+        "title": "OpenSCAD",
+        "description": "Editor de .scad com a prévia 3D, os parâmetros e as peças.",
+        "file": "ui/editor.html",
+        "editor": {
+          "extensions": [
+            ".scad"
+          ],
+          "newFile": {
+            "label": "Modelo OpenSCAD",
+            "template": "// Modelo paramétrico (convenção do vv-scad): os parâmetros no topo, uma parte por if, âncoras com echo.\nlargura = 40;\naltura = 20;\nespessura = 2;\n\nparte = \"base\";\n\necho(\"vv:param\", \"largura\", largura);\necho(\"vv:param\", \"altura\", altura);\necho(\"vv:param\", \"espessura\", espessura);\necho(\"vv:parte\", \"base\");\necho(\"vv:parte\", \"tampa\");\necho(\"vv:ancora\", \"centro\", [largura / 2, altura / 2, espessura]);\n\nif (parte == \"base\") cube([largura, altura, espessura]);\nif (parte == \"tampa\") translate([0, 0, espessura + 5]) cube([largura, altura, espessura]);\n"
+          }
+        }
+      }
+    ],
+    "tools": [
+      {
+        "id": "openscad",
+        "dockerfile": "kits/openscad/Dockerfile.ferramenta",
+        "description": "OpenSCAD e vv-scad, sem rede",
+        "timeoutMs": 300000
+      }
+    ],
     "kits": {
       "plugin": "vvpost-vvbuilder",
       "folder": "kits"

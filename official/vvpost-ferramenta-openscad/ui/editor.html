@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>OpenSCAD</title>
+<style>
+:root {
+  --bg: var(--vvpost-surface, #fff); --panel: var(--vvpost-panel, #f6f7f9); --fg: var(--vvpost-fg, #1d1f24);
+  --muted: var(--vvpost-muted, #626a76); --border: var(--vvpost-border, #dde1e6); --accent: var(--vvpost-accent, #2f6fde);
+  --danger: var(--vvpost-danger, #c8321e); --success: var(--vvpost-success, #2e7d4f);
+  --mono: var(--vvpost-font-mono, ui-monospace, monospace); --r: var(--vvpost-radius-control, 6px);
+}
+* { box-sizing: border-box }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.45 var(--vvpost-font-sans, system-ui, sans-serif) }
+#app { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.2fr); grid-template-rows: auto 1fr auto; height: 100% }
+header { grid-column: 1 / 3; display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--border) }
+header .file { font-family: var(--mono); color: var(--muted); margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+button, select, input { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r); padding: 3px 9px }
+button { cursor: pointer } button:hover { border-color: var(--accent) } button.primary { background: var(--accent); color: #fff; border-color: var(--accent) }
+button:disabled { opacity: .5; cursor: default }
+#code { grid-row: 2 / 4; width: 100%; height: 100%; resize: none; border: 0; border-right: 1px solid var(--border); padding: 10px 12px; font: 12.5px/1.5 var(--mono); background: var(--panel); color: var(--fg); outline: none; tab-size: 2; white-space: pre }
+#view { position: relative; min-height: 0 }
+canvas { width: 100%; height: 100%; display: block; cursor: grab }
+#status { position: absolute; left: 10px; bottom: 8px; right: 10px; color: var(--muted); font-size: 12px; pointer-events: none; white-space: pre-wrap }
+#status.erro { color: var(--danger) }
+#params { border-top: 1px solid var(--border); padding: 8px 10px; max-height: 40vh; overflow: auto }
+#params h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
+#params .grid { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center }
+#params label { font-family: var(--mono); font-size: 12px }
+#params input[type=number], #params input[type=text] { width: 100% }
+#params .acoes { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap }
+.dirty::after { content: " •"; color: var(--accent) }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="file" id="file">…</span>
+    <select id="parte" title="Peça"><option value="">Todas as peças</option></select>
+    <button id="render" class="primary" title="Ctrl+Enter">Prévia</button>
+    <button id="save" title="Ctrl+S">Salvar</button>
+  </header>
+  <textarea id="code" spellcheck="false" aria-label="Código OpenSCAD"></textarea>
+  <div id="view"><canvas id="gl"></canvas><div id="status"></div></div>
+  <section id="params" hidden>
+    <h3>Parâmetros</h3>
+    <div class="grid" id="grid"></div>
+    <div class="acoes">
+      <button id="aplicar">Testar valores</button>
+      <button id="gravar">Gravar no arquivo</button>
+      <button id="voltar">Valores do arquivo</button>
+    </div>
+  </section>
+</div>
+<script>
+'use strict'
+const $ = (id) => document.getElementById(id)
+const state = { file: null, version: undefined, saved: '', params: {}, overrides: {}, parts: [] }
+const status = (text, erro) => { $('status').textContent = text || ''; $('status').className = erro ? 'erro' : '' }
+const dirty = () => $('code').value !== state.saved
+const mark = () => $('file').classList.toggle('dirty', dirty())
+
+// ---------- arquivo ----------
+async function abrir() {
+  const ctx = vvpost.context()
+  state.file = ctx.file
+  $('file').textContent = ctx.file || 'abra um arquivo .scad pelo Explorador'
+  if (!ctx.file) return
+  const r = await vvpost.file.read()
+  state.version = r.version
+  state.saved = r.text
+  $('code').value = r.text
+  mark()
+  await prever()
+}
+async function salvar() {
+  const r = await vvpost.file.write($('code').value, state.version)
+  state.version = r.version
+  state.saved = $('code').value
+  mark()
+  status('Salvo.')
+}
+
+// ---------- parâmetros ----------
+function campos(params) {
+  const grid = $('grid')
+  grid.textContent = ''
+  for (const [nome, valor] of Object.entries(params)) {
+    const label = document.createElement('label')
+    label.textContent = nome
+    label.htmlFor = 'p-' + nome
+    let input
+    if (typeof valor === 'boolean') {
+      input = document.createElement('input')
+      input.type = 'checkbox'
+      input.checked = nome in state.overrides ? !!state.overrides[nome] : valor
+    } else {
+      input = document.createElement('input')
+      input.type = typeof valor === 'number' ? 'number' : 'text'
+      if (typeof valor === 'number') input.step = 'any'
+      input.value = nome in state.overrides ? state.overrides[nome] : typeof valor === 'string' ? valor : JSON.stringify(valor)
+    }
+    input.id = 'p-' + nome
+    input.dataset.nome = nome
+    input.dataset.tipo = typeof valor
+    grid.append(label, input)
+  }
+  $('params').hidden = !Object.keys(params).length
+}
+function lidos() {
+  const out = {}
+  for (const el of $('grid').querySelectorAll('input')) {
+    const nome = el.dataset.nome
+    const original = state.params[nome]
+    let v
+    if (el.dataset.tipo === 'boolean') v = el.checked
+    else if (el.dataset.tipo === 'number') v = Number(el.value)
+    else if (el.dataset.tipo === 'string') v = el.value
+    else { try { v = JSON.parse(el.value) } catch { v = el.value } }
+    if (JSON.stringify(v) !== JSON.stringify(original)) out[nome] = v
+  }
+  return out
+}
+const literal = (v) => (typeof v === 'string' ? JSON.stringify(v) : typeof v === 'object' ? JSON.stringify(v) : String(v))
+/** Troca o valor das atribuições de topo (nome = valor;) no texto, preservando o resto da linha. */
+function gravarValores(texto, valores) {
+  let out = texto
+  for (const [nome, v] of Object.entries(valores)) {
+    const re = new RegExp('^(\\s*' + nome + '\\s*=\\s*)([^;]*)(;)', 'm')
+    out = out.replace(re, (_m, a, _b, c) => a + literal(v) + c)
+  }
+  return out
+}
+
+// ---------- prévia ----------
+let busy = false
+async function prever() {
+  if (busy || !state.file) return
+  busy = true
+  $('render').disabled = true
+  status('Gerando a malha no OpenSCAD…')
+  const t0 = performance.now()
+  try {
+    const base = { file: state.file, overrides: state.overrides, parte: $('parte').value || undefined }
+    const source = dirty() ? { source: $('code').value } : {}
+    // Os valores do arquivo (sem os de teste): o painel compara com eles para saber o que mudou.
+    const info = await vvpost.call('params', { file: state.file, ...source })
+    state.params = info.params
+    if (JSON.stringify(info.partes) !== JSON.stringify(state.parts)) {
+      state.parts = info.partes || []
+      const sel = $('parte'), atual = sel.value
+      sel.length = 1
+      for (const p of state.parts) sel.add(new Option(p, p))
+      sel.value = state.parts.includes(atual) ? atual : ''
+    }
+    campos(info.params)
+    const r = await vvpost.call('render', { ...base, ...source })
+    viewer.show(r.malhas.map((m) => ({ nome: m.parte, tri: stl(m.stl) })))
+    const n = r.malhas.length
+    const avisos = (r.avisos || []).length ? '\n' + r.avisos.join('\n') : ''
+    status(`${n} ${n === 1 ? 'malha' : 'malhas'} em ${((performance.now() - t0) / 1000).toFixed(1)} s · arraste para girar, roda para aproximar` + avisos)
+  } catch (e) {
+    status(e.message || String(e), true)
+  } finally {
+    busy = false
+    $('render').disabled = false
+  }
+}
+
+/** STL (binário ou texto, em base64) → triângulos em Float32Array [x,y,z × 3 por triângulo]. */
+function stl(b64) {
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+  const head = new TextDecoder().decode(bin.subarray(0, 5))
+  const dv = new DataView(bin.buffer)
+  const n = bin.length >= 84 ? dv.getUint32(80, true) : 0
+  if (!(head === 'solid' && 84 + n * 50 !== bin.length)) {
+    const out = new Float32Array(n * 9)
+    for (let i = 0; i < n; i++) for (let j = 0; j < 9; j++) out[i * 9 + j] = dv.getFloat32(84 + i * 50 + 12 + j * 4, true)
+    return out
+  }
+  const nums = []
+  for (const m of new TextDecoder().decode(bin).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) nums.push(+m[1], +m[2], +m[3])
+  return new Float32Array(nums)
+}
+
+// ---------- visualizador WebGL ----------
+const CORES = [[0.89, 0.44, 0.16], [0.25, 0.45, 0.70], [0.33, 0.55, 0.33], [0.62, 0.42, 0.68], [0.80, 0.68, 0.22], [0.45, 0.50, 0.55]]
+const viewer = (() => {
+  const canvas = $('gl')
+  const gl = canvas.getContext('webgl', { antialias: true })
+  if (!gl) { status('Este computador não tem WebGL para a prévia.', true); return { show() {} } }
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s }
+  const prog = gl.createProgram()
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec3 p;attribute vec3 n;uniform mat4 m;varying vec3 vn;void main(){vn=n;gl_Position=m*vec4(p,1.);}'))
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec3 vn;uniform vec3 c;uniform vec3 l;void main(){float d=abs(dot(normalize(vn),l));gl_FragColor=vec4(c*(.35+.65*d),1.);}'))
+  gl.linkProgram(prog)
+  gl.useProgram(prog)
+  const loc = { p: gl.getAttribLocation(prog, 'p'), n: gl.getAttribLocation(prog, 'n'), m: gl.getUniformLocation(prog, 'm'), c: gl.getUniformLocation(prog, 'c'), l: gl.getUniformLocation(prog, 'l') }
+  let meshes = [], centro = [0, 0, 0], raio = 50, zoom = 1
+  const cam = { yaw: -0.7, pitch: 0.55 }
+  function normais(tri) {
+    const n = new Float32Array(tri.length)
+    for (let i = 0; i < tri.length; i += 9) {
+      const ax = tri[i + 3] - tri[i], ay = tri[i + 4] - tri[i + 1], az = tri[i + 5] - tri[i + 2]
+      const bx = tri[i + 6] - tri[i], by = tri[i + 7] - tri[i + 1], bz = tri[i + 8] - tri[i + 2]
+      let x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx
+      const len = Math.hypot(x, y, z) || 1
+      x /= len; y /= len; z /= len
+      for (let k = 0; k < 3; k++) { n[i + k * 3] = x; n[i + k * 3 + 1] = y; n[i + k * 3 + 2] = z }
+    }
+    return n
+  }
+  function show(list) {
+    for (const m of meshes) { gl.deleteBuffer(m.pb); gl.deleteBuffer(m.nb) }
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]
+    meshes = list.map((m, i) => {
+      for (let k = 0; k < m.tri.length; k += 3) for (let a = 0; a < 3; a++) { min[a] = Math.min(min[a], m.tri[k + a]); max[a] = Math.max(max[a], m.tri[k + a]) }
+      const pb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, m.tri, gl.STATIC_DRAW)
+      const nb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, nb); gl.bufferData(gl.ARRAY_BUFFER, normais(m.tri), gl.STATIC_DRAW)
+      return { pb, nb, count: m.tri.length / 3, cor: CORES[i % CORES.length] }
+    })
+    if (isFinite(min[0])) {
+      centro = [0, 1, 2].map((a) => (min[a] + max[a]) / 2)
+      raio = Math.max(1, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2)
+    }
+    draw()
+  }
+  function mul(a, b) { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s } return o }
+  function draw() {
+    const w = canvas.clientWidth * devicePixelRatio, h = canvas.clientHeight * devicePixelRatio
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+    gl.viewport(0, 0, w, h)
+    const bg = getComputedStyle(document.body).backgroundColor.match(/\d+/g) || [255, 255, 255]
+    gl.clearColor(bg[0] / 255, bg[1] / 255, bg[2] / 255, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    gl.enable(gl.DEPTH_TEST)
+    const dist = raio * 2.8 * zoom
+    const eye = [centro[0] + dist * Math.cos(cam.pitch) * Math.cos(cam.yaw), centro[1] + dist * Math.cos(cam.pitch) * Math.sin(cam.yaw), centro[2] + dist * Math.sin(cam.pitch)]
+    // lookAt com Z para cima (como no OpenSCAD)
+    const f = [centro[0] - eye[0], centro[1] - eye[1], centro[2] - eye[2]], fl = Math.hypot(...f); f[0] /= fl; f[1] /= fl; f[2] /= fl
+    let s = [f[1] * 1 - f[2] * 0, f[2] * 0 - f[0] * 1, 0]; const sl = Math.hypot(...s) || 1; s = s.map((x) => x / sl)
+    const u = [s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]]
+    const view = new Float32Array([s[0], u[0], -f[0], 0, s[1], u[1], -f[1], 0, s[2], u[2], -f[2], 0, -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]), -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]), f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2], 1])
+    const near = dist / 100, far = dist * 10, t = 1 / Math.tan(0.4), asp = w / h
+    const proj = new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0])
+    gl.uniformMatrix4fv(loc.m, false, mul(proj, view))
+    const l = [-f[0] + u[0] * 0.5, -f[1] + u[1] * 0.5, -f[2] + u[2] * 0.5], ll = Math.hypot(...l)
+    gl.uniform3f(loc.l, l[0] / ll, l[1] / ll, l[2] / ll)
+    for (const m of meshes) {
+      gl.uniform3f(loc.c, ...m.cor)
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.pb); gl.enableVertexAttribArray(loc.p); gl.vertexAttribPointer(loc.p, 3, gl.FLOAT, false, 0, 0)
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.nb); gl.enableVertexAttribArray(loc.n); gl.vertexAttribPointer(loc.n, 3, gl.FLOAT, false, 0, 0)
+      gl.drawArrays(gl.TRIANGLES, 0, m.count)
+    }
+  }
+  let drag = null
+  canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId) })
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return
+    cam.yaw -= (e.clientX - drag.x) * 0.01
+    cam.pitch = Math.max(-1.5, Math.min(1.5, cam.pitch + (e.clientY - drag.y) * 0.01))
+    drag = { x: e.clientX, y: e.clientY }
+    draw()
+  })
+  canvas.addEventListener('pointerup', () => (drag = null))
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom = Math.max(0.1, Math.min(10, zoom * Math.exp(e.deltaY * 0.001))); draw() }, { passive: false })
+  new ResizeObserver(draw).observe(canvas)
+  return { show }
+})()
+
+// ---------- ligações ----------
+$('code').addEventListener('input', mark)
+$('code').addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') { e.preventDefault(); document.execCommand('insertText', false, '  ') }
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); salvar().catch((err) => status(err.message, true)) }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); prever() }
+})
+$('save').onclick = () => salvar().catch((err) => status(err.message, true))
+$('render').onclick = prever
+$('parte').onchange = prever
+$('aplicar').onclick = () => { state.overrides = lidos(); prever() }
+$('voltar').onclick = () => { state.overrides = {}; prever() }
+$('gravar').onclick = async () => {
+  const valores = lidos()
+  if (!Object.keys(valores).length) return status('Nenhum valor diferente do arquivo.')
+  $('code').value = gravarValores($('code').value, valores)
+  state.overrides = {}
+  mark()
+  try { await salvar(); await prever() } catch (err) { status(err.message, true) }
+}
+vvpost.onContext(() => {})
+abrir().catch((e) => status(e.message || String(e), true))
+</script>
+</body>
+</html>

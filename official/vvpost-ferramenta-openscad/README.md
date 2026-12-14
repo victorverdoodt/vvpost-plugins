@@ -3,6 +3,29 @@
 O OpenSCAD sem tela no worker do VVBuilder, com o `vv-scad`, que devolve tudo em JSON para o agente e para os kits. É
 uma **ferramenta**: não sabe de domínio. Kits como o de prototipagem e o de gamedev a usam pela regra deles.
 
+## Editor de `.scad` no VVPost
+
+A partir do VVPost 0.5.28-beta, os arquivos `.scad` do projeto abrem num editor próprio quando você clica neles no
+Explorador:
+
+- O código fica à esquerda e a prévia 3D à direita: arraste para girar e use a roda para aproximar. Cada peça tem uma
+  cor.
+- **Prévia** (Ctrl+Enter) gera a malha no OpenSCAD fixado deste plugin, no Docker da máquina e sem rede. O texto ainda
+  não salvo também entra, e os `include`/`use` acham os arquivos ao lado.
+- O painel **Parâmetros** traz os `vv:param` do modelo:
+  - **Testar valores** regera só a prévia;
+  - **Gravar no arquivo** troca as atribuições no código e salva;
+  - **Valores do arquivo** volta aos valores do arquivo.
+- O seletor de peças mostra uma `vv:parte` por vez ou todas.
+- **Salvar** (Ctrl+S) grava pelo mesmo caminho do editor de texto. **Abrir como texto**, na barra da aba, volta ao
+  editor de sempre.
+- **Novo arquivo** com o nome terminando em `.scad` já nasce na convenção abaixo.
+
+Na primeira prévia, o VVPost monta a imagem `kits/openscad/Dockerfile.ferramenta` nesta máquina, o que leva alguns
+minutos. As seguintes levam segundos.
+
+## No worker do VVBuilder
+
 Com o plugin instalado, a aba **Instalação** do VVBuilder no VVPost oferece a camada `openscad`. Marcada, a próxima
 subida a monta sobre a imagem do worker. Pelo terminal: `vvpost vvbuilder containers kits --use openscad`.
 
