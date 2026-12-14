@@ -1,0 +1,949 @@
+#!/usr/bin/env python3
+"""vv-aero: AeroSandbox e NeuralFoil sem tela, com saída em JSON para o agente e para os kits.
+
+Aerodinâmica de baixa fidelidade, rápida, para o projeto de asas, aeromodelos e drones: a polar de um perfil pelo
+NeuralFoil, a polar e a estabilidade do avião inteiro pelo AeroBuildup (ou pelo VLM), o ponto de operação de motor e
+hélice pelo Ct e Cp, e o STL do avião para conferir no CFD (vv-foam, da ferramenta OpenFOAM).
+
+O avião é um JSON (superfícies por seções, fuselagens, cg e massa) escrito à mão ou gerado de um modelo com
+"vv-aero novo". Os modelos ficam em VV_AERO_MODELOS (padrão /opt/vv-aero/modelos), um por pasta com modelo.json; os
+perfis em .dat em VV_AERO_PERFIS (padrão /opt/vv-aero/perfis). O "convencional" vem com a ferramenta, e os kits
+acrescentam modelos e perfis nas mesmas pastas (pontos de extensão "modelos" e "perfis").
+
+Comandos (todos escrevem JSON no stdout; erro sai com o código 1 e {"erro", "dica"}):
+
+    vv-aero versao
+    vv-aero modelos
+    vv-aero perfis       [--busca texto]
+    vv-aero perfil       <nome|arquivo.dat> --re 2e5[,4e5] [--alfas -4:16:1] [--mach 0] [--ncrit 9] [--saida pasta]
+    vv-aero novo         <aviao.json> [--modelo convencional] [-p nome=valor ...]
+    vv-aero aviao        <aviao.json> [--velocidade 12] [--alfas -4:16:1] [--metodo aerobuildup|vlm] [--saida pasta]
+    vv-aero estabilidade <aviao.json> [--velocidade 12] [--alfa 2|trim]
+    vv-aero stl          <aviao.json> --saida aviao.stl [--escala 1000]
+    vv-aero propulsao    <propulsao.json> [--velocidades 0,5,10] [--acelerador 1] [--tracao 3.5]
+
+Eixos (os do AeroSandbox): x do nariz para a cauda, y para a direita, z para cima, em metros. São os mesmos do modelo
+"externo" do vv-foam (o vento vem de -x), então o STL vai para o CFD sem girar. Coeficientes: CL para cima, CD na
+direção do vento, Cm de arfagem (nariz para cima positivo) em torno do cg; derivadas por radiano.
+"""
+import argparse
+import ast
+import contextlib
+import json
+import math
+import os
+import re
+import struct
+import sys
+
+MODELOS = os.environ.get("VV_AERO_MODELOS", "/opt/vv-aero/modelos")
+PERFIS = os.environ.get("VV_AERO_PERFIS", "/opt/vv-aero/perfis")
+G = 9.80665
+CHAVE = re.compile(r"\{\{(.+?)\}\}")
+
+
+class Falha(Exception):
+    def __init__(self, erro, dica=None, **extra):
+        super().__init__(erro)
+        self.erro, self.dica, self.extra = erro, dica, extra
+
+
+def saida(obj):
+    json.dump(obj, sys.stdout, ensure_ascii=False, indent=1, default=numero_json)
+    sys.stdout.write("\n")
+
+
+def numero_json(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def r(v, casas=5):
+    """Arredonda para o JSON: float comum, sem NaN (vira null)."""
+    if v is None:
+        return None
+    v = escalar(v)
+    if math.isnan(v) or math.isinf(v):
+        return None
+    return round(v, casas) if abs(v) >= 1e-3 or v == 0 else float(f"{v:.4g}")
+
+
+def escalar(v):
+    """float de um número, de um array de um elemento ou de um DM do casadi."""
+    try:
+        return float(v)
+    except TypeError:
+        import numpy as np
+        a = np.asarray(v, float).ravel()
+        if a.size != 1:
+            raise
+        return float(a[0])
+
+
+def lista(vs, casas=5):
+    return [r(v, casas) for v in vs]
+
+
+def asb():
+    """Importa o AeroSandbox só quando um comando precisa (versao, modelos e perfis respondem rápido)."""
+    try:
+        import aerosandbox
+        import aerosandbox.numpy
+    except ImportError:
+        raise Falha("AeroSandbox não encontrado", "a camada aero instala em /opt/vv-aero/venv; rode pelo vv-aero da camada")
+    return aerosandbox
+
+
+# --------------------------------------------------------------------------------------------- argumentos
+def faixa(texto, nome="--alfas"):
+    """-4:14:1 (de, até, passo, com o fim incluído) ou -4,0,4,8."""
+    try:
+        if ":" in texto:
+            partes = [float(x) for x in texto.split(":")]
+            if len(partes) == 2:
+                partes.append(1.0)
+            ini, fim, passo = partes
+            if passo <= 0 or fim < ini:
+                raise ValueError
+            n = int(math.floor((fim - ini) / passo + 1e-9)) + 1
+            if n > 2000:
+                raise Falha(f"{nome} tem pontos demais ({n})", "use um passo maior")
+            return [round(ini + i * passo, 6) for i in range(n)]
+        vs = [float(x) for x in texto.split(",") if x.strip()]
+        if not vs:
+            raise ValueError
+        return vs
+    except ValueError:
+        raise Falha(f"{nome} inválido: {texto}", f"use de:até:passo ({nome} -4:14:1) ou uma lista ({nome} -4,0,4,8)")
+
+
+def valor(texto):
+    try:
+        return float(texto)
+    except ValueError:
+        return texto
+
+
+def ler_params(itens):
+    params = {}
+    for item in itens or []:
+        if "=" not in item:
+            raise Falha(f"parâmetro sem valor: {item}", "use -p nome=valor")
+        k, v = item.split("=", 1)
+        params[k.strip()] = valor(v.strip())
+    return params
+
+
+def ler_json(caminho, oque):
+    if not os.path.isfile(caminho):
+        raise Falha(f"{oque} não encontrado: {caminho}", "confira o caminho (relativo à pasta em que o comando roda)")
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as e:
+        raise Falha(f"{oque} não é um JSON válido: {e}", f"corrija {caminho} na linha {e.lineno}")
+
+
+# --------------------------------------------------------------------------------------------- perfis
+def perfis_da_base():
+    import aerosandbox.geometry.airfoil as A
+    pasta = os.path.join(os.path.dirname(A.__file__), "airfoil_database")
+    return sorted(os.path.splitext(n)[0] for n in os.listdir(pasta) if n.endswith(".dat"))
+
+
+def perfis_de_kits():
+    if not os.path.isdir(PERFIS):
+        return []
+    return sorted(os.path.splitext(n)[0] for n in os.listdir(PERFIS) if n.lower().endswith(".dat"))
+
+
+_perfis = {}
+
+
+def perfil(spec, base="."):
+    """Um perfil por nome (NACA de 4 dígitos, a base do UIUC que vem no AeroSandbox ou um .dat de um kit) ou por
+    arquivo .dat (Selig ou Lednicer), relativo à pasta do avião."""
+    a = asb()
+    spec = str(spec).strip()
+    chave = (spec, os.path.abspath(base))
+    if chave in _perfis:
+        return _perfis[chave]
+    arquivo = None
+    for c in (spec, os.path.join(base, spec), os.path.join(PERFIS, spec), os.path.join(PERFIS, spec + ".dat")):
+        if os.path.isfile(c):
+            arquivo = c
+            break
+    if arquivo:
+        try:
+            af = a.Airfoil(name=os.path.splitext(os.path.basename(arquivo))[0], coordinates=arquivo)
+        except Exception as e:
+            raise Falha(f"não consegui ler o perfil {arquivo}: {e}", "o .dat precisa ter as coordenadas x y, Selig ou Lednicer")
+    else:
+        with contextlib.redirect_stderr(open(os.devnull, "w")):
+            af = a.Airfoil(name=spec)
+    if af.coordinates is None or len(af.coordinates) < 10:
+        raise Falha(f"perfil desconhecido: {spec}",
+                    "use naca + 4 dígitos (naca2412), um nome da base (vv-aero perfis --busca clark) ou um arquivo .dat")
+    _perfis[chave] = af
+    return af
+
+
+def geometria_perfil(af):
+    import aerosandbox.numpy as np
+    xs = np.linspace(0.01, 0.99, 99)
+    esp = af.local_thickness(x_over_c=xs)
+    arq = af.local_camber(x_over_c=xs)
+    i, j = int(np.argmax(esp)), int(np.argmax(np.abs(arq)))
+    return {"nome": af.name, "espessura": r(esp[i]), "x_espessura": r(xs[i], 3), "arqueamento": r(arq[j]),
+            "x_arqueamento": r(xs[j], 3), "pontos": len(af.coordinates)}
+
+
+# --------------------------------------------------------------------------------------------- curvas
+def ajuste_linear(xs, ys, de, ate):
+    """Reta pelos pontos com x entre de e até; sem pontos suficientes, pelos dois primeiros terços da curva."""
+    import numpy as np
+    xs, ys = np.asarray(xs, float), np.asarray(ys, float)
+    m = (xs >= de) & (xs <= ate)
+    if m.sum() < 2:
+        m = np.zeros_like(xs, bool)
+        m[: max(2, int(len(xs) * 2 / 3))] = True
+    if m.sum() < 2:
+        return None, None
+    a, b = np.polyfit(xs[m], ys[m], 1)
+    return float(a), float(b)
+
+
+def cruzamento(xs, ys, alvo=0.0):
+    """Primeiro x em que ys cruza o alvo (interpolação linear), ou None."""
+    for i in range(len(xs) - 1):
+        y0, y1 = ys[i] - alvo, ys[i + 1] - alvo
+        if y0 == 0:
+            return float(xs[i])
+        if y0 * y1 < 0:
+            return float(xs[i] + (xs[i + 1] - xs[i]) * y0 / (y0 - y1))
+    return None
+
+
+def interp(x, xs, ys):
+    import numpy as np
+    return float(np.interp(x, xs, ys))
+
+
+def maximo(alfas, ys, avisos, oque):
+    import numpy as np
+    i = int(np.argmax(ys))
+    if i == len(ys) - 1:
+        avisos.append(f"{oque} ainda sobe no último alfa ({alfas[-1]}°): o máximo está fora da faixa; aumente o alfa final")
+    return i
+
+
+# --------------------------------------------------------------------------------------------- perfil (NeuralFoil)
+def polar_perfil(af, alfas, re, mach, ncrit, xtr_sup, xtr_inf, tamanho):
+    import numpy as np
+    a = np.array(alfas, float)
+    res = af.get_aero_from_neuralfoil(alpha=a, Re=re, mach=mach, n_crit=ncrit, xtr_upper=xtr_sup, xtr_lower=xtr_inf,
+                                      model_size=tamanho)
+    cl, cd, cm = (np.asarray(res[k], float) * np.ones_like(a) for k in ("CL", "CD", "CM"))
+    conf = np.asarray(res["analysis_confidence"], float) * np.ones_like(a)
+    ld = cl / cd
+    avisos = []
+    imax = maximo(alfas, cl, avisos, "Cl")
+    ild = int(np.argmax(ld))
+    icd = int(np.argmin(cd))
+    linear_ate = min(6.0, alfas[imax] - 2)
+    cla, b = ajuste_linear(a, cl, -2.0, linear_ate)
+    baixa = [alfas[i] for i in range(len(a)) if conf[i] < 0.5]
+    if baixa:
+        avisos.append(f"confiança do NeuralFoil abaixo de 0,5 em alfa {', '.join(f'{x:g}' for x in baixa)}: "
+                      "ali o resultado é só indicativo (perto ou além do estol, ou perfil fora do treino)")
+    return {
+        "re": r(re, 0), "mach": mach, "ncrit": ncrit,
+        "alfa": lista(a, 3), "Cl": lista(cl), "Cd": lista(cd, 6), "Cm": lista(cm), "Cl_Cd": lista(ld, 2),
+        "transicao_sup": lista(np.asarray(res["Top_Xtr"]) * np.ones_like(a), 3),
+        "transicao_inf": lista(np.asarray(res["Bot_Xtr"]) * np.ones_like(a), 3),
+        "confianca": lista(conf, 3),
+        "resumo": {
+            "Cl_max": r(cl[imax]), "alfa_Cl_max": r(a[imax], 3),
+            "Cl_alfa_por_grau": r(cla), "alfa_Cl0": r(-b / cla, 3) if cla else None,
+            "Cd_min": r(cd[icd], 6), "alfa_Cd_min": r(a[icd], 3),
+            "Cl_Cd_max": r(ld[ild], 2), "alfa_Cl_Cd_max": r(a[ild], 3), "Cl_no_Cl_Cd_max": r(cl[ild]),
+            "Cm0": r(interp(0.0, a, cm)) if a[0] <= 0 <= a[-1] else None,
+            "confianca_min": r(conf.min(), 3),
+        },
+        "avisos": avisos,
+    }
+
+
+def grafico_perfil(polares, titulo, arquivo):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(2, 2, figsize=(11, 8), dpi=110)
+    for p in polares:
+        rot = f"Re {p['re']:.3g}"
+        ax[0][0].plot(p["alfa"], p["Cl"], ".-", label=rot)
+        ax[0][1].plot(p["Cd"], p["Cl"], ".-", label=rot)
+        ax[1][0].plot(p["alfa"], p["Cl_Cd"], ".-", label=rot)
+        ax[1][1].plot(p["alfa"], p["Cm"], ".-", label=rot)
+    for a_, (x, y) in zip(ax.flat, [("alfa (°)", "Cl"), ("Cd", "Cl"), ("alfa (°)", "Cl/Cd"), ("alfa (°)", "Cm c/4")]):
+        a_.set_xlabel(x)
+        a_.set_ylabel(y)
+        a_.grid(alpha=0.3)
+        a_.legend(fontsize=8)
+    fig.suptitle(titulo)
+    fig.tight_layout()
+    fig.savefig(arquivo)
+    plt.close(fig)
+
+
+def cmd_perfil(a):
+    asb()
+    af = perfil(a.perfil)
+    alfas = faixa(a.alfas)
+    res_ = [float(x) for x in faixa(a.re, "--re")]
+    if any(x <= 0 for x in res_):
+        raise Falha("--re precisa ser positivo", "o Reynolds da corda: velocidade × corda / 1,5e-5 (ar a 20 °C)")
+    polares = [polar_perfil(af, alfas, re, a.mach, a.ncrit, a.xtr_sup, a.xtr_inf, a.tamanho) for re in res_]
+    out = {"perfil": geometria_perfil(af), "modelo_neuralfoil": a.tamanho}
+    if len(polares) == 1:
+        out.update(polares[0])
+    else:
+        out["polares"] = polares
+    if a.saida:
+        os.makedirs(a.saida, exist_ok=True)
+        out["imagem"] = os.path.abspath(os.path.join(a.saida, "perfil.png"))
+        grafico_perfil(polares, f"{af.name} (NeuralFoil {a.tamanho})", out["imagem"])
+        out["arquivo"] = os.path.abspath(os.path.join(a.saida, "perfil.json"))
+        with open(out["arquivo"], "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=1)
+    return out
+
+
+# --------------------------------------------------------------------------------------------- modelos de avião
+FUNCOES = {"sin": math.sin, "cos": math.cos, "tan": math.tan, "rad": math.radians, "graus": math.degrees,
+           "sqrt": math.sqrt, "min": min, "max": max, "abs": abs, "pi": math.pi}
+
+
+def avaliar(expr, valores, onde):
+    """Expressão do modelo: números, parâmetros, + - * / ** e as funções de FUNCOES. Nada além disso roda."""
+    try:
+        arvore = ast.parse(expr.strip(), mode="eval")
+    except SyntaxError:
+        raise Falha(f"expressão inválida em {onde}: {{{{{expr}}}}}", "use números, parâmetros, + - * / ** e sin cos tan rad sqrt min max abs")
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float, str)):
+            return n.value
+        if isinstance(n, ast.Name):
+            if n.id in valores:
+                return valores[n.id]
+            if n.id in FUNCOES:
+                return FUNCOES[n.id]
+            raise Falha(f"parâmetro desconhecido em {onde}: {n.id}", "declare-o em params do modelo.json")
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd)):
+            v = ev(n.operand)
+            return -v if isinstance(n.op, ast.USub) else +v
+        if isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow)):
+            x, y = ev(n.left), ev(n.right)
+            if isinstance(x, str) or isinstance(y, str):
+                raise Falha(f"conta com texto em {onde}: {{{{{expr}}}}}", "só parâmetros numéricos entram em conta")
+            return {ast.Add: lambda: x + y, ast.Sub: lambda: x - y, ast.Mult: lambda: x * y, ast.Div: lambda: x / y,
+                    ast.Pow: lambda: x ** y}[type(n.op)]()
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in FUNCOES and not n.keywords:
+            return FUNCOES[n.func.id](*[ev(x) for x in n.args])
+        raise Falha(f"expressão não permitida em {onde}: {{{{{expr}}}}}", "use números, parâmetros, + - * / ** e sin cos tan rad sqrt min max abs")
+
+    v = ev(arvore)
+    if callable(v):
+        raise Falha(f"expressão incompleta em {onde}: {{{{{expr}}}}}", "chame a função com os argumentos")
+    return v
+
+
+def preencher(no, valores, onde="aviao"):
+    if isinstance(no, dict):
+        return {k: preencher(v, valores, f"{onde}.{k}") for k, v in no.items()}
+    if isinstance(no, list):
+        return [preencher(v, valores, f"{onde}[{i}]") for i, v in enumerate(no)]
+    if isinstance(no, str):
+        m = CHAVE.fullmatch(no.strip())
+        if m:
+            v = avaliar(m.group(1), valores, onde)
+            return round(v, 9) if isinstance(v, float) else v
+        return CHAVE.sub(lambda m: str(avaliar(m.group(1), valores, onde)), no)
+    return no
+
+
+def modelos():
+    achados = {}
+    if os.path.isdir(MODELOS):
+        for nome in sorted(os.listdir(MODELOS)):
+            arq = os.path.join(MODELOS, nome, "modelo.json")
+            if os.path.isfile(arq):
+                with open(arq, encoding="utf-8") as f:
+                    m = json.load(f)
+                m["_pasta"] = os.path.dirname(arq)
+                achados[m.get("id", nome)] = m
+    return achados
+
+
+def cmd_novo(a):
+    todos = modelos()
+    if a.modelo not in todos:
+        raise Falha(f"modelo desconhecido: {a.modelo}", f"modelos: {', '.join(sorted(todos)) or 'nenhum'} (vv-aero modelos)")
+    m = todos[a.modelo]
+    params = ler_params(a.params)
+    decl = m.get("params", {})
+    sobra = sorted(set(params) - set(decl))
+    if sobra:
+        raise Falha(f"parâmetro que o modelo {a.modelo} não tem: {', '.join(sobra)}", f"parâmetros: {', '.join(decl)}")
+    valores = {k: v.get("padrao") for k, v in decl.items()}
+    valores.update(params)
+    aviao = preencher(m["aviao"], valores)
+    aviao.setdefault("modelo", {"id": a.modelo, "params": valores})
+    # Perfis citados pelo modelo que vêm na pasta dele: o avião gerado aponta para o arquivo.
+    for s in aviao.get("superficies", []):
+        for sec in s.get("secoes", []):
+            p = sec.get("perfil")
+            if isinstance(p, str) and os.path.isfile(os.path.join(m["_pasta"], p)):
+                sec["perfil"] = os.path.abspath(os.path.join(m["_pasta"], p))
+    pasta = os.path.dirname(os.path.abspath(a.aviao))
+    os.makedirs(pasta, exist_ok=True)
+    with open(a.aviao, "w", encoding="utf-8") as f:
+        json.dump(aviao, f, ensure_ascii=False, indent=1)
+    ap = montar(aviao, pasta)
+    return {"arquivo": os.path.abspath(a.aviao), "modelo": a.modelo, "params": valores, "referencias": referencias(ap, aviao)}
+
+
+# --------------------------------------------------------------------------------------------- avião
+def vetor3(v, onde):
+    if not (isinstance(v, (list, tuple)) and len(v) == 3 and all(isinstance(x, (int, float)) for x in v)):
+        raise Falha(f"{onde} precisa ser [x, y, z] em metros", f"recebido: {json.dumps(v, ensure_ascii=False)}")
+    return [float(x) for x in v]
+
+
+def positivo(v, onde):
+    if not isinstance(v, (int, float)) or v <= 0:
+        raise Falha(f"{onde} precisa ser um número positivo (metros)", f"recebido: {json.dumps(v, ensure_ascii=False)}")
+    return float(v)
+
+
+def montar(d, base="."):
+    """O avião do JSON: superficies (seções com bordaAtaque, corda, torcao e perfil), fuselagens (seções com centro e
+    raio, ou largura e altura), cg e, opcional, referencias (area, corda, envergadura) e massa."""
+    a = asb()
+    if not isinstance(d, dict) or not d.get("superficies"):
+        raise Falha("o avião precisa de superficies", "veja o formato em vv-aero modelos ou gere um com vv-aero novo")
+    asas = []
+    for i, s in enumerate(d["superficies"]):
+        onde = f"superficies[{i}] ({s.get('nome', 'sem nome')})"
+        secs = s.get("secoes") or []
+        if len(secs) < 2:
+            raise Falha(f"{onde} precisa de pelo menos duas seções", "a raiz e a ponta, cada uma com bordaAtaque, corda e perfil")
+        xsecs = []
+        for j, sec in enumerate(secs):
+            o = f"{onde}.secoes[{j}]"
+            xsecs.append(a.WingXSec(xyz_le=vetor3(sec.get("bordaAtaque"), f"{o}.bordaAtaque"),
+                                    chord=positivo(sec.get("corda"), f"{o}.corda"),
+                                    twist=float(sec.get("torcao", 0)),
+                                    airfoil=perfil(sec.get("perfil", "naca0012"), base)))
+        asas.append(a.Wing(name=s.get("nome", f"superficie {i}"), symmetric=bool(s.get("simetrica", True)), xsecs=xsecs))
+    fus = []
+    for i, fu in enumerate(d.get("fuselagens") or []):
+        onde = f"fuselagens[{i}] ({fu.get('nome', 'sem nome')})"
+        xs = []
+        for j, sec in enumerate(fu.get("secoes") or []):
+            o = f"{onde}.secoes[{j}]"
+            c = vetor3(sec.get("centro"), f"{o}.centro")
+            if "raio" in sec:
+                xs.append(a.FuselageXSec(xyz_c=c, radius=float(sec["raio"])))
+            else:
+                xs.append(a.FuselageXSec(xyz_c=c, width=float(sec.get("largura", 0)), height=float(sec.get("altura", 0)),
+                                         shape=float(sec.get("forma", 2))))
+        if len(xs) < 2:
+            raise Falha(f"{onde} precisa de pelo menos duas seções", "cada seção com centro e raio (ou largura e altura)")
+        fus.append(a.Fuselage(name=fu.get("nome", f"fuselagem {i}"), xsecs=xs))
+    ref = d.get("referencias") or {}
+    kw = {}
+    for k, nome in (("area", "s_ref"), ("corda", "c_ref"), ("envergadura", "b_ref")):
+        if ref.get(k) is not None:
+            kw[nome] = positivo(ref[k], f"referencias.{k}")
+    cg = vetor3(d.get("cg", [0, 0, 0]), "cg")
+    return a.Airplane(name=d.get("nome", "aviao"), xyz_ref=cg, wings=asas, fuselages=fus, **kw)
+
+
+def referencias(ap, d):
+    s, c, b = float(ap.s_ref), float(ap.c_ref), float(ap.b_ref)
+    out = {"area": r(s), "corda": r(c), "envergadura": r(b), "alongamento": r(b * b / s, 3),
+           "cg": lista(ap.xyz_ref, 4), "superficies": [w.name for w in ap.wings], "fuselagens": [f.name for f in ap.fuselages]}
+    m = d.get("massa")
+    if isinstance(m, (int, float)) and m > 0:
+        out["massa"] = r(m, 4)
+        out["peso_N"] = r(m * G, 3)
+        out["carga_alar_g_dm2"] = r(m * 1000 / (s * 100), 2)
+    return out
+
+
+def ler_aviao(caminho):
+    d = ler_json(caminho, "avião")
+    base = os.path.dirname(os.path.abspath(caminho))
+    return d, montar(d, base)
+
+
+def atmosfera(altitude):
+    a = asb()
+    return a.Atmosphere(altitude=altitude)
+
+
+def varrer(ap, alfas, velocidade, altitude, metodo):
+    """CL, CD, Cm, L, D em cada alfa. AeroBuildup (vetorizado, com perfis do NeuralFoil, fuselagem e estol) ou VLM
+    (linear, só as superfícies, CD só induzido)."""
+    a = asb()
+    import numpy as np
+    atm = atmosfera(altitude)
+    if metodo == "aerobuildup":
+        op = a.OperatingPoint(atmosphere=atm, velocity=velocidade, alpha=np.array(alfas, float), beta=0)
+        res = a.AeroBuildup(airplane=ap, op_point=op).run()
+        return {k: np.asarray(res[k], float) * np.ones(len(alfas)) for k in ("CL", "CD", "Cm", "L", "D")}
+    out = {k: [] for k in ("CL", "CD", "Cm", "L", "D")}
+    for al in alfas:
+        op = a.OperatingPoint(atmosphere=atm, velocity=velocidade, alpha=al, beta=0)
+        res = a.VortexLatticeMethod(airplane=ap, op_point=op, spanwise_resolution=8, chordwise_resolution=6).run()
+        for k in out:
+            out[k].append(float(res[k]))
+    return {k: np.asarray(v, float) for k, v in out.items()}
+
+
+def resumo_aviao(ap, d, alfas, c, velocidade, altitude, metodo, avisos):
+    import numpy as np
+    a = np.asarray(alfas, float)
+    rho = float(atmosfera(altitude).density())
+    s, cref = float(ap.s_ref), float(ap.c_ref)
+    ld = c["CL"] / c["CD"]
+    res = {}
+    if metodo == "aerobuildup":
+        imax = maximo(alfas, c["CL"], avisos, "CL")
+        res.update(CL_max=r(c["CL"][imax]), alfa_CL_max=r(a[imax], 3))
+        linear_ate = min(6.0, a[imax] - 2)
+        avisos.append("AeroBuildup: não modela o downwash da asa na empenagem e tende a dar margem estática maior que a real; "
+                      "confira a margem com --metodo vlm (e com o CFD)")
+    else:
+        imax = None
+        linear_ate = 6.0
+        avisos.append("VLM: sem estol nem arrasto de perfil (CD só induzido) e sem fuselagem; CL_max e L/D vêm do aerobuildup")
+    cla, b = ajuste_linear(a, c["CL"], -2.0, linear_ate)
+    cma, _ = ajuste_linear(a, c["Cm"], -2.0, linear_ate)
+    res.update(CL_alfa_por_grau=r(cla), alfa_CL0=r(-b / cla, 3) if cla else None, Cm_alfa_por_grau=r(cma))
+    if cla:
+        xcg = float(ap.xyz_ref[0])
+        xnp = xcg - cref * cma / cla
+        res.update(x_ponto_neutro=r(xnp, 4), margem_estatica=r((xnp - xcg) / cref, 4))
+        if cma > 0:
+            avisos.append("Cm_alfa positivo: o avião é instável em arfagem com este cg (o ponto neutro está à frente dele)")
+    at = cruzamento(list(a), list(c["Cm"]))
+    if at is not None:
+        cl_t = interp(at, a, c["CL"])
+        res.update(alfa_trim=r(at, 3), CL_trim=r(cl_t), CD_trim=r(interp(at, a, c["CD"]), 6))
+    else:
+        avisos.append("Cm não cruza zero na faixa de alfa: sem ponto de equilíbrio (mude o cg, a incidência da cauda ou a faixa)")
+    if metodo == "aerobuildup":
+        ild = int(np.argmax(ld))
+        res.update(L_D_max=r(ld[ild], 2), alfa_L_D_max=r(a[ild], 3), CL_no_L_D_max=r(c["CL"][ild]))
+        ordem = np.argsort(c["CL"][: imax + 1])
+        cls, cds = c["CL"][: imax + 1][ordem], c["CD"][: imax + 1][ordem]
+        if cls[0] <= 0 <= cls[-1]:
+            res["CD0"] = r(float(np.interp(0.0, cls, cds)), 6)
+    m = d.get("massa")
+    if isinstance(m, (int, float)) and m > 0:
+        w = m * G
+        v_cl = lambda cl: math.sqrt(2 * w / (rho * s * cl)) if cl and cl > 0 else None
+        if metodo == "aerobuildup":
+            res["velocidade_estol"] = r(v_cl(res["CL_max"]), 3)
+            res["velocidade_L_D_max"] = r(v_cl(res["CL_no_L_D_max"]), 3)
+        if "CL_trim" in res:
+            res["velocidade_trim"] = r(v_cl(res["CL_trim"]), 3)
+    res["rho"] = r(rho, 4)
+    res["reynolds_corda"] = r(rho * velocidade * cref / float(atmosfera(altitude).dynamic_viscosity()), 0)
+    return res
+
+
+def grafico_aviao(out, arquivo):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(2, 2, figsize=(11, 8), dpi=110)
+    al = out["alfa"]
+    ax[0][0].plot(al, out["CL"], ".-")
+    ax[0][1].plot(out["CD"], out["CL"], ".-")
+    ax[1][0].plot(al, out["L_D"], ".-")
+    ax[1][1].plot(al, out["Cm"], ".-")
+    ax[1][1].axhline(0, color="gray", lw=0.8)
+    for a_, (x, y) in zip(ax.flat, [("alfa (°)", "CL"), ("CD", "CL"), ("alfa (°)", "L/D"), ("alfa (°)", "Cm (cg)")]):
+        a_.set_xlabel(x)
+        a_.set_ylabel(y)
+        a_.grid(alpha=0.3)
+    fig.suptitle(f"{out['nome']} — {out['metodo']}, {out['velocidade']} m/s")
+    fig.tight_layout()
+    fig.savefig(arquivo)
+    plt.close(fig)
+
+
+def cmd_aviao(a):
+    d, ap = ler_aviao(a.aviao)
+    alfas = faixa(a.alfas)
+    c = varrer(ap, alfas, a.velocidade, a.altitude, a.metodo)
+    avisos = []
+    out = {"nome": ap.name, "metodo": a.metodo, "velocidade": a.velocidade, "altitude": a.altitude,
+           "referencias": referencias(ap, d), "alfa": lista(alfas, 3), "CL": lista(c["CL"]), "CD": lista(c["CD"], 6),
+           "Cm": lista(c["Cm"]), "L_D": lista(c["CL"] / c["CD"], 2), "L_N": lista(c["L"], 3), "D_N": lista(c["D"], 4)}
+    out["resumo"] = resumo_aviao(ap, d, alfas, c, a.velocidade, a.altitude, a.metodo, avisos)
+    out["avisos"] = avisos
+    if a.saida:
+        os.makedirs(a.saida, exist_ok=True)
+        out["imagem"] = os.path.abspath(os.path.join(a.saida, "polar-aviao.png"))
+        grafico_aviao(out, out["imagem"])
+        out["arquivo"] = os.path.abspath(os.path.join(a.saida, "polar-aviao.json"))
+        if out["arquivo"] == os.path.abspath(a.aviao):
+            raise Falha("--saida gravaria por cima do avião", "use outra pasta em --saida")
+        with open(out["arquivo"], "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=1)
+    return out
+
+
+DERIVADAS = ["CLa", "CLb", "CLp", "CLq", "CLr", "CDa", "CDb", "CDp", "CDq", "CDr", "CYa", "CYb", "CYp", "CYq", "CYr",
+             "Cla", "Clb", "Clp", "Clq", "Clr", "Cma", "Cmb", "Cmp", "Cmq", "Cmr", "Cna", "Cnb", "Cnp", "Cnq", "Cnr"]
+
+
+def cmd_estabilidade(a):
+    d, ap = ler_aviao(a.aviao)
+    avisos = []
+    alfa = a.alfa
+    if str(alfa).strip().lower() == "trim":
+        alfas = faixa("-6:16:0.5")
+        c = varrer(ap, alfas, a.velocidade, a.altitude, "aerobuildup")
+        alfa = cruzamento(alfas, list(c["Cm"]))
+        if alfa is None:
+            raise Falha("Cm não cruza zero entre -6° e 16°: sem alfa de equilíbrio",
+                        "mude o cg ou a incidência da cauda, ou passe --alfa com um número")
+    else:
+        try:
+            alfa = float(alfa)
+        except ValueError:
+            raise Falha(f"--alfa inválido: {alfa}", "um número em graus ou trim")
+    m = asb()
+    op = m.OperatingPoint(atmosphere=atmosfera(a.altitude), velocity=a.velocidade, alpha=alfa, beta=a.beta)
+    res = m.AeroBuildup(airplane=ap, op_point=op).run_with_stability_derivatives()
+    xcg, cref = float(ap.xyz_ref[0]), float(ap.c_ref)
+    xnp = escalar(res["x_np"])
+    me = (xnp - xcg) / cref
+    der = {k: r(res[k]) for k in DERIVADAS if k in res}
+    if der.get("Cma") is not None and der["Cma"] > 0:
+        avisos.append("Cma positivo: instável em arfagem")
+    if der.get("Cnb") is not None and der["Cnb"] < 0:
+        avisos.append("Cnb negativo: instável em guinada (cata-vento)")
+    if der.get("Clb") is not None and der["Clb"] > 0:
+        avisos.append("Clb positivo: sem efeito diedro estabilizante em rolagem")
+    avisos.append("AeroBuildup: não modela o downwash da asa na empenagem e tende a dar margem estática maior que a real; "
+                  "confira a margem com vv-aero aviao --metodo vlm (e com o CFD)")
+    return {"nome": ap.name, "alfa": r(alfa, 3), "beta": a.beta, "velocidade": a.velocidade, "referencias": referencias(ap, d),
+            "CL": r(res["CL"]), "CD": r(res["CD"], 6), "Cm": r(res["Cm"]),
+            "derivadas": der, "x_ponto_neutro": r(xnp, 4), "x_ponto_neutro_lateral": r(res.get("x_np_lateral"), 4),
+            "margem_estatica": r(me, 4),
+            "notas": "derivadas por radiano; p, q e r adimensionais (pb/2V, qc/2V, rb/2V); margem estática em frações da corda de referência",
+            "avisos": avisos}
+
+
+# --------------------------------------------------------------------------------------------- STL para o CFD
+def fechar(pts, faces, casas=4):
+    """Solda os vértices repetidos (o AeroSandbox gera a raiz e a metade espelhada em separado) e fecha os furos
+    (as pontas da fuselagem) com um leque de triângulos até o centro de cada furo, na orientação das faces vizinhas.
+    Devolve (triângulos como array n×3×3, furos fechados, arestas que seguem abertas ou com mais de duas faces)."""
+    import numpy as np
+    chave, idx, novos = {}, [], []
+    for p in np.asarray(pts, float):
+        k = tuple(round(float(c), casas) for c in p)
+        if k not in chave:
+            chave[k] = len(novos)
+            novos.append(p)
+        idx.append(chave[k])
+    tri = [(idx[a], idx[b], idx[c]) for a, b, c in np.asarray(faces, int)[:, :3]]
+    tri = [t for t in tri if len(set(t)) == 3]
+    # Face repetida é parede interna (a tampa da raiz das duas metades de uma superfície simétrica): sai nas duas.
+    vezes = {}
+    for t in tri:
+        vezes[frozenset(t)] = vezes.get(frozenset(t), 0) + 1
+    tri = [t for t in tri if vezes[frozenset(t)] == 1]
+    conta = {}
+    for t in tri:
+        for i in range(3):
+            a, b = t[i], t[(i + 1) % 3]
+            conta.setdefault((min(a, b), max(a, b)), []).append((a, b))
+    borda = [ds[0] for ds in conta.values() if len(ds) == 1]
+    # Agrupa as arestas de borda em furos (união pelos vértices) e fecha cada um com um leque até o centro.
+    pai = {}
+
+    def raiz(x):
+        while pai.setdefault(x, x) != x:
+            pai[x] = pai[pai[x]]
+            x = pai[x]
+        return x
+
+    for a, b in borda:
+        pai[raiz(a)] = raiz(b)
+    grupos = {}
+    for a, b in borda:
+        grupos.setdefault(raiz(a), []).append((a, b))
+    for arestas in grupos.values():
+        vs = sorted({v for e in arestas for v in e})
+        centro = len(novos)
+        novos.append(np.mean([novos[v] for v in vs], axis=0))
+        tri += [(b, a, centro) for a, b in arestas]
+    novos = np.asarray(novos)
+    ruins = sum(1 for ds in conta.values() if len(ds) > 2)
+    return novos[np.asarray(tri, int)], len(grupos), ruins
+
+
+def cmd_stl(a):
+    import numpy as np
+    d, ap = ler_aviao(a.aviao)
+    tris, furos, ruins = [], 0, 0
+    for corpo in list(ap.wings) + list(ap.fuselages):
+        pts, faces = corpo.mesh_body(method="tri")
+        t, f, rr = fechar(np.asarray(pts, float) * a.escala, faces)
+        tris.extend(t)
+        furos += f
+        ruins += rr
+    if not tris:
+        raise Falha("o avião não tem superfícies para o STL", "confira superficies e fuselagens")
+    with open(a.saida, "wb") as f:
+        f.write(b"vv-aero".ljust(80, b" "))
+        f.write(struct.pack("<I", len(tris)))
+        for t in tris:
+            n = np.cross(t[1] - t[0], t[2] - t[0])
+            nn = np.linalg.norm(n)
+            n = n / nn if nn > 0 else n
+            f.write(struct.pack("<12fH", *n, *t[0], *t[1], *t[2], 0))
+    todos = np.vstack(tris)
+    lo, hi = todos.min(axis=0), todos.max(axis=0)
+    cg = [float(x) * a.escala for x in ap.xyz_ref]
+    s, c = float(ap.s_ref), float(ap.c_ref)
+    escala_foam = 1 / a.escala
+    params = f"-p escala={escala_foam:g} -p areaRef={s:.6g} -p compRef={c:.6g} -p cg={','.join(f'{x:.6g}' for x in cg)}"
+    return {"arquivo": os.path.abspath(a.saida), "triangulos": len(tris), "escala": a.escala,
+            "envelope": {"min": lista(lo, 3), "max": lista(hi, 3)}, "corpos": len(ap.wings) + len(ap.fuselages),
+            "furos_fechados": furos, "arestas_com_mais_de_duas_faces": ruins,
+            "vvFoam": {"escala": escala_foam, "areaRef": r(s, 6), "compRef": r(c, 6), "cg": ",".join(f"{x:.6g}" for x in cg),
+                       "comando": f"vv-foam novo caso/ --stl {a.saida} {params}"},
+            "notas": "um corpo fechado por superfície e por fuselagem, que se cruzam onde se juntam (o snappyHexMesh aceita); "
+                     "os eixos já são os do modelo externo do vv-foam, sem girar"}
+
+
+# --------------------------------------------------------------------------------------------- motor e hélice
+def tabela_helice(h):
+    import numpy as np
+    t = h.get("tabela")
+    if not t or any(len(l) < 3 for l in t):
+        raise Falha("helice.tabela precisa de linhas [J, Ct, Cp]", "Ct e Cp da hélice em função do avanço J = V/(n D), como os dados do fabricante")
+    t = np.array(sorted(t), float)
+    return t[:, 0], t[:, 1], t[:, 2]
+
+
+def ponto(prop, v, u, rho):
+    """Equilíbrio de torque do motor DC sem escovas com a hélice, no acelerador u (0 a 1) e na velocidade v."""
+    import numpy as np
+    from scipy.optimize import brentq
+    h, mo, ba = prop["helice"], prop["motor"], prop["bateria"]
+    D = h["_D"]
+    J, CT, CP = h["_t"]
+    kv = mo["kv"] * 2 * math.pi / 60  # rad/s por volt
+    rm = mo.get("resistencia", 0.0) + prop.get("esc", {}).get("resistencia", 0.0)
+    i0 = mo.get("i0", 0.0)
+    rb = ba.get("resistencia", 0.0)
+    vb = ba["tensao"]
+    avisos = []
+
+    def coef(w):
+        n = w / (2 * math.pi)
+        j = v / (n * D) if n > 0 else J[-1]
+        return n, j, float(np.interp(j, J, CT)), float(np.interp(j, J, CP))
+
+    ibat = 0.0
+    for _ in range(4):  # a queda na bateria depende da corrente: algumas voltas bastam
+        vm = u * max(vb - ibat * rb, 0.1)
+        corrente = lambda w: (vm - w / kv) / rm if rm > 0 else None
+
+        def f(w):
+            n, j, ct, cp = coef(w)
+            qp = cp * rho * n * n * D ** 5 / (2 * math.pi)
+            qm = (corrente(w) - i0) / kv
+            return qm - qp
+
+        w_max = vm * kv
+        if rm <= 0:
+            raise Falha("motor.resistencia precisa ser maior que zero", "a resistência do enrolamento, em ohms, da ficha do motor")
+        if f(1e-3 * w_max) * f(w_max * 0.999) > 0:
+            raise Falha(f"sem ponto de operação a {v} m/s com acelerador {u:g}",
+                        "a hélice não absorve o torque do motor (ou o inverso) na faixa de J da tabela; confira Kv, a tabela e o diâmetro")
+        w = brentq(f, 1e-3 * w_max, w_max * 0.999, xtol=1e-6)
+        i = corrente(w)
+        ibat = u * i
+    n, j, ct, cp = coef(w)
+    if j > J[-1] or j < J[0]:
+        avisos.append(f"J = {j:.3f} fora da tabela ({J[0]:g} a {J[-1]:g}): Ct e Cp foram mantidos no extremo")
+    t = ct * rho * n * n * D ** 4
+    peixo = cp * rho * n ** 3 * D ** 5
+    pel = vm * i
+    imax = mo.get("i_max")
+    if imax and i > imax:
+        avisos.append(f"corrente do motor {i:.1f} A acima do máximo da ficha ({imax:g} A)")
+    out = {"velocidade": v, "acelerador": r(u, 4), "rpm": r(w * 60 / (2 * math.pi), 0), "J": r(j, 4),
+           "tracao_N": r(t, 4), "tracao_g": r(t / G * 1000, 1), "corrente_motor_A": r(i, 3), "corrente_bateria_A": r(ibat, 3),
+           "tensao_motor_V": r(vm, 3), "potencia_eletrica_W": r(vb * ibat, 2), "potencia_eixo_W": r(peixo, 2),
+           "eficiencia_motor": r(peixo / pel, 4) if pel > 0 else None,
+           "eficiencia_helice": r(t * v / peixo, 4) if peixo > 0 and v > 0 else None,
+           "avisos": avisos}
+    cap = ba.get("capacidade_mah")
+    if cap and ibat > 0:
+        uso = prop.get("uso_bateria", 1.0)
+        out["autonomia_min"] = r(cap / 1000 * uso / ibat * 60, 2)
+    return out, t
+
+
+def cmd_propulsao(a):
+    from scipy.optimize import brentq
+    prop = ler_json(a.propulsao, "propulsão")
+    for k in ("helice", "motor", "bateria"):
+        if not isinstance(prop.get(k), dict):
+            raise Falha(f"falta {k} em {a.propulsao}", "helice {diametro, tabela}, motor {kv, resistencia, i0}, bateria {tensao}")
+    h = prop["helice"]
+    if "diametro" in h:
+        h["_D"] = positivo(h["diametro"], "helice.diametro")
+    elif "diametro_pol" in h:
+        h["_D"] = positivo(h["diametro_pol"], "helice.diametro_pol") * 0.0254
+    else:
+        raise Falha("falta helice.diametro (m) ou helice.diametro_pol", "o diâmetro da hélice")
+    h["_t"] = tabela_helice(h)
+    for k in ("kv",):
+        positivo(prop["motor"].get(k), f"motor.{k}")
+    positivo(prop["bateria"].get("tensao"), "bateria.tensao")
+    rho = a.rho or float(atmosfera(a.altitude).density())
+    vs = faixa(a.velocidades, "--velocidades")
+    pontos = []
+    for v in vs:
+        if a.tracao is None:
+            pontos.append(ponto(prop, v, a.acelerador, rho)[0])
+            continue
+        p1, t1 = ponto(prop, v, 1.0, rho)
+        if t1 < a.tracao:
+            p1["avisos"].append(f"tração máxima {t1:.2f} N abaixo da pedida ({a.tracao:g} N): acelerador no máximo")
+            pontos.append(p1)
+            continue
+        u = brentq(lambda u: ponto(prop, v, u, rho)[1] - a.tracao, 0.05, 1.0, xtol=1e-5)
+        pontos.append(ponto(prop, v, u, rho)[0])
+    return {"rho": r(rho, 4), "diametro": r(h["_D"], 4), "kv": prop["motor"]["kv"], "tensao": prop["bateria"]["tensao"],
+            "tracao_pedida_N": a.tracao, "pontos": pontos}
+
+
+# --------------------------------------------------------------------------------------------- CLI
+def versoes():
+    out = {}
+    for mod in ("aerosandbox", "neuralfoil", "numpy", "scipy", "casadi"):
+        try:
+            out[mod] = __import__(mod).__version__
+        except Exception:
+            out[mod] = None
+    return out
+
+
+class Argumentos(argparse.ArgumentParser):
+    """Erro de argumento também sai em JSON."""
+
+    def error(self, mensagem):
+        raise Falha(f"argumento inválido: {mensagem}", f"veja {self.prog} -h")
+
+
+NEGATIVOS = ("--alfas", "--alfa", "--velocidades", "--re")
+
+
+def juntar_negativos(argv):
+    """--alfas -4,0,4 vira --alfas=-4,0,4: o argparse leria o -4 como uma opção."""
+    out, i = [], 0
+    while i < len(argv):
+        if argv[i] in NEGATIVOS and i + 1 < len(argv) and argv[i + 1].startswith("-") and argv[i + 1][1:2].isdigit():
+            out.append(f"{argv[i]}={argv[i + 1]}")
+            i += 2
+            continue
+        out.append(argv[i])
+        i += 1
+    return out
+
+
+def principal(argv):
+    argv = juntar_negativos(argv)
+    ap = Argumentos(prog="vv-aero", description="AeroSandbox e NeuralFoil sem tela, com JSON")
+    sub = ap.add_subparsers(dest="cmd", required=True, parser_class=Argumentos)
+    sub.add_parser("versao")
+    sub.add_parser("modelos")
+    pe = sub.add_parser("perfis")
+    pe.add_argument("--busca", default="")
+    p = sub.add_parser("perfil")
+    p.add_argument("perfil"); p.add_argument("--re", required=True); p.add_argument("--alfas", default="-4:16:1")
+    p.add_argument("--mach", type=float, default=0.0); p.add_argument("--ncrit", type=float, default=9.0)
+    p.add_argument("--xtr-sup", dest="xtr_sup", type=float, default=1.0); p.add_argument("--xtr-inf", dest="xtr_inf", type=float, default=1.0)
+    p.add_argument("--tamanho", default="xlarge", choices=["xxsmall", "xsmall", "small", "medium", "large", "xlarge", "xxlarge", "xxxlarge"])
+    p.add_argument("--saida")
+    n = sub.add_parser("novo")
+    n.add_argument("aviao"); n.add_argument("--modelo", default="convencional"); n.add_argument("-p", dest="params", action="append")
+    av = sub.add_parser("aviao")
+    av.add_argument("aviao"); av.add_argument("--velocidade", type=float, default=12.0); av.add_argument("--alfas", default="-4:16:1")
+    av.add_argument("--metodo", default="aerobuildup", choices=["aerobuildup", "vlm"]); av.add_argument("--altitude", type=float, default=0.0)
+    av.add_argument("--saida")
+    es = sub.add_parser("estabilidade")
+    es.add_argument("aviao"); es.add_argument("--velocidade", type=float, default=12.0); es.add_argument("--alfa", default="trim")
+    es.add_argument("--beta", type=float, default=0.0); es.add_argument("--altitude", type=float, default=0.0)
+    st = sub.add_parser("stl")
+    st.add_argument("aviao"); st.add_argument("--saida", required=True); st.add_argument("--escala", type=float, default=1000.0)
+    pr = sub.add_parser("propulsao")
+    pr.add_argument("propulsao"); pr.add_argument("--velocidades", default="0"); pr.add_argument("--acelerador", type=float, default=1.0)
+    pr.add_argument("--tracao", type=float); pr.add_argument("--altitude", type=float, default=0.0); pr.add_argument("--rho", type=float)
+    a = ap.parse_args(argv)
+    if a.cmd == "versao":
+        asb()
+        return {**versoes(), "modelos": sorted(modelos()), "perfis_de_kits": perfis_de_kits(), "perfis_na_base": len(perfis_da_base())}
+    if a.cmd == "modelos":
+        return {"pasta": MODELOS, "modelos": [{"id": k, "descricao": m.get("descricao"), "params": m.get("params")}
+                                              for k, m in modelos().items()]}
+    if a.cmd == "perfis":
+        asb()
+        busca = a.busca.lower()
+        base = [x for x in perfis_da_base() if busca in x.lower()]
+        return {"pasta": PERFIS, "de_kits": [x for x in perfis_de_kits() if busca in x.lower()], "na_base": base[:60],
+                "total_na_base": len(base), "notas": "além destes, qualquer NACA de 4 dígitos (naca2412) e um .dat pelo caminho"}
+    if not 0 < getattr(a, "acelerador", 1.0) <= 1:
+        raise Falha("--acelerador vai de 0 a 1", "1 é o acelerador todo")
+    if getattr(a, "velocidade", 1.0) <= 0:
+        raise Falha("--velocidade precisa ser positiva", "em m/s")
+    return {"perfil": cmd_perfil, "novo": cmd_novo, "aviao": cmd_aviao, "estabilidade": cmd_estabilidade,
+            "stl": cmd_stl, "propulsao": cmd_propulsao}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    real = sys.stdout
+    try:
+        # Bibliotecas que escrevem no stdout (avisos do casadi, do NeuralFoil) não podem sujar o JSON.
+        with contextlib.redirect_stdout(sys.stderr):
+            resultado = principal(sys.argv[1:])
+        sys.stdout = real
+        saida(resultado)
+    except Falha as f:
+        sys.stdout = real
+        saida({"erro": f.erro, "dica": f.dica, **f.extra})
+        sys.exit(1)
+    except Exception as e:  # erro do AeroSandbox ou do vv-aero: ainda em JSON, com o tipo para a issue
+        sys.stdout = real
+        saida({"erro": f"{type(e).__name__}: {e}", "dica": "falha inesperada; confira a geometria e os argumentos e, "
+               "se persistir, abra uma issue com o comando"})
+        sys.exit(1)

@@ -1,0 +1,74 @@
+{
+  "id": "convencional",
+  "descricao": "Avião convencional: asa trapezoidal com diedro, enflechamento e torção, empenagem horizontal e vertical atrás e uma fuselagem de seção redonda. Origem no bordo de ataque da raiz da asa, x para a cauda, y para a direita, z para cima, em metros.",
+  "params": {
+    "envergadura": { "padrao": 1.2, "descricao": "envergadura da asa, m" },
+    "cordaRaiz": { "padrao": 0.25, "descricao": "corda da asa na raiz, m" },
+    "cordaPonta": { "padrao": 0.18, "descricao": "corda da asa na ponta, m" },
+    "enflechamento": { "padrao": 0, "descricao": "enflechamento do bordo de ataque, graus" },
+    "diedro": { "padrao": 3, "descricao": "diedro de cada semiasa, graus" },
+    "incidencia": { "padrao": 2, "descricao": "incidência da asa na raiz, graus" },
+    "torcaoPonta": { "padrao": -2, "descricao": "torção da ponta em relação à raiz, graus (negativo = ponta com menos ângulo)" },
+    "perfilAsa": { "padrao": "naca2412", "descricao": "perfil da asa: NACA de 4 dígitos, nome da base (vv-aero perfis) ou .dat" },
+    "bracoCauda": { "padrao": 0.75, "descricao": "do bordo de ataque da raiz da asa ao da empenagem horizontal, m" },
+    "envergaduraEH": { "padrao": 0.42, "descricao": "envergadura da empenagem horizontal, m" },
+    "cordaEH": { "padrao": 0.13, "descricao": "corda da empenagem horizontal na raiz, m" },
+    "incidenciaEH": { "padrao": -1, "descricao": "incidência da empenagem horizontal, graus" },
+    "alturaEV": { "padrao": 0.15, "descricao": "altura da empenagem vertical, m" },
+    "cordaEV": { "padrao": 0.15, "descricao": "corda da empenagem vertical na raiz, m" },
+    "perfilCauda": { "padrao": "naca0009", "descricao": "perfil das empenagens" },
+    "comprimentoFuselagem": { "padrao": 1.0, "descricao": "comprimento da fuselagem, m" },
+    "frenteFuselagem": { "padrao": 0.22, "descricao": "quanto o nariz fica à frente do bordo de ataque da asa, m" },
+    "diametroFuselagem": { "padrao": 0.07, "descricao": "diâmetro da fuselagem, m" },
+    "cg": { "padrao": 0.28, "descricao": "posição do cg em frações da corda da raiz, a partir do bordo de ataque" },
+    "massa": { "padrao": 1.0, "descricao": "massa em voo, kg" }
+  },
+  "aviao": {
+    "nome": "convencional",
+    "massa": "{{massa}}",
+    "cg": ["{{cg*cordaRaiz}}", 0, 0],
+    "superficies": [
+      {
+        "nome": "asa",
+        "simetrica": true,
+        "secoes": [
+          { "bordaAtaque": [0, 0, 0], "corda": "{{cordaRaiz}}", "torcao": "{{incidencia}}", "perfil": "{{perfilAsa}}" },
+          {
+            "bordaAtaque": ["{{envergadura/2*tan(rad(enflechamento))}}", "{{envergadura/2}}", "{{envergadura/2*tan(rad(diedro))}}"],
+            "corda": "{{cordaPonta}}",
+            "torcao": "{{incidencia+torcaoPonta}}",
+            "perfil": "{{perfilAsa}}"
+          }
+        ]
+      },
+      {
+        "nome": "empenagem horizontal",
+        "simetrica": true,
+        "secoes": [
+          { "bordaAtaque": ["{{bracoCauda}}", 0, 0], "corda": "{{cordaEH}}", "torcao": "{{incidenciaEH}}", "perfil": "{{perfilCauda}}" },
+          { "bordaAtaque": ["{{bracoCauda+0.15*cordaEH}}", "{{envergaduraEH/2}}", 0], "corda": "{{0.75*cordaEH}}", "torcao": "{{incidenciaEH}}", "perfil": "{{perfilCauda}}" }
+        ]
+      },
+      {
+        "nome": "empenagem vertical",
+        "simetrica": false,
+        "secoes": [
+          { "bordaAtaque": ["{{bracoCauda}}", 0, 0], "corda": "{{cordaEV}}", "perfil": "{{perfilCauda}}" },
+          { "bordaAtaque": ["{{bracoCauda+0.35*cordaEV}}", 0, "{{alturaEV}}"], "corda": "{{0.6*cordaEV}}", "perfil": "{{perfilCauda}}" }
+        ]
+      }
+    ],
+    "fuselagens": [
+      {
+        "nome": "fuselagem",
+        "secoes": [
+          { "centro": ["{{-frenteFuselagem}}", 0, 0], "raio": "{{0.05*diametroFuselagem}}" },
+          { "centro": ["{{-frenteFuselagem+0.06*comprimentoFuselagem}}", 0, 0], "raio": "{{0.4*diametroFuselagem}}" },
+          { "centro": ["{{-frenteFuselagem+0.18*comprimentoFuselagem}}", 0, 0], "raio": "{{0.5*diametroFuselagem}}" },
+          { "centro": ["{{-frenteFuselagem+0.5*comprimentoFuselagem}}", 0, 0], "raio": "{{0.45*diametroFuselagem}}" },
+          { "centro": ["{{-frenteFuselagem+comprimentoFuselagem}}", 0, 0], "raio": "{{0.15*diametroFuselagem}}" }
+        ]
+      }
+    ]
+  }
+}
