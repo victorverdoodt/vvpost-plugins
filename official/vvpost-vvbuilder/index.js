@@ -355,7 +355,7 @@ function noDoDestino(repo, projetos, opts) {
     itens.push({ id: 'principal', label: 'Trazer a principal do VVBuilder', detail: `${repo.principal} ${String(repo.estado.head).slice(0, 10)}: o que o VVBuilder juntou; chega como vvbuilder/principal`,
       tone: 'warning', badge: 'trazer',
       // Num Git sem commit o app não faz o receive do Explorador: a página do VVBuilder traz (vvpost.repo.receive).
-      ...(head ? { action: { label: 'Trazer a principal', method: 'trazerPrincipal', params: { repo: repo.nome, ...(repo.destino && repo.destino.projeto !== '/' && { projeto: repo.destino.projeto }) } } } : { route: rota }) })
+      ...(head ? { action: { label: 'Trazer a principal', method: 'trazerPrincipal', params: { nome: repo.nome, ...(repo.destino && repo.destino.projeto !== '/' && { projeto: repo.destino.projeto }) } } } : { route: rota }) })
   }
   const doRepo = projetos.filter((p) => p.repo === repo.nome)
   for (const p of doRepo) {
@@ -529,11 +529,12 @@ function destinosDaPagina(ctx) {
 /** "Trazer a principal": o que o VVBuilder juntou chega ao Git do projeto como vvbuilder/principal, sem trocar a branch atual. */
 async function trazerPrincipal(ctx) {
   const p = ctx.params || {}
-  const nome = nomeDoRepo({ name: p.repo })
-  if (!nome) throw Object.assign(new Error('trazerPrincipal: repo é obrigatório'), { code: 'BAD_PARAMS' })
+  // O VVPost põe em params.repo o Git do workspace (objeto) por cima do que a ação manda: o nome vem em params.nome.
+  const nome = nomeDoRepo({ name: p.nome || (typeof p.repo === 'string' ? p.repo : '') })
+  if (!nome) throw Object.assign(new Error('trazerPrincipal: nome é obrigatório'), { code: 'BAD_PARAMS' })
   return {
     receive: { url: `/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, branch: PRINCIPAL, ...(p.projeto && { project: String(p.projeto) }) },
-    message: `A principal do VVBuilder está em ${PRINCIPAL}. No painel Git, junte-a na sua principal (fast-forward quando não há mudança sua) e o Explorador mostra a entrega.`
+    message: `A principal do VVBuilder está em ${PRINCIPAL}. Clique em Juntar na branch atual e o Explorador mostra a entrega.`
   }
 }
 const PRINCIPAL = 'vvbuilder/principal'

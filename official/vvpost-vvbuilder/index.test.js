@@ -94,10 +94,10 @@ test('explorer: a principal que o VVBuilder juntou vira "Trazer a principal", se
   assert.equal(r.sync, undefined)
   const ws = r.items[0]
   assert.equal(ws.badge, 'trazer')
-  assert.deepEqual(ws.items[0].action, { label: 'Trazer a principal', method: 'trazerPrincipal', params: { repo: 'loja' } })
+  assert.deepEqual(ws.items[0].action, { label: 'Trazer a principal', method: 'trazerPrincipal', params: { nome: 'loja' } })
   // Os projetos deste repositório ficam debaixo dele; o pedido novo também.
   assert.deepEqual(ws.items.map((i) => i.id), ['principal', 'projeto-2', 'pedir'])
-  const t = await plugin.pages.console.call(ctx({}, 'trazerPrincipal', { repo: 'loja' }))
+  const t = await plugin.pages.console.call(ctx({}, 'trazerPrincipal', { nome: 'loja', repo: { name: 'outro', head: 'abc' } }))
   assert.deepEqual(t.receive, { url: '/api/repos/loja/vvpost/principal', branch: 'vvbuilder/principal' })
 })
 
@@ -909,7 +909,7 @@ test('revisar e trazer a principal no Git do projeto; destinos para a página', 
   const c = ctx({ '/api/jobs/5': { job: { id: 5, title: 'X', status: 'awaiting_approval', repo: 'site', result: { previa_vvpost: { head: 'c'.repeat(40), base: 'main' } } } } }, 'revisar', { job: 5, projects: workspace(), repo: raizInfo })
   const r = await plugin.pages.console.call(c)
   assert.equal(r.review.project, 'site')
-  const t = await plugin.pages.console.call(ctx({}, 'trazerPrincipal', { repo: 'site', projeto: 'site' }))
+  const t = await plugin.pages.console.call(ctx({}, 'trazerPrincipal', { nome: 'site', projeto: 'site' }))
   assert.deepEqual(t.receive, { url: '/api/repos/site/vvpost/principal', branch: 'vvbuilder/principal', project: 'site' })
   const d = await plugin.pages.console.call(ctx({}, 'destinos', { projects: workspace('loja'), repo: raizInfo }))
   assert.equal(d[0].projeto, 'loja')
