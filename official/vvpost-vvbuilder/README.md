@@ -213,7 +213,16 @@ execuções do repositório embaixo.
 - **Esteira**: o `esteira.yaml` do orquestrador num editor, com **Simular** (mostra o que mudaria sem aplicar),
   **Aplicar** e **Descartar**.
 
-Continuam Execuções, Ao vivo, Projetos, Etapas, Uso e custo e **Achados** (os testes
+- **Uso e custo**, a mesma aba do painel do VVBuilder: no alto, o V por job, o acerto, o US$ e as horas por job da
+  janela, cada um com a variação contra a janela anterior (verde quando melhorou); o **desempenho** da esteira (taxa de
+  acerto, sem intervenção, gates de primeira e tempo até o PR, e as tabelas por agente, de reprovações por gate, de tempo
+  e de tokens por passo); o **custo** (por dia, em dinheiro e em tokens, e por agente, repositório e passo, com o
+  endereço do Langfuse quando ligado); e a **prova**: as rodadas do benchmark dos agentes com a comparação contra a
+  rodada anterior, cada caso da rodada escolhida (o resultado abre a execução), **Nova rodada** e **Cancelar a rodada**
+  (com segundo clique), e o **sintético do núcleo**, que só roda quando você pede. Os limites dos planos ficam em Contas
+  e regras.
+
+Continuam Execuções, Ao vivo, Projetos, Etapas e **Achados** (os testes
 vermelhos do Histórico, o lint do contrato e da documentação virando execução, com o relatório como evidência e sem os
 segredos).
 

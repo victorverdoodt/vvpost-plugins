@@ -1161,3 +1161,34 @@ test('explorer: a execução rodando lista os arquivos que o agente já mexeu', 
   const rodando = JSON.stringify(r).includes('vvpost/requisitos/req-01.md')
   assert.ok(rodando, 'o arquivo escrito aparece debaixo da execução rodando')
 })
+
+test('console: a aba Uso e custo tem o que o painel do VVBuilder mostra (resumo, desempenho, custo e prova)', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('// ---- Uso e custo'), html.indexOf('// ---- Etapas'))
+  for (const rota of ['/api/metrics/resumo?days=', "'/api/metrics?days='", '/api/usage?days=', "'/api/benchmarks'", '/api/benchmarks/conjunto', '/cancel', '/api/esteira/sintetico/nucleo']) assert.ok(trecho.includes(rota), rota)
+  // Tudo da API entra por el() (texto), nunca como HTML.
+  assert.doesNotMatch(trecho, /innerHTML/)
+  const fns = new Function('usd', 'num', `${trecho.slice(trecho.indexOf('const pct ='), trecho.indexOf('const stat ='))}; return { variacao, rodadaDoFormulario, dur, tok }`)(
+    (v) => '$' + Number(v).toFixed(2), (v) => String(v))
+  // Melhor é verde: o V subindo e o US$ caindo; sem a janela anterior, neutro.
+  assert.equal(fns.variacao({ v_por_job: 3 }, { v_por_job: 2 }, 'v_por_job', true, String).tom, 'ok')
+  assert.equal(fns.variacao({ usd_por_job: 0.9 }, { usd_por_job: 0.5 }, 'usd_por_job', false, String).tom, 'err')
+  assert.match(fns.variacao({ usd_por_job: 0.4 }, { usd_por_job: 0.5 }, 'usd_por_job', false, (x) => x.toFixed(1)).texto, /^▼ 0\.1 contra 0\.5$/)
+  assert.deepEqual(fns.variacao({ acerto: 0.8 }, { acerto: null }, 'acerto', true, String), { texto: 'sem a janela anterior', tom: 'muted' })
+  assert.equal(fns.variacao({ acerto: 0.8 }, { acerto: 0.8 }, 'acerto', true, String).texto, 'igual à janela anterior')
+  assert.equal(fns.dur(45), '45 s')
+  assert.equal(fns.dur(12000), '3 h 20 min')
+  assert.equal(fns.tok(31000000), '31 mi')
+  // A nova rodada do benchmark: só o marcado, limites do orquestrador e o teto em US$.
+  const corpo = fns.rodadaDoFormulario({
+    agentes: [{ agent: 'claude-code', marcado: true, model: ' claude-haiku-5-5 ' }, { agent: 'codex', marcado: false }],
+    casos: [{ id: 'a', marcado: true }, { id: 'b', marcado: false }],
+    repeticoes: '9', paralelo: '0', teto: '2.5', plano: 'nunca', nota: '  troca do prompt  '
+  })
+  assert.deepEqual(corpo, { agentes: [{ agent: 'claude-code', model: 'claude-haiku-5-5' }], casos: ['a'], repeticoes: 5, paralelo: 2, teto_usd: 2.5, plano: 'nunca', note: 'troca do prompt' })
+  assert.throws(() => fns.rodadaDoFormulario({ agentes: [], casos: [{ id: 'a', marcado: true }] }), /ao menos um agente/)
+  assert.throws(() => fns.rodadaDoFormulario({ agentes: [{ agent: 'x', marcado: true }], casos: [] }), /ao menos um caso/)
+  assert.throws(() => fns.rodadaDoFormulario({ agentes: [{ agent: 'x', marcado: true }], casos: [{ id: 'a', marcado: true }], teto: '-1' }), /teto/)
+})

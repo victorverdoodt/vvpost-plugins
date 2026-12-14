@@ -40,6 +40,11 @@
   textarea.codigo { font:12px/1.4 var(--mono); min-height:320px; }
   .barra { height:8px; border-radius:4px; background:var(--line); overflow:hidden; min-width:120px; } .barra > i { display:block; height:100%; background:var(--accent); } .barra.cheia > i { background:var(--warn); } .barra.bateu > i { background:var(--err); }
   .regra { border:1px solid var(--line); border-radius:var(--radius-card); padding:8px 10px; margin-bottom:8px; background:var(--bg); } .regra .row label { color:var(--muted); font-size:12px; }
+  .n { text-align:right; font-family:var(--mono); white-space:nowrap; } th.n { font-family:var(--font); }
+  .rolar { overflow-x:auto; } .nota { font-size:12px; margin:6px 0 0; } .stat .sub { font-size:12px; margin-top:2px; }
+  .card > b:first-child { display:block; margin-bottom:6px; } .row.topo { justify-content:space-between; margin-bottom:6px; }
+  h3 { font-size:13px; margin:16px 0 8px; } .dia { height:8px; border-radius:3px; margin:2px 0; } .dia > i { display:block; height:100%; border-radius:3px; }
+  .cor { display:inline-block; width:10px; height:10px; border-radius:2px; vertical-align:middle; }
   #aviso { display:none; margin:12px; }
   #aviso.on { display:block; }
   a { color:var(--accent); }
@@ -643,26 +648,337 @@ async function projeto(main, id) {
 const podeRepo = () => !!(window.vvpost.repo && vvpost.context() && vvpost.context().repo)
 
 // ---- Uso e custo -------------------------------------------------------------------------------------------------
+// A mesma aba do painel do VVBuilder na nuvem: dinheiro, tempo e prova. No alto, os quatro números da janela com a
+// variação contra a janela anterior do mesmo tamanho (GET /api/metrics/resumo); depois o desempenho da esteira
+// (GET /api/metrics), o custo (GET /api/usage) e a prova: as rodadas do benchmark dos agentes (GET /api/benchmarks) e
+// o sintético do núcleo, que só roda quando a pessoa pede. Os limites dos planos ficam na aba Contas e regras.
 let dias = 30
+let benchSel = null
+let benchNova = false
+let sintetico = null
+const pct = (v) => (v === null || v === undefined ? '–' : (Number(v) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%')
+const dec = (v, casas = 2) => (v === null || v === undefined ? '–' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: casas }))
+const horas = (v) => (v === null || v === undefined ? '–' : dec(v) + ' h')
+/** Tokens curtos: 1,2 mi, 35 mil. */
+const tok = (v) => {
+  if (v === null || v === undefined) return '–'
+  const n = Number(v) || 0
+  return n >= 1e6 ? dec(n / 1e6, 1) + ' mi' : n >= 1e4 ? dec(n / 1e3, 0) + ' mil' : num(Math.round(n))
+}
+/** Duração em segundos: 45 s, 12 min, 3 h 20 min. */
+const dur = (s) => {
+  if (s === null || s === undefined) return '–'
+  const n = Math.round(Number(s) || 0)
+  if (n < 60) return n + ' s'
+  if (n < 3600) return Math.round(n / 60) + ' min'
+  const h = Math.floor(n / 3600)
+  const m = Math.round((n % 3600) / 60)
+  return m ? `${h} h ${m} min` : `${h} h`
+}
+
+/**
+ * A variação de um número contra a janela anterior: { texto, tom } com o tom "ok" quando melhorou (maior é melhor no V
+ * e no acerto; menor, no US$ e nas horas), "err" quando piorou e "muted" sem a janela anterior ou sem mudança.
+ */
+function variacao(atual, anterior, chave, maiorMelhor, fmt) {
+  const a = atual && atual[chave]
+  const b = anterior && anterior[chave]
+  if (a === null || a === undefined || b === null || b === undefined) return { texto: 'sem a janela anterior', tom: 'muted' }
+  const d = Number(a) - Number(b)
+  if (Math.abs(d) < 1e-9) return { texto: 'igual à janela anterior', tom: 'muted' }
+  const bom = maiorMelhor ? d > 0 : d < 0
+  return { texto: `${d > 0 ? '▲' : '▼'} ${fmt(Math.abs(d))} contra ${fmt(b)}`, tom: bom ? 'ok' : 'err' }
+}
+
+/** O corpo do POST /api/benchmarks a partir do formulário da nova rodada; erro com o motivo quando falta escolher. */
+function rodadaDoFormulario(f) {
+  const agentes = (f.agentes || []).filter((a) => a.marcado).map((a) => ({ agent: a.agent, model: String(a.model || '').trim() || null }))
+  const casos = (f.casos || []).filter((c) => c.marcado).map((c) => c.id)
+  if (!agentes.length) throw new Error('Escolha ao menos um agente.')
+  if (!casos.length) throw new Error('Escolha ao menos um caso.')
+  const inteiro = (v, min, max, padrao) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= min ? Math.min(n, max) : padrao }
+  const teto = String(f.teto ?? '').trim()
+  if (teto && !(Number(teto) > 0)) throw new Error('O teto da rodada é um valor em US$ maior que zero, ou vazio para sem teto.')
+  return {
+    agentes, casos,
+    repeticoes: inteiro(f.repeticoes, 1, 5, 1),
+    paralelo: inteiro(f.paralelo, 1, 8, 2),
+    teto_usd: teto ? Number(teto) : null,
+    plano: f.plano === 'sempre' || f.plano === 'nunca' ? f.plano : null,
+    note: String(f.nota || '').trim().slice(0, 300) || null
+  }
+}
+
+const stat = (valor, rotulo, sub, titulo) => el('div', { class: 'card stat', title: titulo }, el('b', {}, valor), rotulo, sub ? el('div', { class: 'muted sub' }, sub) : null)
+const tabelaUso = (cabecalho, linhas, vazio) => (!linhas.length ? el('p', { class: 'muted' }, vazio) : el('div', { class: 'rolar' }, el('table', {},
+  el('thead', {}, el('tr', {}, cabecalho.map((h) => el('th', { class: h.startsWith('>') ? 'n' : undefined }, h.replace(/^>/, ''))))),
+  el('tbody', {}, linhas))))
+const td = (v, titulo) => el('td', { class: 'n', title: titulo }, v)
+/** Uma barra de proporção (sem o amarelo e o vermelho da barra de cota): o quanto da linha maior. */
+const proporcao = (pct, titulo) => el('div', { class: 'barra', title: titulo, role: 'img', 'aria-label': titulo || `${Math.round(Number(pct) || 0)}%` },
+  el('i', { style: `width:${Math.max(0, Math.min(100, Number(pct) || 0))}%` }))
+const cardUso = (titulo, ...kids) => el('div', { class: 'card' }, el('b', {}, titulo), ...kids)
+
 async function uso(main) {
-  const d = await get('/api/usage?days=' + dias)
-  const soma = (k) => d.series.reduce((s, x) => s + (Number(x[k]) || 0), 0)
-  const quebra = (titulo, rows) => el('div', { class: 'card' }, el('b', {}, titulo), !rows.length ? el('p', { class: 'muted' }, 'Sem uso no período.') : el('table', {},
-    el('thead', {}, el('tr', {}, ['', 'Execuções', 'Rodadas', 'Custo', 'Tokens entrada', 'Tokens saída'].map((h) => el('th', {}, h)))),
-    el('tbody', {}, rows.map((r) => el('tr', {}, el('td', {}, r.key || '–'), el('td', {}, num(r.jobs)), el('td', {}, num(r.runs)), el('td', {}, usd(r.cost_usd)), el('td', {}, num(r.tokens_in)), el('td', {}, num(r.tokens_out)))))))
-  const max = Math.max(0.0001, ...d.series.map((x) => Number(x.cost_usd) || 0))
-  pintar(main, 
-    el('div', { class: 'row' }, el('select', { 'aria-label': 'Período', onchange: (e) => { dias = Number(e.target.value); mostrar('uso') } },
-      [7, 30, 90].map((n) => el('option', { value: n, selected: n === dias }, `Últimos ${n} dias`)))),
+  const [resumo, m, u, bench] = await Promise.all([
+    get('/api/metrics/resumo?days=' + dias).catch(() => null),
+    get('/api/metrics?days=' + dias).catch(() => null),
+    get('/api/usage?days=' + dias),
+    get('/api/benchmarks').catch(() => null)
+  ])
+  const rodando = Array.isArray(bench) && bench.some((r) => r.status === 'running')
+  const det = Array.isArray(bench) && bench.length ? await get('/api/benchmarks/' + (benchSel ?? bench[0].id)).catch(() => null) : null
+  repintar(main,
+    el('div', { class: 'row' },
+      el('select', { 'aria-label': 'Período', onchange: (e) => { dias = Number(e.target.value); mostrar('uso') } },
+        [7, 30, 90].map((n) => el('option', { value: n, selected: n === dias }, `Últimos ${n} dias`))),
+      el('span', { class: 'muted' }, 'Os limites dos planos e as cotas ficam em '),
+      el('a', { href: '#', onclick: (e) => { e.preventDefault(); mostrar('contas') } }, 'Contas e regras')),
+    resumo ? resumoTela(resumo) : null,
+    el('h3', {}, 'Desempenho'),
+    m ? desempenhoTela(m) : el('p', { class: 'muted' }, 'Este VVBuilder não informa o desempenho (GET /api/metrics).'),
+    el('h3', {}, 'Custo'),
+    custoTela(u),
+    el('h3', {}, 'Prova'),
+    benchTela(bench, det),
+    sinteticoTela())
+  if (benchNova) await benchFormulario()
+  // Uma rodada do benchmark em andamento relê a aba sozinha; com o formulário da nova rodada aberto, não.
+  if (rodando && !benchNova) repetir(async () => { if (aba === 'uso' && !benchNova) await uso(main) }, 15000)
+  else clearInterval(timer)
+}
+
+/** Os quatro números da janela: V por job, acerto, US$ e horas por job, com a variação. */
+function resumoTela(r) {
+  const a = r.atual || {}
+  const b = r.anterior || {}
+  const sub = (k, maior, fmt, extra) => {
+    const v = variacao(a, b, k, maior, fmt)
+    return [el('span', { class: v.tom }, v.texto), extra ? ' · ' + extra : '']
+  }
+  return el('div', { class: 'grid' },
+    stat(dec(a.v_por_job), 'V por job', sub('v_por_job', true, dec), 'A entrega pesada pelas horas que poupa, menos o custo em US$ e em horas de máquina'),
+    stat(pct(a.acerto), 'acerto', sub('acerto', true, (x) => dec(x * 100, 1) + ' pp', `${num(a.entregues)} de ${num(a.julgados ?? a.jobs)}`), 'Entregues sobre os jobs que o V julga'),
+    stat(usd(a.usd_por_job), 'US$ por job', sub('usd_por_job', false, usd)),
+    stat(horas(a.horas_por_job), 'horas por job', sub('horas_por_job', false, horas), 'A soma dos passos no worker, do claim ao fim'))
+}
+
+/** Desempenho da esteira (jobs de código do período): acerto, sem intervenção, gates de primeira, tempo até o PR. */
+function desempenhoTela(m) {
+  const t = m.total || {}
+  const porAgente = (m.by_agent || []).map((a) => el('tr', {}, el('td', {}, a.key || '–'),
+    td(num(a.jobs), `${num(a.delivered)} entregue(s), ${num(a.gates_failed)} parado(s) nos gates, ${num(a.rejected)} recusado(s), ${num(a.failed)} com falha, ${num(a.cancelled)} cancelado(s)`),
+    td(pct(a.success_rate)), td(pct(a.autonomous_rate)), td(pct(a.first_gates_rate)), td(dec(a.fixes_avg, 1)), td(dur(a.to_pr_p50_s)),
+    td(usd(a.cost_per_delivery)), td(tok(a.tokens_per_delivery), a.cache_rate == null ? undefined : `${pct(a.cache_rate)} da entrada veio do cache`),
+    el('td', {}, a.success_rate == null ? '' : proporcao(a.success_rate * 100, pct(a.success_rate)))))
+  const gates = (m.gates || []).map((g) => el('tr', {}, el('td', {}, el('code', {}, g.gate)), td(num(g.rounds)), td(num(g.failures)), td(num(g.first_round_failures)),
+    td(`${num(g.jobs_failed)}/${num(g.jobs)}`, 'jobs com reprovação neste gate / jobs que rodaram o gate'), el('td', {}, proporcao(g.rounds ? (g.failures / g.rounds) * 100 : 0))))
+  const passos = (m.steps || []).map((s) => el('tr', {}, el('td', {}, el('code', {}, s.step)), td(num(s.runs)), td(num(s.failed)), td(dur(s.p50_s)), td(dur(s.p90_s)), td(dur(s.queue_p50_s))))
+  const tmax = Math.max(0, ...(m.tokens || []).map((s) => Number(s.tokens) || 0))
+  const tokens = (m.tokens || []).map((s) => el('tr', {}, el('td', {}, el('code', {}, s.step)), td(num(s.runs)), td(tok(s.tokens)), td(tok(s.tokens_p50 == null ? null : Math.round(s.tokens_p50))),
+    td(tok(s.output_tokens)), td(pct(s.cache_rate)), td(s.turns_p50 == null ? '–' : Math.round(s.turns_p50)), el('td', {}, tmax ? proporcao(((Number(s.tokens) || 0) / tmax) * 100, tok(s.tokens)) : '')))
+  return [
     el('div', { class: 'grid' },
-      el('div', { class: 'card stat' }, el('b', {}, usd(soma('cost_usd'))), 'custo'),
-      el('div', { class: 'card stat' }, el('b', {}, num(soma('runs'))), 'rodadas de agente'),
-      el('div', { class: 'card stat' }, el('b', {}, num(soma('tokens_in'))), 'tokens de entrada'),
-      el('div', { class: 'card stat' }, el('b', {}, num(soma('tokens_out'))), 'tokens de saída')),
-    el('div', { class: 'card' }, el('b', {}, 'Custo por dia'), d.series.length ? null : el('p', { class: 'muted' }, 'Sem uso no período.'), el('table', {}, el('tbody', {}, d.series.map((x) => el('tr', {},
-      el('td', { style: 'width:90px' }, x.day), el('td', {}, el('div', { style: `height:10px;border-radius:3px;background:var(--accent);width:${Math.max(1, Math.round(100 * (Number(x.cost_usd) || 0) / max))}%`, title: usd(x.cost_usd) })),
-      el('td', { style: 'width:70px' }, usd(x.cost_usd))))))),
-    quebra('Por agente', d.by_agent), quebra('Por repositório', d.by_repo), quebra('Por passo', d.by_step))
+      stat(pct(t.success_rate), 'taxa de acerto', `${num(t.delivered)} entregue(s) de ${num(t.decided)} decidido(s)${t.in_progress ? ` · ${num(t.in_progress)} em andamento` : ''}`, 'Entregues sobre os jobs decididos: entregues, recusados, parados nos gates ou com falha'),
+      stat(pct(t.autonomous_rate), 'sem intervenção', `${num(t.autonomous)} com aprovação automática · ${num(t.retries ?? 0)} retomada(s)`, 'Entregues com aprovação automática e sem retomada manual'),
+      stat(pct(t.first_gates_rate), 'gates de primeira', t.fixes_avg == null ? 'nenhuma rodada de gates' : `${dec(t.fixes_avg, 1)} correção(ões) por job`),
+      stat(dur(t.to_pr_p50_s), 'tempo até o PR', `p90 ${dur(t.to_pr_p90_s)} · ${dur(t.machine_p50_s)} de máquina`, 'Mediana, da criação do job ao fim da entrega, com a fila e a espera da aprovação')),
+    cardUso('Por agente', tabelaUso(['Agente', '>Jobs', '>Acerto', '>Sem intervenção', '>Gates de primeira', '>Correções', '>Até o PR', '>Custo por entrega', '>Tokens por entrega', ''], porAgente, 'Nenhum job de código no período.'),
+      el('p', { class: 'muted nota' }, 'Jobs de código criados no período. Acerto: entregues sobre os decididos. Sem intervenção: entregues com aprovação automática e sem retomada. Custo por entrega: tudo o que o agente gastou, inclusive nos jobs que não entregaram, sobre as entregas.')),
+    cardUso('Reprovações por gate', tabelaUso(['Gate', '>Rodadas', '>Reprovações', '>Na 1ª rodada', '>Jobs', ''], gates, 'Nenhuma rodada de gates no período.')),
+    cardUso('Tempo por passo', tabelaUso(['Passo', '>Execuções', '>Falhas', '>Mediana', '>p90', '>Fila'], passos, 'Nenhum passo no período.'),
+      passos.length ? el('p', { class: 'muted nota' }, 'Do worker pegar o passo ao fim; fila é a mediana da espera até um worker pegar.') : null),
+    cardUso('Tokens por passo', tabelaUso(['Passo', '>Execuções', '>Tokens', '>Mediana', '>Saída', '>Do cache', '>Voltas', ''], tokens, 'Nenhuma execução de agente com tokens no período.'))
+  ]
+}
+
+/** O custo do período: os números, o custo e os tokens por dia, e por agente, repositório e passo. */
+function custoTela(u) {
+  const series = u.series || []
+  const soma = (k) => series.reduce((s, x) => s + (Number(x[k]) || 0), 0)
+  const jobs = (u.by_repo || []).reduce((s, r) => s + (Number(r.jobs) || 0), 0)
+  const custo = soma('cost_usd')
+  const estimado = soma('cost_estimated_usd')
+  const semPreco = soma('unpriced')
+  const porDia = (chaves) => {
+    const max = Math.max(0.0001, ...series.flatMap((x) => chaves.map(([k]) => Number(x[k]) || 0)))
+    return !series.length ? el('p', { class: 'muted' }, 'Sem uso no período.') : el('table', {}, el('tbody', {}, series.map((x) => el('tr', {},
+      el('td', { style: 'width:90px' }, x.day),
+      el('td', {}, chaves.map(([k, cor, fmt]) => el('div', { class: 'dia', title: fmt(x[k]) }, el('i', { style: `width:${Math.max(1, Math.round((100 * (Number(x[k]) || 0)) / max))}%;background:var(${cor})` })))),
+      el('td', { class: 'n', style: 'width:110px' }, chaves.map(([k, , fmt]) => el('div', {}, fmt(x[k]))))))))
+  }
+  const quebra = (titulo, rotulo, rows) => {
+    const max = Math.max(0, ...rows.map((r) => Number(r.cost_usd) || 0))
+    return cardUso(titulo, tabelaUso([rotulo, '>Execuções', '>Rodadas', '>Custo', '>Tokens entrada', '>Tokens saída', ''], rows.slice(0, 10).map((r) => el('tr', {},
+      el('td', {}, r.key || '–'), td(num(r.jobs)), td(num(r.runs)), td(usd(r.cost_usd)), td(tok(r.tokens_in)), td(tok(r.tokens_out)),
+      el('td', {}, max ? proporcao(((Number(r.cost_usd) || 0) / max) * 100, usd(r.cost_usd)) : ''))), 'Sem uso no período.'))
+  }
+  return [
+    el('div', { class: 'grid' },
+      stat((estimado ? '≈ ' : '') + usd(custo), 'custo dos agentes', [jobs ? usd(custo / jobs) + ' por execução' : `nos últimos ${dias} dias`, estimado ? ' · parte estimada' : '', semPreco ? ` · ${num(semPreco)} sem preço` : ''].join(''),
+        [estimado ? `${usd(estimado)} estimado pela tabela de preços.` : '', semPreco ? `${num(semPreco)} chamada(s) de modelo sem preço na tabela (VVBUILDER_PRECOS).` : ''].filter(Boolean).join(' ') || undefined),
+      stat(num(jobs), 'execuções', `${num(soma('runs'))} chamada(s) de agente`),
+      stat(tok(soma('tokens_in')), 'tokens de entrada', `${tok(soma('tokens_out'))} de saída`)),
+    cardUso('Custo por dia', porDia([['cost_usd', '--accent', usd]])),
+    cardUso('Tokens por dia', el('p', { class: 'muted nota' }, el('span', { class: 'cor', style: 'background:var(--accent)' }), ' entrada · ', el('span', { class: 'cor', style: 'background:var(--ok)' }), ' saída'),
+      porDia([['tokens_in', '--accent', tok], ['tokens_out', '--ok', tok]])),
+    quebra('Por agente', 'Agente', u.by_agent || []),
+    quebra('Por repositório', 'Repositório', u.by_repo || []),
+    quebra('Por passo', 'Passo', u.by_step || []),
+    u.langfuse && u.langfuse_url
+      ? el('p', { class: 'muted' }, 'Os traces com prompts, ferramentas e respostas estão no Langfuse: ', el('code', { class: 'url' }, u.langfuse_url), ' (copie para o navegador).')
+      : el('p', { class: 'muted' }, 'Langfuse desligado: os números vêm do orquestrador (LANGFUSE_* no .env liga os traces).')
+  ]
+}
+
+const RESULTADO = { acertou: ['acertou', 'ok'], entrega_errada: ['entregou errado', 'err'], barrada: ['corrigiu, esteira barrou', 'warn'], nao_corrigiu: ['não corrigiu', 'err'], cancelado: ['cancelado', 'muted'], erro: ['oráculo não rodou', 'muted'] }
+const BENCH_STATUS = { pending: ['na fila', 'muted'], running: ['rodando', 'warn'], oracle: ['teste oculto', 'warn'], skipped: ['não começou', 'muted'] }
+const agenteModelo = (a) => [a.agent, a.model ? el('span', { class: 'muted' }, ' ' + a.model) : null]
+/** A diferença contra a rodada anterior do mesmo agente e modelo: em pontos (taxa) ou em % (custo e tokens, menor é melhor). */
+function contraAnterior(agora, antes, dinheiro) {
+  if (agora == null || antes == null) return null
+  if (dinheiro) {
+    if (!antes) return null
+    const d = Math.round((agora / antes - 1) * 100)
+    return d ? el('span', { class: d < 0 ? 'ok' : 'err' }, ` ${d > 0 ? '+' : ''}${d}%`) : null
+  }
+  const d = Math.round((agora - antes) * 100)
+  return d ? el('span', { class: d > 0 ? 'ok' : 'err' }, ` ${d > 0 ? '+' : ''}${d} pp`) : null
+}
+
+/** As rodadas do benchmark dos agentes (bugs de referência com um teste oculto) e a rodada escolhida, caso a caso. */
+function benchTela(runs, det) {
+  const novo = el('button', { class: 'act primary', onclick: () => { benchNova = true; mostrar('uso') } }, 'Nova rodada')
+  if (!Array.isArray(runs)) return cardUso('Benchmark dos agentes', el('p', { class: 'muted' }, 'Este VVBuilder não tem o benchmark (GET /api/benchmarks).'))
+  const linhas = runs.flatMap((r) => (r.agentes || []).map((a, i) => el('tr', { class: 'click', onclick: () => { benchSel = r.id; mostrar('uso') } },
+    el('td', {}, i ? '' : [el('b', {}, '#' + r.id), r.status === 'running' ? [' ', el('span', { class: 'pill warn' }, 'rodando')] : r.status === 'cancelled' ? [' ', el('span', { class: 'pill' }, 'cancelada')] : null,
+      el('div', { class: 'muted' }, `${quando(r.created_at)} · conjunto ${r.conjunto}${r.conjunto_atual ? '' : ' (antigo)'}`)]),
+    el('td', {}, agenteModelo(a)), td(`${num(a.validas)}/${num(a.combinacoes)}`, `${num(a.terminadas)} de ${num(a.combinacoes)} terminadas`),
+    td([pct(a.taxa_acerto), contraAnterior(a.taxa_acerto, a.anterior && a.anterior.taxa_acerto)]), td(pct(a.taxa_corrigiu)), td(pct(a.taxa_entrega_errada)),
+    td([(a.custo_estimado ? '≈ ' : '') + usd(a.custo_por_acerto), contraAnterior(a.custo_por_acerto, a.anterior && a.anterior.custo_por_acerto, true)]),
+    td([tok(a.tokens_por_acerto), contraAnterior(a.tokens_por_acerto, a.anterior && a.anterior.tokens_por_acerto, true)]), td(dur(a.agente_p50_s)),
+    el('td', { class: 'muted' }, a.anterior ? `vs #${a.anterior.run}${a.anterior.same_prompts ? '' : ' (outros prompts)'}` : ''))))
+  return [
+    el('div', { class: 'card' }, el('div', { class: 'row topo' }, el('b', {}, 'Benchmark dos agentes'), benchNova ? null : novo),
+      benchNova ? el('div', { id: 'bench-nova' }, el('p', { class: 'muted' }, 'Carregando os casos…')) : null,
+      runs.length
+        ? [tabelaUso(['Rodada', 'Agente e modelo', '>Casos', '>Acerto', '>Corrigiu', '>Entrega errada', '>Custo por acerto', '>Tokens por acerto', '>Agente (p50)', ''], linhas, ''),
+            el('p', { class: 'muted nota' }, 'Cada rodada roda os bugs de referência (uma API de loja com defeitos de propósito) com os agentes escolhidos, sem revisão humana nem memória. Um teste oculto decide: acerto é a esteira entregar a correção certa; corrigiu conta também a correção que os gates ou o Revisor barraram; entrega errada é o PR que passaria sem corrigir.')]
+        : el('p', { class: 'muted' }, 'Nenhuma rodada ainda. "Nova rodada" roda os bugs de referência com os agentes que você escolher.')),
+    det ? rodadaTela(det) : null
+  ]
+}
+
+let cancelarRodada = 0
+function rodadaTela(r) {
+  const cols = r.agentes || []
+  const cfg = r.config || {}
+  const celula = (caso, a) => (r.resultados || []).filter((x) => x.caso === caso && x.agent === a.agent && (x.model || null) === (a.model || null)).map((x) => {
+    const [texto, tom] = x.status === 'done' ? RESULTADO[x.outcome] || [x.outcome, ''] : BENCH_STATUS[x.status] || [x.status, '']
+    const met = x.metrics || {}
+    const o = x.oracle || {}
+    const dica = [x.rep > 1 || cfg.repeticoes > 1 ? `repetição ${x.rep}` : '', o.pass != null ? `${o.pass} de ${o.pass + o.fail} testes ocultos` : o.error ? `oráculo: ${o.error}` : '',
+      met.cost_usd != null ? usd(met.cost_usd) : '', met.agent_s != null ? `${dur(met.agent_s)} de agente` : '', met.fixes != null ? `${met.fixes} correção(ões)` : ''].filter(Boolean).join(' · ')
+    const p = el('span', { class: 'pill ' + tom, title: dica || undefined }, texto)
+    return x.job_id ? el('a', { href: '#', title: dica || undefined, onclick: (e) => { e.preventDefault(); mostrar('execucoes', x.job_id) } }, p) : p
+  })
+  const cancelar = r.status === 'running'
+    ? el('button', { class: 'act perigo', onclick: async () => {
+        // Segundo clique em até 4 s: os casos que não começaram ficam de fora e os jobs em andamento param.
+        if (cancelarRodada <= Date.now()) { cancelarRodada = Date.now() + 4000; return mostrar('uso') }
+        cancelarRodada = 0
+        try { await post(`/api/benchmarks/${r.id}/cancel`, { by: 'vvpost' }); aviso(`Rodada #${r.id} cancelada.`, true) } catch (e) { return falha(e) }
+        mostrar('uso')
+      } }, cancelarRodada > Date.now() ? 'Confirmar: cancelar a rodada' : 'Cancelar a rodada')
+    : null
+  const niveis = (r.por_nivel || []).map((n) => el('tr', {}, el('td', {}, n.nivel), td(`${num(n.validas)}/${num(n.combinacoes)}`), td(pct(n.taxa_acerto)), td(pct(n.taxa_corrigiu)), td(pct(n.taxa_entrega_errada)), td(usd(n.custo_usd))))
+  const total = r.total || {}
+  return el('div', { class: 'card' },
+    el('div', { class: 'row topo' }, el('b', {}, `Rodada #${r.id}${r.note ? ' · ' + r.note : ''}`), cancelar),
+    el('p', { class: 'muted nota' }, [`Conjunto ${r.conjunto}${r.conjunto_atual ? '' : ' (diferente do atual)'}`, `prompts ${r.prompts}`, `${num(cfg.repeticoes)} repetição(ões)`, `até ${num(cfg.max_fixes)} correção(ões)`,
+      `Revisor ${cfg.reviewer_agent || 'auto'}`, `plano ${cfg.plano || 'sempre'}`, cfg.teto_usd ? `teto ${usd(cfg.teto_usd)}` : '', total.custo_usd == null ? 'sem custo registrado' : `${usd(total.custo_usd)} gastos`].filter(Boolean).join(' · ')),
+    tabelaUso(['Caso', ...cols.map((a) => [a.agent, a.model ? ' ' + a.model : ''].join(''))], (r.casos || []).map((c) => el('tr', {},
+      el('td', {}, el('b', {}, c.titulo), el('div', { class: 'muted' }, `${c.id} · ${c.nivel} · ${c.categoria}`)),
+      cols.map((a) => el('td', {}, celula(c.id, a))))), 'Sem casos nesta rodada.'),
+    niveis.length ? [el('b', {}, 'Por nível'), tabelaUso(['Nível', '>Casos', '>Acerto', '>Corrigiu', '>Entrega errada', '>Custo'], niveis, '')] : null)
+}
+
+/** O formulário da nova rodada: as CLIs prontas nos workers (com o modelo, opcional) e os casos do conjunto atual. */
+async function benchFormulario() {
+  const alvo = $('#bench-nova')
+  if (!alvo) return
+  let conjunto, estado
+  try { [conjunto, estado] = await Promise.all([get('/api/benchmarks/conjunto'), get('/api/state')]) } catch (e) { benchNova = false; return falha(e) }
+  const prontos = (estado.agents || []).filter((a) => a.installed && a.configured)
+  const fechar = () => { benchNova = false; mostrar('uso') }
+  const form = el('form', { onsubmit: async (e) => {
+    e.preventDefault()
+    const f = e.currentTarget
+    let corpo
+    try {
+      corpo = rodadaDoFormulario({
+        agentes: [...f.querySelectorAll('[data-agent]')].map((c) => ({ agent: c.dataset.agent, marcado: c.checked, model: (f.querySelector(`[data-model="${c.dataset.agent}"]`) || {}).value })),
+        casos: [...f.querySelectorAll('[data-caso]')].map((c) => ({ id: c.dataset.caso, marcado: c.checked })),
+        repeticoes: f.repeticoes.value, paralelo: f.paralelo.value, teto: f.teto.value, plano: f.plano.value, nota: f.nota.value
+      })
+    } catch (err) { return aviso(err.message) }
+    f.querySelector('button[type=submit]').disabled = true
+    try {
+      const { id } = await post('/api/benchmarks', corpo)
+      benchNova = false
+      benchSel = id
+      aviso(`Rodada #${id} na fila.`, true)
+      mostrar('uso')
+    } catch (err) { f.querySelector('button[type=submit]').disabled = false; falha(err) }
+  } },
+  el('p', { class: 'muted' }, 'Agentes (a CLI e, se quiser, o modelo; o mesmo agente com outro modelo é outra rodada)'),
+  prontos.length ? prontos.map((a, i) => el('div', { class: 'row' },
+    el('label', {}, el('input', { type: 'checkbox', 'data-agent': a.id, checked: i < 2 }), ' ', a.label || a.id),
+    el('input', { 'data-model': a.id, 'aria-label': 'Modelo de ' + (a.label || a.id), placeholder: a.id === 'auto' ? 'o roteador escolhe por passo' : 'modelo (vazio = o padrão da CLI)', disabled: a.id === 'auto' })))
+    : el('p', { class: 'err' }, 'Nenhuma CLI pronta nos workers. Confira os logins na aba Instalação.'),
+  el('p', { class: 'muted' }, `Casos (conjunto ${conjunto.versao})`),
+  (conjunto.casos || []).map((c) => el('div', {}, el('label', {}, el('input', { type: 'checkbox', 'data-caso': c.id, checked: true }), ' ', c.titulo, el('span', { class: 'muted' }, ` ${c.nivel} · ${c.categoria}`)))),
+  el('div', { class: 'row' },
+    el('label', {}, 'Repetições ', el('input', { name: 'repeticoes', type: 'number', min: 1, max: 5, value: 1, style: 'width:60px' })),
+    el('label', {}, 'Jobs ao mesmo tempo ', el('input', { name: 'paralelo', type: 'number', min: 1, max: 8, value: 2, style: 'width:60px' })),
+    el('label', {}, 'Teto (US$) ', el('input', { name: 'teto', type: 'number', min: 0, step: 0.5, placeholder: 'sem teto', style: 'width:90px' })),
+    el('label', {}, 'Passo de plano ', el('select', { name: 'plano' }, el('option', { value: '' }, 'o das regras'), el('option', { value: 'sempre' }, 'sempre'), el('option', { value: 'nunca' }, 'nunca')))),
+  el('div', { class: 'row' }, el('input', { name: 'nota', maxlength: 300, placeholder: 'Nota (ex.: depois da troca do prompt do Fixer)', style: 'flex:1' })),
+  el('p', { class: 'muted nota' }, 'Cada caso vira um job sem revisão humana e sem a memória do repositório. O gasto conta nas cotas da aba Contas e regras.'),
+  el('div', { class: 'row' }, el('button', { class: 'act primary', type: 'submit', disabled: !prontos.length }, 'Rodar'), el('button', { class: 'act', type: 'button', onclick: fechar }, 'Fechar')))
+  pintar(alvo, form)
+}
+
+/** O sintético do núcleo: as políticas contra as mesmas tarefas sintéticas. Pesado (uns 20 s), só quando a pessoa pede. */
+function sinteticoTela() {
+  const mistura = el('select', { 'aria-label': 'Mistura' }, ['dw3', 'operador', 'uniforme'].map((m) => el('option', { value: m, selected: sintetico && sintetico.mistura === m }, m)))
+  const rodar = el('button', { class: 'act', onclick: async () => {
+    rodar.disabled = true
+    const alvo = $('#sintetico')
+    pintar(alvo, el('p', { class: 'muted' }, 'Rodando o sintético (uns 20 s)…'))
+    try {
+      // Um por vez no orquestrador: enquanto outra execução roda, a API responde 409; relê em 5 s.
+      for (let tentativa = 0; ; tentativa++) {
+        try { sintetico = await get('/api/esteira/sintetico/nucleo?mistura=' + encodeURIComponent(mistura.value)); break } catch (e) {
+          if (!/já está rodando|HTTP 409/.test(e.message || '') || tentativa >= 24 || aba !== 'uso') throw e
+          pintar(alvo, el('p', { class: 'muted' }, 'O sintético já está rodando para outra pessoa: relendo em 5 s…'))
+          await new Promise((ok) => setTimeout(ok, 5000))
+        }
+      }
+      if (aba === 'uso') pintar(alvo, sinteticoResultado(sintetico))
+    } catch (e) { if ($('#sintetico')) pintar($('#sintetico')); falha(e) } finally { rodar.disabled = false }
+  } }, 'Rodar')
+  return el('div', { class: 'card' }, el('div', { class: 'row topo' }, el('b', {}, 'Sintético do núcleo'), el('span', {}, mistura, ' ', rodar)),
+    el('div', { id: 'sintetico' }, sintetico ? sinteticoResultado(sintetico)
+      : el('p', { class: 'muted nota' }, 'Regressão e bússola, nunca critério de promoção: o valor e o acerto de cada política (a regra, a sombra, o oráculo e os aprendizes do núcleo) nas mesmas tarefas sintéticas, e a distância ao oráculo por terço das tarefas. Roda só quando você pede.')))
+}
+function sinteticoResultado(r) {
+  const ps = Object.entries(r.politicas || {})
+  return [
+    tabelaUso(['Política', '>Valor', '>Acerto', '>Errada', '>US$', '>Horas', '>Até o teto, por terço'], ps.map(([k, a]) => el('tr', {}, el('td', {}, el('code', {}, k)),
+      td(dec(a.valor)), td(pct(a.acertou)), td(pct(a.entrega_errada)), td(usd(a.usd)), td(dec(a.horas)), td((a.ate_o_teto || []).map((x) => dec(x)).join(' · '), 'A distância ao oráculo em cada terço das tarefas (0 é o oráculo)'))), 'Sem políticas.'),
+    el('p', { class: 'muted nota' }, `Mistura ${r.mistura}, receita ${r.receita}, ${num(r.tarefas)} tarefas × ${num(r.sementes)} sementes. Valor é o V médio da tarefa.`)
+  ]
 }
 
 // ---- Etapas ------------------------------------------------------------------------------------------------------
