@@ -18,7 +18,7 @@
     "extensionPoints": [
       {
         "id": "oraculo",
-        "description": "O que um kit acrescenta ao oráculo de projeto: a camada do kit (depende [\"re\"] no kit.json) traz um pacote Python cuja extensão chama vvre.ext_oraculo.estender(parte, campos, validar, servico, mcp, pasta, rotas, nota) ao ser importada. parte é uma chave nova da seção oraculo do vvbuilder.json (o emulador do kit de PS1), servico o módulo com ROTAS no serviço do projeto, mcp o módulo com ferramentas(argv) e atender(nome, args, raiz) no MCP oraculo. Valor: { \"parte\": \"<chave>\", \"rotas\": [\"<rota>\"] }."
+        "description": "O que um kit acrescenta ao oráculo de projeto: a extensão Python da camada dele (depende [\"re\"]) chama vvre.ext_oraculo.estender com uma parte nova da seção oraculo, as rotas no serviço do projeto e as ferramentas e a nota do MCP oraculo (o emulador do kit de PS1). Valor: { \"parte\": \"<chave>\", \"rotas\": [\"<rota>\"] }."
       },
       {
         "id": "ghidra",
