@@ -106,7 +106,7 @@ VVPost). `vvpost vvbuilder` lista os comandos e `vvpost vvbuilder <comando> --he
 | `status` | O que espera você, o que roda, workers e agentes com login | leitura |
 | `jobs [--status esperam\|rodando\|terminadas] [--busca] [--limite]` | Lista as execuções | leitura |
 | `job <id> [--eventos]` | Estado, passo, branch e PR, a pergunta do Planner e o próximo comando; `--eventos` traz o canal | leitura |
-| `pedir "<pedido>" [--repo] [--titulo] [--conversar]` | Abre uma execução (ou uma conversa) num repositório que o VVBuilder já conhece | escrita |
+| `pedir "<pedido>" [--repo] [--titulo] [--conversar] [--objetivo] [--pronto] [--area] [--nao_tocar]` | Abre uma execução (ou uma conversa) num repositório que o VVBuilder já conhece; a da central precisa das quatro partes do brief e volta com as frentes irmãs | escrita |
 | `responder <id> --texto` | Responde ao Planner | escrita |
 | `mensagem <id> --texto [--para]` | Fala com os agentes de uma execução rodando | escrita |
 | `pedir-mudanca <id> --comentario` | O Fixer corrige e volta para a revisão | escrita |

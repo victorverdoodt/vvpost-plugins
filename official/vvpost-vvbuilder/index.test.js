@@ -850,14 +850,35 @@ test('pedir: usa o único repositório; com vários, pede --repo; --conversar ab
   assert.equal((await plugin.commands.pedir.run(v)).conversa, 2)
 })
 
+test('brief da central (C10): sem as quatro partes falha antes; com elas nas seções do texto passa e mostra as irmãs', async () => {
+  const central = (respostas, args) => Object.assign(cmd(respostas, args), { origin: 'central' })
+  const falta = central({ '/api/repos': [{ name: 'demo' }] }, { texto: 'API de salas', objetivo: 'salas' })
+  await assert.rejects(plugin.commands.pedir.run(falta), (e) => e.code === 'BAD_PARAMS' && /precisa de pronto, area, nao_tocar/.test(e.message))
+  assert.equal(falta.pedidos.length, 1, 'não chega ao orquestrador')
+  const texto = 'API de salas\nObjetivo: CRUD\n- Pronto quando: cenários passam\n**Área**: src/salas/\n## Não tocar\nsrc/agenda/'
+  const r = await plugin.commands.pedir.run(central({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 30, irmas: [{ id: 12, titulo: 'Agenda', area: 'src/salas/x.ts' }], sobreposicoes: ['#12 Agenda também mexe em src/salas/x.ts'] } }, { texto }))
+  assert.deepEqual(r.irmas, [{ id: 12, titulo: 'Agenda', area: 'src/salas/x.ts' }])
+  assert.match(r.text, /Frentes irmãs abertas, listadas no pedido: #12\./)
+  assert.match(r.text, /Área em comum: #12 Agenda também mexe em src\/salas\/x\.ts\. Combine pela frente/)
+  // A pessoa pela CLI segue sem exigência.
+  const pessoa = cmd({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 31 } }, { texto: 'filtro' })
+  assert.equal((await plugin.commands.pedir.run(pessoa)).id, 31)
+})
+
 test('travas da central: o manifesto marca o efeito de cada comando e a chamada da central leva a origem ao orquestrador', async () => {
   const manifesto = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   const efeito = Object.fromEntries(manifesto.contributes.commands.items.filter((c) => c.effect).map((c) => [c.name, c.effect]))
   assert.deepEqual(efeito, { pedir: 'start', 'tentar-de-novo': 'start', aprovar: 'approve', liberar: 'reserved', cota: 'reserved' })
   const central = (respostas, args) => Object.assign(cmd(respostas, args), { origin: 'central' })
-  const p = central({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 22 } }, { texto: 'API de salas' })
+  const quatro = { objetivo: 'CRUD de salas', pronto: 'cenários de salas passam', area: 'src/salas/', nao_tocar: 'contrato.obk' }
+  const p = central({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 22 } }, { texto: 'API de salas', ...quatro })
   await plugin.commands.pedir.run(p)
-  assert.deepEqual(p.pedidos[1].body, { title: 'API de salas', issue: 'API de salas\n\nPedido pela central do VVPost.', repo: 'demo', origem: 'central' })
+  assert.deepEqual(p.pedidos[1].body, {
+    title: 'API de salas',
+    issue: 'API de salas\n\n## Objetivo\nCRUD de salas\n\n## Pronto quando\ncenários de salas passam\n\n## Área de arquivos\nsrc/salas/\n\n## Não tocar\ncontrato.obk\n\nPedido pela central do VVPost.',
+    repo: 'demo',
+    origem: 'central'
+  })
   const v = central({ '/api/conversas': { id: 3 } }, { texto: 'oi', repo: 'demo', conversar: true })
   await plugin.commands.pedir.run(v)
   assert.equal(v.pedidos[0].body.por, 'central')
@@ -1606,7 +1627,7 @@ test('central.inbox: cadastra o Git do workspace aberto, pede o envio dos commit
   assert.equal(c.pedidos.find((p) => p.url === '/api/repos/vvpost').body.name, 'loja')
   assert.equal(r.sync.url, '/api/repos/loja/vvpost')
   // O VVBuilder já conhecia outro repositório (o demo-api): o pedido vai para o do workspace, sem perguntar.
-  const p = { ...ctx({ '/api/repos': [{ name: 'demo-api' }, { name: 'loja' }], '/api/jobs': { id: 3 } }), args: { texto: 'API de reservas' }, origin: 'central' }
+  const p = { ...ctx({ '/api/repos': [{ name: 'demo-api' }, { name: 'loja' }], '/api/jobs': { id: 3 } }), args: { texto: 'API de reservas', objetivo: 'reservas', pronto: 'cenários', area: 'src/', nao_tocar: 'gates' }, origin: 'central' }
   const out = await plugin.commands.pedir.run(p)
   assert.equal(p.pedidos.find((x) => x.url === '/api/jobs').body.repo, 'loja')
   assert.match(out.text, /#3 aberta em loja/)
