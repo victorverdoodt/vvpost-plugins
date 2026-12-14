@@ -1,0 +1,20 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-vvbuilder-copilot",
+  "name": "GitHub Copilot CLI para o VVBuilder",
+  "version": "1.0.0",
+  "description": "A CLI GitHub Copilot CLI como agente do VVBuilder: com este plugin instalado, a instalação do VVBuilder no VVPost monta a CLI (@github/copilot@latest) no worker na próxima subida, e a aba Contas e regras oferece as formas de entrar dela: Assinatura do Copilot (login do GitHub), Token do GitHub (fine-grained, permissão Copilot Requests), Sua chave de outro provedor (BYOK).",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.22-beta"
+  },
+  "contributes": {
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    }
+  }
+}

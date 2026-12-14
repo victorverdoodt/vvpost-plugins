@@ -1,0 +1,20 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-vvbuilder-codex",
+  "name": "Codex para o VVBuilder",
+  "version": "1.0.0",
+  "description": "A CLI Codex como agente do VVBuilder: com este plugin instalado, a instalação do VVBuilder no VVPost monta a CLI (@openai/codex@0.164.0) no worker na próxima subida, e a aba Contas e regras oferece as formas de entrar dela: Assinatura ChatGPT (Plus, Pro, Business, Enterprise), Chave da API da OpenAI, Provedor compatível com a API da OpenAI (gateway, Azure AI Foundry, LiteLLM).",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.22-beta"
+  },
+  "contributes": {
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    }
+  }
+}
