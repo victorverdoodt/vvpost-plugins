@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-ferramenta-openfoam",
+  "name": "Ferramenta OpenFOAM",
+  "summary": "OpenFOAM sem tela no worker do VVBuilder, com o vv-foam: caso externo a partir de um STL, malha, coeficientes, polar em alfa e cortes em PNG, em JSON.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-openfoam",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "commit": "555a5cf1dae8696a568c6eed9fdf844b36708996",
+      "path": "official/vvpost-ferramenta-openfoam",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.31-beta",
+      "artifactSha256": "8ee6dbc8f75c7adbe19759c826e05b05e2c51606b3dbf3dd0949c8b916cb677b",
+      "contributes": {}
+    }
+  ]
+}
