@@ -56,7 +56,7 @@ _Mantidos pela equipe do VVPost em [`official/`](official), montados e assinados
 - **[Ferramenta Blender](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-blender)** por [@victorverdoodt](https://github.com/victorverdoodt): Blender 4.2 LTS sem tela no worker do VVBuilder, com o vv-blender: render de malhas em PNG (cor ou traço) e scripts Python do Blender.  
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta OpenSCAD](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-openscad)** por [@victorverdoodt](https://github.com/victorverdoodt): OpenSCAD sem tela no worker do VVBuilder, com o vv-scad: parâmetros, peças e âncoras em JSON, malha por peça, conferência e vista.  
-  `v0.1.0` · 🔒 ✍️ · Apache-2.0
+  `v0.2.0` · 🔒 ✍️ · Apache-2.0
 - **[Gemini CLI para o VVBuilder](https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md)** por [@victorverdoodt](https://github.com/victorverdoodt): A CLI Gemini CLI como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.  
   `v1.0.0` · 🔒 ✍️ · Apache-2.0
 - **[GitHub Copilot CLI para o VVBuilder](https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md)** por [@victorverdoodt](https://github.com/victorverdoodt): A CLI GitHub Copilot CLI como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.  
