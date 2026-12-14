@@ -1,0 +1,5 @@
+{
+  "summary": "Planos de corte em 1:1 sem tela no worker do VVBuilder, com o vv-corte: peças de JSON ou DXF, encaixe nas chapas, DXF e SVG em camadas e PDF em A4 com emendas, em JSON.",
+  "categories": ["outro"],
+  "license": "Apache-2.0"
+}

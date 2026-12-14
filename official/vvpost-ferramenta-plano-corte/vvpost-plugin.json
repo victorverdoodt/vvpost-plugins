@@ -1,0 +1,25 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-ferramenta-plano-corte",
+  "name": "Ferramenta Plano de corte",
+  "version": "0.1.0",
+  "description": "Planos de corte em escala 1:1 sem tela no worker do VVBuilder, com o vv-corte: peças 2D (contorno, furos, vincos e decoração) de um JSON ou de um DXF (o do OpenSCAD incluído), medidas de área e de corte, encaixe das peças nas chapas e, por chapa, DXF e SVG em camadas para a máquina e PDF vetorial 1:1 numa folha do tamanho da chapa ou em folhas A4 com marcas de emenda e régua de conferência, tudo em JSON. Não sabe de domínio: os kits (aeromodelos de foam, maquetes, caixas, moldes) o usam pela regra deles e trazem as próprias chapas.",
+  "author": "VVPost",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.31-beta"
+  },
+  "contributes": {
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    },
+    "extensionPoints": [
+      {
+        "id": "chapas",
+        "description": "Chapas nomeadas do vv-corte (o material e o tamanho que o kit usa): um JSON com id, descricao, largura e altura em mm e, opcionais, margem e folga, que a camada do kit copia para /opt/vv-corte/chapas/<id>.json com depende [\"plano-corte\"]; vv-corte encaixar --chapa <id> usa tudo isso. Valor: { \"id\": \"<id da chapa>\", \"descricao\": \"...\" }."
+      }
+    ]
+  }
+}

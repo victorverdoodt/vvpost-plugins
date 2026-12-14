@@ -1,0 +1,808 @@
+#!/usr/bin/env python3
+"""vv-corte: planos de corte em escala 1:1, sem tela, com saída em JSON para o agente e para os kits.
+
+As peças são 2D, em milímetros: um contorno fechado (o corte de fora), furos, vincos (dobras, meio-corte) e decoração
+(o que se desenha ou grava, sem cortar). Vêm de um JSON escrito à mão ou gerado por um kit, ou de um DXF (o que o
+OpenSCAD exporta de uma projeção, por exemplo), pelo "importar". O "encaixar" distribui as peças nas chapas (o placa
+de foam, o MDF, o papel) e o "exportar" gera, por chapa, o DXF e o SVG em camadas para a máquina e o PDF em escala
+1:1, numa folha do tamanho da chapa ou dividido em folhas A4 com marcas de emenda, para imprimir e colar.
+
+Comandos (todos escrevem JSON no stdout; erro sai com o código 1 e {"erro", "dica"}):
+
+    vv-corte versao
+    vv-corte chapas
+    vv-corte importar  <arquivo.dxf> --saida pecas.json [--escala 1] [--camada-vinco VINCO] [--camada-decoracao DECORACAO]
+    vv-corte medir     <pecas.json>
+    vv-corte encaixar  <pecas.json> --saida plano.json --chapa 600x900|<chapa de kit> [--folga 3] [--margem 5] [--rotacoes 0,90,180,270]
+    vv-corte exportar  <plano.json|pecas.json> --saida pasta [--formatos dxf,svg,pdf] [--pdf folhas|chapa] [--papel A4]
+                       [--sobreposicao 10] [--verso]
+
+Eixos: x para a direita, y para cima, em mm (no SVG o y é invertido na gravação, como as máquinas esperam).
+"""
+import argparse
+import contextlib
+import json
+import math
+import os
+import sys
+
+CHAPAS = os.environ.get("VV_CORTE_CHAPAS", "/opt/vv-corte/chapas")
+PAPEIS = {"A4": (210.0, 297.0), "A3": (297.0, 420.0), "A2": (420.0, 594.0), "A1": (594.0, 841.0), "A0": (841.0, 1189.0),
+          "carta": (215.9, 279.4)}
+CAMADAS = {  # nome no DXF, cor ACI, cor no SVG e no PDF
+    "CORTE": (1, "#d00000"),
+    "VINCO": (5, "#0050d0"),
+    "DECORACAO": (3, "#008a2e"),
+    "TEXTO": (7, "#000000"),
+    "CHAPA": (8, "#909090"),
+}
+
+
+class Falha(Exception):
+    def __init__(self, erro, dica=None, **extra):
+        super().__init__(erro)
+        self.erro, self.dica, self.extra = erro, dica, extra
+
+
+def saida(obj):
+    json.dump(obj, sys.stdout, ensure_ascii=False, indent=1)
+    sys.stdout.write("\n")
+
+
+def r(v, casas=2):
+    return None if v is None else round(float(v), casas)
+
+
+def ler_json(caminho, oque):
+    if not os.path.isfile(caminho):
+        raise Falha(f"{oque} não encontrado: {caminho}", "confira o caminho (relativo à pasta em que o comando roda)")
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as e:
+        raise Falha(f"{oque} não é um JSON válido: {e}", f"corrija {caminho} na linha {e.lineno}")
+
+
+def gravar_json(caminho, obj):
+    pasta = os.path.dirname(os.path.abspath(caminho))
+    os.makedirs(pasta, exist_ok=True)
+    with open(caminho, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+
+
+def chapas_de_kits():
+    """Chapas nomeadas que os kits trazem (ponto de extensão "chapas"): /opt/vv-corte/chapas/<id>.json."""
+    achadas = {}
+    if os.path.isdir(CHAPAS):
+        for n in sorted(os.listdir(CHAPAS)):
+            if n.endswith(".json"):
+                with open(os.path.join(CHAPAS, n), encoding="utf-8") as f:
+                    c = json.load(f)
+                achadas[c.get("id", n[:-5])] = c
+    return achadas
+
+
+def medida(texto, nome):
+    """600x900, um papel (A4, A3...) ou uma chapa de kit, em mm."""
+    t = str(texto).strip()
+    kits = chapas_de_kits()
+    if t in kits:
+        return float(kits[t]["largura"]), float(kits[t]["altura"])
+    if t.upper() in (k.upper() for k in PAPEIS):
+        return next(v for k, v in PAPEIS.items() if k.upper() == t.upper())
+    try:
+        w, h = (float(x) for x in t.lower().replace("×", "x").split("x"))
+        if w <= 0 or h <= 0:
+            raise ValueError
+        return w, h
+    except ValueError:
+        raise Falha(f"{nome} inválido: {texto}", f"use largura x altura em mm ({nome} 600x900), um papel ({', '.join(PAPEIS)})"
+                    + (f" ou uma chapa ({', '.join(kits)})" if kits else ""))
+
+
+# --------------------------------------------------------------------------------------------- peças
+def pontos(v, onde, minimo=2):
+    if isinstance(v, dict):
+        v = v.get("pontos")
+    if not (isinstance(v, list) and len(v) >= minimo and all(isinstance(p, (list, tuple)) and len(p) == 2 for p in v)):
+        raise Falha(f"{onde} precisa de pelo menos {minimo} pontos [x, y] em mm", f"recebido: {json.dumps(v, ensure_ascii=False)[:120]}")
+    return [(float(x), float(y)) for x, y in v]
+
+
+def tracos(lista, onde, minimo=2):
+    """Lista de polilinhas: cada uma como [[x,y]...] ou {pontos, ...}; devolve [(pontos, extras)]."""
+    out = []
+    for i, t in enumerate(lista or []):
+        extras = {k: v for k, v in t.items() if k != "pontos"} if isinstance(t, dict) else {}
+        out.append((pontos(t, f"{onde}[{i}]", minimo), extras))
+    return out
+
+
+def ler_pecas(d):
+    """Valida e normaliza as peças: [{nome, quantidade, contorno, furos, vincos, decoracao, textos, rotacoes}]."""
+    from shapely.geometry import Polygon
+    if not isinstance(d, dict) or not isinstance(d.get("pecas"), list) or not d["pecas"]:
+        raise Falha("o arquivo precisa de pecas", "veja o formato no README da ferramenta ou gere com vv-corte importar")
+    nomes, pecas = set(), []
+    for i, p in enumerate(d["pecas"]):
+        nome = str(p.get("nome") or f"peca-{i + 1}")
+        if nome in nomes:
+            raise Falha(f"nome de peça repetido: {nome}", "cada peça precisa de um nome único; use quantidade para cópias")
+        nomes.add(nome)
+        onde = f"pecas[{i}] ({nome})"
+        contorno = pontos(p.get("contorno"), f"{onde}.contorno", 3)
+        furos = [t for t, _ in tracos(p.get("furos"), f"{onde}.furos", 3)]
+        poli = Polygon(contorno, furos)
+        if not poli.is_valid or poli.area <= 0:
+            from shapely.validation import explain_validity
+            raise Falha(f"{onde}: contorno inválido ({explain_validity(poli)})",
+                        "o contorno precisa ser fechado e sem cruzar a si mesmo, e os furos dentro dele")
+        q = p.get("quantidade", 1)
+        if not isinstance(q, int) or q < 1:
+            raise Falha(f"{onde}.quantidade precisa ser um inteiro a partir de 1", f"recebido: {q}")
+        pecas.append({"nome": nome, "quantidade": q, "material": p.get("material"), "contorno": contorno, "furos": furos,
+                      "vincos": tracos(p.get("vincos"), f"{onde}.vincos"),
+                      "decoracao": tracos(p.get("decoracao"), f"{onde}.decoracao"),
+                      "textos": p.get("textos") or [], "rotulo": p.get("rotulo", True),
+                      "rotacoes": p.get("rotacoes"), "poligono": poli})
+    return pecas
+
+
+def resumo_peca(p):
+    poli = p["poligono"]
+    x0, y0, x1, y1 = poli.bounds
+    corte = poli.exterior.length + sum(h.length for h in poli.interiors)
+    vinco = sum(_comprimento(t + (t[:1] if e.get("fechado") else [])) for t, e in p["vincos"])
+    return {"nome": p["nome"], "quantidade": p["quantidade"], "area_cm2": r(poli.area / 100), "corte_mm": r(corte, 1),
+            "vinco_mm": r(vinco, 1), "largura": r(x1 - x0), "altura": r(y1 - y0), "furos": len(p["furos"])}
+
+
+def _comprimento(pts):
+    return sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+
+
+def cmd_medir(a):
+    pecas = ler_pecas(ler_json(a.pecas, "peças"))
+    itens = [resumo_peca(p) for p in pecas]
+    return {"pecas": itens, "total": {
+        "pecas": sum(p["quantidade"] for p in itens),
+        "area_cm2": r(sum(p["area_cm2"] * p["quantidade"] for p in itens)),
+        "corte_mm": r(sum(p["corte_mm"] * p["quantidade"] for p in itens), 1),
+        "vinco_mm": r(sum(p["vinco_mm"] * p["quantidade"] for p in itens), 1)}}
+
+
+# --------------------------------------------------------------------------------------------- transformações
+def transformar(pts, ang, dx, dy, cx=0.0, cy=0.0):
+    """Gira em torno de (cx, cy) por ang graus e desloca por (dx, dy)."""
+    c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    return [(round((x - cx) * c - (y - cy) * s + dx, 4), round((x - cx) * s + (y - cy) * c + dy, 4)) for x, y in pts]
+
+
+def peca_posta(p, ang, dx, dy):
+    """A geometria da peça girada por ang em torno da origem e deslocada por (dx, dy)."""
+    t = lambda pts: transformar(pts, ang, dx, dy)
+    return {"contorno": t(p["contorno"]), "furos": [t(f) for f in p["furos"]],
+            "vincos": [{"pontos": t(v), **e} for v, e in p["vincos"]],
+            "decoracao": [{"pontos": t(v), **e} for v, e in p["decoracao"]],
+            "textos": [{**tx, "pos": t([tx.get("pos", [0, 0])])[0], "angulo": tx.get("angulo", 0) + ang} for tx in p["textos"]]}
+
+
+# --------------------------------------------------------------------------------------------- encaixe
+def grade(de, ate, passo):
+    n = int((ate - de) / passo)
+    return [round(de + i * passo, 3) for i in range(1, n + 1)]
+
+
+def cmd_encaixar(a):
+    from shapely import affinity
+    from shapely.prepared import prep
+    from shapely.ops import unary_union
+    pecas = ler_pecas(ler_json(a.pecas, "peças"))
+    W, H = medida(a.chapa, "--chapa")
+    preset = chapas_de_kits().get(a.chapa.strip(), {})
+    folga = a.folga if a.folga is not None else float(preset.get("folga", 3.0))
+    margem = a.margem if a.margem is not None else float(preset.get("margem", 5.0))
+    if folga < 0 or margem < 0:
+        raise Falha("--folga e --margem não podem ser negativas", "em mm")
+    rot_padrao = [float(x) for x in a.rotacoes.split(",") if x.strip()] or [0.0]
+    passo = a.passo or max(2.0, min(W, H) / 120)
+    copias = []
+    for p in pecas:
+        for k in range(p["quantidade"]):
+            copias.append((p, k + 1))
+    copias.sort(key=lambda c: (-c[0]["poligono"].area, c[0]["nome"], c[1]))
+    chapas = []  # cada uma: {"postas": [...], "polis": [...]}
+    fora = []
+    for p, k in copias:
+        rots = [float(x) for x in (p["rotacoes"] or rot_padrao)]
+        melhor = None
+        for ci, ch in enumerate(chapas + [None]):
+            # A folga é a distância mínima entre peças: o vizinho engordado por ela (menos um fio, para encostar vale).
+            ocupado = prep(unary_union([q.buffer(max(folga - 1e-3, 0), join_style=2) for q in ch["polis"]])) \
+                if ch and ch["polis"] else None
+            bordas = [q.bounds for q in ch["polis"]] if ch else []
+            # Posições candidatas: as bordas das peças já postas e uma grade de passo fixo (o canto de baixo, à esquerda,
+            # mais baixo e depois mais à esquerda ganha).
+            xs = sorted({margem} | {b[2] + folga for b in bordas} | set(grade(margem, W - margem, passo)))
+            ys = sorted({margem} | {b[3] + folga for b in bordas} | set(grade(margem, H - margem, passo)))
+            for ang in rots:
+                g = affinity.rotate(p["poligono"], ang, origin=(0, 0))
+                gx0, gy0, gx1, gy1 = g.bounds
+                if gx1 - gx0 > W - 2 * margem + 1e-6 or gy1 - gy0 > H - 2 * margem + 1e-6:
+                    continue
+                for y in ys:
+                    if melhor and melhor[0] == ci and y > melhor[1]:
+                        break
+                    for x in xs:
+                        if x + gx1 - gx0 > W - margem + 1e-6 or y + gy1 - gy0 > H - margem + 1e-6:
+                            continue
+                        cand = affinity.translate(g, x - gx0, y - gy0)
+                        if ocupado and ocupado.intersects(cand):
+                            continue
+                        chave = (ci, y, x)
+                        if melhor is None or chave < melhor[:3]:
+                            melhor = (ci, y, x, ang, x - gx0, y - gy0, cand)
+                        break
+            if melhor and melhor[0] == ci:
+                break
+        if melhor is None:
+            fora.append(p["nome"])
+            continue
+        ci, _, _, ang, dx, dy, cand = melhor
+        if ci == len(chapas):
+            if a.max_chapas and len(chapas) >= a.max_chapas:
+                fora.append(p["nome"])
+                continue
+            chapas.append({"postas": [], "polis": []})
+        chapas[ci]["polis"].append(cand)
+        chapas[ci]["postas"].append({"nome": p["nome"], "copia": k, "quantidade": p["quantidade"], "material": p["material"],
+                                     "rotacao": ang, "deslocamento": [round(dx, 3), round(dy, 3)],
+                                     "rotulo": p["rotulo"], **peca_posta(p, ang, dx, dy)})
+    if fora and not chapas:
+        raise Falha(f"nenhuma peça cabe na chapa {W:g} x {H:g} mm com margem {margem:g}: {', '.join(sorted(set(fora)))}",
+                    "use uma chapa maior, uma margem menor ou permita girar (--rotacoes 0,90)")
+    saida_chapas = []
+    for i, ch in enumerate(chapas):
+        area = sum(q.area for q in ch["polis"])
+        saida_chapas.append({"indice": i + 1, "pecas": ch["postas"], "aproveitamento": r(area / (W * H), 4)})
+    plano = {"chapa": {"largura": W, "altura": H, "margem": margem, "folga": folga}, "chapas": saida_chapas}
+    gravar_json(a.saida, plano)
+    avisos = []
+    if fora:
+        avisos.append(f"não couberam ({len(fora)}): {', '.join(sorted(set(fora)))}; aumente a chapa, permita girar ou --max-chapas")
+    return {"arquivo": os.path.abspath(a.saida), "chapa": plano["chapa"], "chapas": len(saida_chapas),
+            "pecas_postas": sum(len(c["pecas"]) for c in saida_chapas), "nao_couberam": sorted(set(fora)),
+            "por_chapa": [{"indice": c["indice"], "pecas": len(c["pecas"]), "aproveitamento": c["aproveitamento"]} for c in saida_chapas],
+            "avisos": avisos}
+
+
+def plano_de(d):
+    """Um plano (com chapas) ou peças soltas: as peças vão para uma chapa só, onde estão, com 10 mm em volta."""
+    if isinstance(d, dict) and isinstance(d.get("chapas"), list):
+        if "chapa" not in d:
+            raise Falha("plano sem a chapa", "gere o plano com vv-corte encaixar")
+        return d
+    pecas = ler_pecas(d)
+    from shapely.ops import unary_union
+    x0, y0, x1, y1 = unary_union([p["poligono"] for p in pecas]).bounds
+    m = 10.0
+    postas = []
+    for p in pecas:
+        if p["quantidade"] > 1:
+            raise Falha(f"{p['nome']} tem quantidade {p['quantidade']}: peças soltas vão como estão, uma de cada",
+                        "rode vv-corte encaixar para distribuir as cópias numa chapa")
+        postas.append({"nome": p["nome"], "copia": 1, "quantidade": 1, "rotacao": 0, "deslocamento": [m - x0, m - y0],
+                       "rotulo": p["rotulo"], **peca_posta(p, 0, m - x0, m - y0)})
+    return {"chapa": {"largura": round(x1 - x0 + 2 * m, 3), "altura": round(y1 - y0 + 2 * m, 3), "margem": m, "folga": 0},
+            "chapas": [{"indice": 1, "pecas": postas}]}
+
+
+# --------------------------------------------------------------------------------------------- desenho comum
+def itens_da_chapa(ch, verso=False, W=0.0):
+    """As linhas por camada, prontas para DXF, SVG e PDF: [(camada, pontos, fechado, extras)] e os textos."""
+    from shapely.geometry import Polygon
+    linhas, textos = [], []
+    esp = (lambda pts: [(W - x, y) for x, y in pts]) if verso else (lambda pts: pts)
+    for q in ch["pecas"]:
+        if not verso:
+            linhas.append(("CORTE", q["contorno"], True, {}))
+            for f in q["furos"]:
+                linhas.append(("CORTE", f, True, {}))
+            for v in q["vincos"]:
+                linhas.append(("VINCO", v["pontos"], bool(v.get("fechado")), v))
+        for dcor in q["decoracao"]:
+            linhas.append(("DECORACAO", esp(dcor["pontos"]), bool(dcor.get("fechado") or dcor.get("preencher")), dcor))
+        for t in q.get("textos", []):
+            pos = esp([t["pos"]])[0]
+            textos.append({"texto": str(t.get("texto", "")), "pos": pos, "altura": float(t.get("altura", 6)),
+                           "angulo": float(t.get("angulo", 0)) * (-1 if verso else 1), "camada": t.get("camada", "DECORACAO")})
+        if q.get("rotulo", True) and not verso:
+            poli = Polygon(q["contorno"], q["furos"])
+            c = poli.representative_point()
+            nome = q["nome"] + (f" ({q['copia']}/{q['quantidade']})" if q.get("quantidade", 1) > 1 else "")
+            x0, y0, x1, y1 = poli.bounds
+            altura = max(2.0, min(6.0, (y1 - y0) / 6, (x1 - x0) / max(len(nome), 1) * 1.4))
+            textos.append({"texto": nome, "pos": (c.x, c.y), "altura": altura, "angulo": 0, "camada": "TEXTO"})
+    return linhas, textos
+
+
+# --------------------------------------------------------------------------------------------- DXF
+def gravar_dxf(arquivo, ch, W, H, verso=False):
+    import ezdxf
+    doc = ezdxf.new("R2010", setup=True)
+    doc.units = ezdxf.units.MM
+    doc.header["$MEASUREMENT"] = 1
+    for nome, (aci, _) in CAMADAS.items():
+        doc.layers.add(nome, color=aci, linetype="DASHED" if nome == "VINCO" else "Continuous")
+    msp = doc.modelspace()
+    msp.add_lwpolyline([(0, 0), (W, 0), (W, H), (0, H)], close=True, dxfattribs={"layer": "CHAPA"})
+    linhas, textos = itens_da_chapa(ch, verso, W)
+    for camada, pts, fechado, extras in linhas:
+        attr = {"layer": camada}
+        if camada == "VINCO" and extras.get("tipo") == "monte":
+            attr["linetype"] = "DASHDOT"
+        msp.add_lwpolyline(pts, close=fechado, dxfattribs=attr)
+    for t in textos:
+        msp.add_text(t["texto"], height=t["altura"], rotation=t["angulo"], dxfattribs={"layer": t["camada"]}).set_placement(
+            t["pos"], align=ezdxf.enums.TextEntityAlignment.MIDDLE_CENTER)
+    doc.saveas(arquivo)
+
+
+# --------------------------------------------------------------------------------------------- SVG
+def esc(t):
+    return str(t).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def gravar_svg(arquivo, ch, W, H, verso=False):
+    linhas, textos = itens_da_chapa(ch, verso, W)
+    y = lambda v: round(H - v, 4)
+    partes = [f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" '
+              f'xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="{W:g}mm" height="{H:g}mm" '
+              f'viewBox="0 0 {W:g} {H:g}">']
+    for camada, (_, cor) in CAMADAS.items():
+        itens = [l for l in linhas if l[0] == camada]
+        txs = [t for t in textos if t["camada"] == camada]
+        if camada != "CHAPA" and not itens and not txs:
+            continue
+        partes.append(f'<g id="{camada.lower()}" inkscape:groupmode="layer" inkscape:label="{camada}" fill="none" '
+                      f'stroke="{cor}" stroke-width="0.2"{" stroke-dasharray=\"3 2\"" if camada == "VINCO" else ""}>')
+        if camada == "CHAPA":
+            partes.append(f'<rect x="0" y="0" width="{W:g}" height="{H:g}"/>')
+        for _, pts, fechado, extras in itens:
+            d = " ".join(f"{x:g},{y(v):g}" for x, v in pts)
+            estilo = ""
+            if extras.get("cor"):
+                estilo += f' stroke="{esc(extras["cor"])}"'
+            if extras.get("preencher"):
+                estilo += f' fill="{esc(extras.get("cor", cor))}"'
+            partes.append(f'<{"polygon" if fechado else "polyline"} points="{d}"{estilo}/>')
+        for t in txs:
+            partes.append(f'<text x="{t["pos"][0]:g}" y="{y(t["pos"][1]):g}" font-size="{t["altura"] * 1.4:g}" '
+                          f'text-anchor="middle" dominant-baseline="middle" fill="{cor}" stroke="none" '
+                          f'font-family="sans-serif" transform="rotate({-t["angulo"]:g} {t["pos"][0]:g} {y(t["pos"][1]):g})">'
+                          f'{esc(t["texto"])}</text>')
+        partes.append("</g>")
+    partes.append("</svg>\n")
+    with open(arquivo, "w", encoding="utf-8") as f:
+        f.write("\n".join(partes))
+
+
+# --------------------------------------------------------------------------------------------- PDF 1:1
+def desenhar(ax, linhas, textos):
+    for camada, pts, fechado, extras in linhas:
+        cor = extras.get("cor") or CAMADAS[camada][1]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        if fechado:
+            xs, ys = xs + xs[:1], ys + ys[:1]
+        if extras.get("preencher"):
+            ax.fill(xs, ys, color=cor, lw=0)
+        ax.plot(xs, ys, color=cor, lw=0.6 if camada == "CORTE" else 0.5,
+                ls=(0, (3, 2)) if camada == "VINCO" and extras.get("tipo") != "monte" else
+                ((0, (4, 1.5, 1, 1.5)) if camada == "VINCO" else "-"), solid_capstyle="butt")
+    for t in textos:
+        # altura em mm -> pontos (1 mm = 72/25.4 pt); o tamanho da fonte é ~1,4 da altura das maiúsculas
+        ax.text(t["pos"][0], t["pos"][1], t["texto"], fontsize=t["altura"] * 1.4 * 72 / 25.4, ha="center", va="center",
+                rotation=t["angulo"], color=CAMADAS.get(t["camada"], CAMADAS["TEXTO"])[1], clip_on=True)
+
+
+def regua(fig, papel, x_mm, y_mm):
+    """Régua de 100 mm para conferir a impressão em tamanho real."""
+    pw, ph = papel
+    ax = fig.add_axes([0, 0, 1, 1], facecolor="none")
+    ax.set_xlim(0, pw)
+    ax.set_ylim(0, ph)
+    ax.axis("off")
+    ax.plot([x_mm, x_mm + 100], [y_mm, y_mm], color="black", lw=0.6)
+    for i in range(0, 101, 10):
+        ax.plot([x_mm + i, x_mm + i], [y_mm, y_mm + (3 if i % 50 else 5)], color="black", lw=0.4)
+    ax.text(x_mm + 102, y_mm, "100 mm: confira com a régua (imprima em tamanho real, sem ajustar à página)",
+            fontsize=6, va="center")
+
+
+def gravar_pdf(arquivo, ch, W, H, modo, papel, sobre, margem_papel, verso=False, titulo="", orientacao="auto"):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    linhas, textos = itens_da_chapa(ch, verso, W)
+    paginas = []
+    with PdfPages(arquivo, metadata={"Creator": "vv-corte", "CreationDate": None, "ModDate": None}) as pdf:
+        if modo == "chapa":
+            pw, ph = W + 2 * margem_papel, H + 2 * margem_papel + 12
+            fig = plt.figure(figsize=(pw / 25.4, ph / 25.4))
+            ax = fig.add_axes([margem_papel / pw, (margem_papel + 12) / ph, W / pw, H / ph])
+            ax.set_xlim(0, W)
+            ax.set_ylim(0, H)
+            ax.axis("off")
+            ax.add_patch(plt.Rectangle((0, 0), W, H, fill=False, ec=CAMADAS["CHAPA"][1], lw=0.4))
+            desenhar(ax, linhas, textos)
+            regua(fig, (pw, ph), margem_papel, margem_papel + 4)
+            fig.text(margem_papel / pw, 1 - 4 / ph, titulo, fontsize=7, va="top")
+            pdf.savefig(fig)
+            plt.close(fig)
+            return {"paginas": 1, "papel": [round(pw, 1), round(ph, 1)], "folhas": [{"pagina": 1, "linha": 1, "coluna": 1}]}
+        # Retrato ou paisagem: a que pede menos folhas com desenho (as vazias não são impressas).
+        opcoes = []
+        for pw, ph in ([papel, papel[::-1]] if orientacao == "auto" else
+                       [tuple(sorted(papel)) if orientacao == "retrato" else tuple(sorted(papel))[::-1]]):
+            g = grade_folhas(W, H, pw, ph, sobre, margem_papel, linhas, textos)
+            if g:
+                opcoes.append((len(g[4]), g[0] * g[1], (pw, ph), g))
+        if not opcoes:
+            raise Falha("o papel não tem área útil com essa margem e sobreposição", "diminua --sobreposicao ou a margem do papel")
+        _, _, papel, (lins, cols, uw, uh, cheias) = min(opcoes, key=lambda o: o[:2])
+        pw, ph = papel
+        passo_x, passo_y = uw - sobre, uh - sobre
+        total = len(cheias)
+        # Mapa: a chapa inteira fora de escala com a grade das folhas, para montar o quebra-cabeça.
+        fig = plt.figure(figsize=(pw / 25.4, ph / 25.4))
+        esc_ = min((pw - 30) / W, (ph - 50) / H)
+        ax = fig.add_axes([15 / pw, 25 / ph, W * esc_ / pw, H * esc_ / ph])
+        ax.set_xlim(0, W)
+        ax.set_ylim(0, H)
+        ax.axis("off")
+        ax.add_patch(plt.Rectangle((0, 0), W, H, fill=False, ec=CAMADAS["CHAPA"][1], lw=0.6))
+        desenhar(ax, linhas, [])
+        for li in range(lins):
+            for co in range(cols):
+                x0, y0 = co * passo_x, (lins - 1 - li) * passo_y
+                if (li, co) not in cheias:
+                    continue
+                ax.add_patch(plt.Rectangle((x0, y0), uw, uh, fill=False, ec="#999999", lw=0.4, ls=(0, (2, 2))))
+                ax.text(x0 + uw / 2 if x0 + uw / 2 < W else (x0 + W) / 2, min(y0 + uh / 2, (y0 + H) / 2) if y0 + uh > H else y0 + uh / 2,
+                        f"L{li + 1} C{co + 1}", ha="center", va="center", fontsize=9, color="#555555")
+        fig.text(15 / pw, 1 - 10 / ph, f"{titulo}: mapa das folhas (fora de escala)", fontsize=10, va="top")
+        fig.text(15 / pw, 1 - 16 / ph, f"chapa {W:g} x {H:g} mm em {total} folhas {papel_nome(papel)} ({'paisagem' if pw > ph else 'retrato'}), "
+                 f"grade de {lins} linha(s) x {cols} coluna(s) sem as vazias, "
+                 f"sobreposição de {sobre:g} mm: alinhe as marcas e cole pela linha tracejada", fontsize=7, va="top")
+        pdf.savefig(fig)
+        plt.close(fig)
+        n = 1
+        folhas = []
+        for li in range(lins):
+            for co in range(cols):
+                if (li, co) not in cheias:
+                    continue
+                n += 1
+                x0, y0 = co * passo_x, (lins - 1 - li) * passo_y
+                fig = plt.figure(figsize=(pw / 25.4, ph / 25.4))
+                ax = fig.add_axes([margem_papel / pw, margem_papel / ph, uw / pw, uh / ph])
+                ax.set_xlim(x0, x0 + uw)
+                ax.set_ylim(y0, y0 + uh)
+                ax.axis("off")
+                ax.add_patch(plt.Rectangle((0, 0), W, H, fill=False, ec=CAMADAS["CHAPA"][1], lw=0.4))
+                desenhar(ax, linhas, textos)
+                # Emendas: a linha onde a folha vizinha começa (cole por ela) e cruzes de registro nos cantos dela.
+                cruzes = []
+                if co < cols - 1:
+                    ax.axvline(x0 + passo_x, color="#888888", lw=0.4, ls=(0, (1.5, 1.5)))
+                    cruzes += [(x0 + passo_x, y0 + sobre / 2), (x0 + passo_x, y0 + uh - sobre / 2)]
+                if li < lins - 1:
+                    ax.axhline(y0 + sobre, color="#888888", lw=0.4, ls=(0, (1.5, 1.5)))
+                    cruzes += [(x0 + sobre / 2, y0 + sobre), (x0 + uw - sobre / 2, y0 + sobre)]
+                if co > 0:
+                    cruzes += [(x0 + sobre, y0 + sobre / 2), (x0 + sobre, y0 + uh - sobre / 2)]
+                if li > 0:
+                    cruzes += [(x0 + sobre / 2, y0 + uh), (x0 + uw - sobre / 2, y0 + uh)]
+                for cx, cy in cruzes:
+                    ax.plot([cx - 3, cx + 3], [cy, cy], color="black", lw=0.3, clip_on=False)
+                    ax.plot([cx, cx], [cy - 3, cy + 3], color="black", lw=0.3, clip_on=False)
+                ax.add_patch(plt.Rectangle((x0, y0), uw, uh, fill=False, ec="#cccccc", lw=0.3))
+                vizinhos = []
+                if (li, co + 1) in cheias:
+                    vizinhos.append(f"direita: L{li + 1} C{co + 2}")
+                if (li + 1, co) in cheias:
+                    vizinhos.append(f"embaixo: L{li + 2} C{co + 1}")
+                fig.text(margem_papel / pw, 1 - margem_papel / ph, f"{titulo}  L{li + 1} C{co + 1}  ({n - 1}/{total})"
+                         + (f"   {', '.join(vizinhos)}" if vizinhos else ""), fontsize=7, va="top")
+                regua(fig, papel, margem_papel, ph - margem_papel - 10)
+                pdf.savefig(fig)
+                plt.close(fig)
+                folhas.append({"pagina": n, "linha": li + 1, "coluna": co + 1})
+        paginas = folhas
+    return {"paginas": len(paginas) + 1, "papel": list(papel), "grade": [lins, cols], "folhas": paginas,
+            "vazias": lins * cols - len(paginas)}
+
+
+def grade_folhas(W, H, pw, ph, sobre, margem_papel, linhas, textos):
+    """A grade de folhas que cobre a chapa e quais delas têm desenho: (linhas, colunas, uw, uh, {(l, c)})."""
+    from shapely.geometry import LineString, Point, box
+    from shapely.strtree import STRtree
+    uw, uh = pw - 2 * margem_papel, ph - 2 * margem_papel - 14  # área útil; 14 mm em cima para o rótulo e a régua
+    if uw <= sobre or uh <= sobre:
+        return None
+    px, py = uw - sobre, uh - sobre
+    cols = max(1, math.ceil((W - sobre) / px)) if W > uw else 1
+    lins = max(1, math.ceil((H - sobre) / py)) if H > uh else 1
+    geos = [LineString(p + ([p[0]] if f else [])) for _, p, f, _ in linhas if len(p) > 1] + [Point(t["pos"]) for t in textos]
+    arvore = STRtree(geos)
+    cheias = set()
+    for li in range(lins):
+        for co in range(cols):
+            x0, y0 = co * px, (lins - 1 - li) * py
+            if len(arvore.query(box(x0, y0, x0 + uw, y0 + uh), predicate="intersects")):
+                cheias.add((li, co))
+    return lins, cols, uw, uh, cheias
+
+
+def papel_nome(papel):
+    for k, v in PAPEIS.items():
+        if tuple(papel) == v:
+            return k
+    return f"{papel[0]:g} x {papel[1]:g} mm"
+
+
+def cmd_exportar(a):
+    d = ler_json(a.plano, "plano")
+    plano = plano_de(d)
+    W, H = float(plano["chapa"]["largura"]), float(plano["chapa"]["altura"])
+    formatos = [f.strip().lower() for f in a.formatos.split(",") if f.strip()]
+    if not formatos or set(formatos) - {"dxf", "svg", "pdf"}:
+        raise Falha(f"--formatos inválido: {a.formatos}", "use dxf, svg e pdf separados por vírgula")
+    if a.pdf not in ("folhas", "chapa"):
+        raise Falha(f"--pdf inválido: {a.pdf}", "folhas (A4 com emendas) ou chapa (uma folha do tamanho da chapa)")
+    papel = medida(a.papel, "--papel")
+    os.makedirs(a.saida, exist_ok=True)
+    nome_base = os.path.splitext(os.path.basename(a.plano))[0]
+    arquivos = []
+    lados = [False, True] if a.verso else [False]
+    for ch in plano["chapas"]:
+        for verso in lados:
+            if verso and not any(q["decoracao"] or q.get("textos") for q in ch["pecas"]):
+                continue
+            base = os.path.join(a.saida, f"chapa-{ch['indice']:02d}" + ("-verso" if verso else ""))
+            item = {"chapa": ch["indice"], "lado": "verso" if verso else "frente", "pecas": len(ch["pecas"])}
+            if "dxf" in formatos:
+                gravar_dxf(base + ".dxf", ch, W, H, verso)
+                item["dxf"] = os.path.abspath(base + ".dxf")
+            if "svg" in formatos:
+                gravar_svg(base + ".svg", ch, W, H, verso)
+                item["svg"] = os.path.abspath(base + ".svg")
+            if "pdf" in formatos:
+                titulo = f"{nome_base} chapa {ch['indice']}" + (" verso (espelhado)" if verso else "")
+                info = gravar_pdf(base + ".pdf", ch, W, H, a.pdf, papel, a.sobreposicao, a.margem_papel, verso, titulo, a.orientacao)
+                item["pdf"] = os.path.abspath(base + ".pdf")
+                item["pdf_paginas"] = info["paginas"]
+                item["pdf_papel_mm"] = info["papel"]
+                if "grade" in info:
+                    item["pdf_grade"] = info["grade"]
+                    item["pdf_folhas_vazias_puladas"] = info["vazias"]
+            arquivos.append(item)
+    return {"chapa": {"largura": W, "altura": H}, "chapas": len(plano["chapas"]), "arquivos": arquivos,
+            "camadas": {k: v[1] for k, v in CAMADAS.items()},
+            "notas": "DXF em mm com as camadas CORTE, VINCO, DECORACAO, TEXTO e CHAPA; SVG com as mesmas camadas (cores "
+                     "por camada, como as máquinas de corte a laser separam); PDF vetorial em 1:1: imprima em tamanho real e "
+                     "confira a régua de 100 mm. No modo folhas, a primeira página é o mapa da montagem; o verso sai espelhado."}
+
+
+# --------------------------------------------------------------------------------------------- importar DXF
+def camada_de(nome, a):
+    n = nome.upper()
+    if n in ("CHAPA", "SHEET", "BORDA", "TEXTO"):
+        return None
+    if a.camada_vinco and n in {x.strip().upper() for x in a.camada_vinco.split(",")}:
+        return "vinco"
+    if a.camada_decoracao and n in {x.strip().upper() for x in a.camada_decoracao.split(",")}:
+        return "decoracao"
+    if any(k in n for k in ("VINC", "DOBR", "FOLD", "SCORE")):
+        return "vinco"
+    if any(k in n for k in ("DECOR", "GRAV", "ENGRAV", "DESENH")):
+        return "decoracao"
+    return "corte"
+
+
+def encadear(segmentos, tol):
+    """Junta segmentos abertos (as LINE do OpenSCAD) em polilinhas pelas pontas."""
+    soltos = [list(s) for s in segmentos]
+    feitas = []
+    perto = lambda p, q: abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol
+    while soltos:
+        cadeia = soltos.pop()
+        mudou = True
+        while mudou:
+            mudou = False
+            for i, s in enumerate(soltos):
+                if perto(cadeia[-1], s[0]):
+                    cadeia += s[1:]
+                elif perto(cadeia[-1], s[-1]):
+                    cadeia += s[::-1][1:]
+                elif perto(cadeia[0], s[-1]):
+                    cadeia = s[:-1] + cadeia
+                elif perto(cadeia[0], s[0]):
+                    cadeia = s[::-1][:-1] + cadeia
+                else:
+                    continue
+                soltos.pop(i)
+                mudou = True
+                break
+        feitas.append(cadeia)
+    return feitas
+
+
+def cmd_importar(a):
+    import ezdxf
+    from ezdxf import path as epath
+    from shapely.geometry import Polygon, Point, LineString
+    if not os.path.isfile(a.dxf):
+        raise Falha(f"DXF não encontrado: {a.dxf}", "confira o caminho")
+    try:
+        doc = ezdxf.readfile(a.dxf)
+    except (IOError, ezdxf.DXFStructureError) as e:
+        raise Falha(f"não consegui ler o DXF: {e}", "salve como DXF ASCII (R12 a R2018)")
+    tol = a.tolerancia
+    abertos = {"corte": [], "vinco": [], "decoracao": []}
+    fechados = {"corte": [], "vinco": [], "decoracao": []}
+    textos, ignorados = [], {}
+    for e in doc.modelspace():
+        tipo = e.dxftype()
+        if tipo in ("TEXT", "MTEXT"):
+            ins = e.dxf.insert
+            textos.append((e.plain_text() if tipo == "MTEXT" else e.dxf.text, (ins.x * a.escala, ins.y * a.escala), e.dxf.layer.upper()))
+            continue
+        if tipo not in ("LINE", "LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE"):
+            ignorados[tipo] = ignorados.get(tipo, 0) + 1
+            continue
+        try:
+            pts = [(round(v.x * a.escala, 4), round(v.y * a.escala, 4)) for v in epath.make_path(e).flattening(distance=0.05)]
+        except Exception:
+            ignorados[tipo] = ignorados.get(tipo, 0) + 1
+            continue
+        if len(pts) < 2:
+            continue
+        cam = camada_de(e.dxf.layer, a)
+        if cam is None:
+            continue
+        if len(pts) > 2 and math.dist(pts[0], pts[-1]) <= tol:
+            fechados[cam].append(pts[:-1] if pts[0] == pts[-1] else pts)
+        else:
+            abertos[cam].append(pts)
+    # Só o corte é encadeado (o contorno chega em LINE soltas); vinco e decoração ficam como vieram, um traço por entidade.
+    for cam in ("vinco", "decoracao"):
+        fechados.setdefault(cam + "_aberto", []).extend(abertos[cam])
+    for cam in ("corte",):
+        for c in encadear(abertos[cam], tol):
+            if len(c) > 3 and math.dist(c[0], c[-1]) <= tol:
+                fechados[cam].append(c[:-1])
+            else:
+                fechados.setdefault(cam + "_aberto", []).append(c)
+    avisos = []
+    sobras = fechados.get("corte_aberto", [])
+    if sobras:
+        avisos.append(f"{len(sobras)} linha(s) de corte que não fecham (folga acima de {tol:g} mm): ficaram de fora; "
+                      "feche o desenho ou aumente --tolerancia")
+    # Hierarquia: contorno que não está dentro de outro é peça; dentro de uma peça, é furo; dentro de furo, peça de novo.
+    polis = [Polygon(c) for c in fechados["corte"]]
+    polis = [p if p.is_valid else p.buffer(0) for p in polis]
+    polis = [p for p in polis if p.area > tol * tol]
+    profundidade = [sum(1 for j, q in enumerate(polis) if j != i and q.area > p.area and q.contains(p.representative_point()))
+                    for i, p in enumerate(polis)]
+    pecas = []
+    for i, p in enumerate(polis):
+        if profundidade[i] % 2:
+            continue
+        furos = [polis[j] for j in range(len(polis)) if profundidade[j] == profundidade[i] + 1
+                 and p.contains(polis[j].representative_point())]
+        pecas.append({"poligono": p, "furos": furos, "vincos": [], "decoracao": [], "textos": []})
+    pecas.sort(key=lambda q: (-q["poligono"].bounds[3], q["poligono"].bounds[0]))
+
+    def dona(pt):
+        for q in pecas:
+            if q["poligono"].contains(Point(pt)):
+                return q
+        return None
+
+    soltos = 0
+    for cam in ("vinco", "decoracao"):
+        linhas = [(c, False) for c in fechados.get(cam + "_aberto", [])] + [(c, True) for c in fechados[cam]]
+        for c, fechado in linhas:
+            meio = LineString(c).interpolate(0.5, normalized=True)
+            q = dona((meio.x, meio.y))
+            if q is None:
+                soltos += 1
+                continue
+            q["vincos" if cam == "vinco" else "decoracao"].append({"pontos": [list(p) for p in c], **({"fechado": True} if fechado else {})})
+    if soltos:
+        avisos.append(f"{soltos} vinco(s) ou decoração(ões) fora de qualquer peça: ficaram de fora")
+    for t, pos, cam in textos:
+        q = dona(pos)
+        if q is not None:
+            q["textos"].append((t, cam))
+    nome_base = os.path.splitext(os.path.basename(a.dxf))[0]
+    saida_pecas, usados = [], set()
+    for i, q in enumerate(pecas):
+        # O nome vem de um texto dentro da peça, de preferência da camada TEXTO (o rótulo que o vv-corte grava).
+        candidatos = [t for t, cam in sorted(q["textos"], key=lambda x: x[1] != "TEXTO")]
+        nome = next((t.strip() for t in candidatos if t.strip() and t.strip() not in usados), f"{nome_base}-{i + 1}")
+        usados.add(nome)
+        ext = list(q["poligono"].exterior.coords)[:-1]
+        saida_pecas.append({"nome": nome, "quantidade": 1, "contorno": [[round(x, 3), round(y, 3)] for x, y in ext],
+                            "furos": [[[round(x, 3), round(y, 3)] for x, y in list(f.exterior.coords)[:-1]] for f in q["furos"]],
+                            "vincos": q["vincos"], "decoracao": q["decoracao"]})
+    if not saida_pecas:
+        raise Falha("nenhum contorno fechado de corte no DXF", "as peças precisam de contornos fechados; vincos e decoração "
+                    "vão em camadas com VINCO ou DECORACAO no nome (ou --camada-vinco e --camada-decoracao)")
+    gravar_json(a.saida, {"unidade": "mm", "origem": os.path.basename(a.dxf), "pecas": saida_pecas})
+    medidas = [resumo_peca(p) for p in ler_pecas({"pecas": saida_pecas})]
+    if ignorados:
+        avisos.append("entidades ignoradas: " + ", ".join(f"{k} ({v})" for k, v in sorted(ignorados.items())))
+    return {"arquivo": os.path.abspath(a.saida), "pecas": medidas, "avisos": avisos}
+
+
+# --------------------------------------------------------------------------------------------- CLI
+class Argumentos(argparse.ArgumentParser):
+    def error(self, mensagem):
+        raise Falha(f"argumento inválido: {mensagem}", f"veja {self.prog} -h")
+
+
+def principal(argv):
+    ap = Argumentos(prog="vv-corte", description="planos de corte em 1:1, com JSON")
+    sub = ap.add_subparsers(dest="cmd", required=True, parser_class=Argumentos)
+    sub.add_parser("versao")
+    sub.add_parser("chapas")
+    im = sub.add_parser("importar")
+    im.add_argument("dxf"); im.add_argument("--saida", required=True); im.add_argument("--escala", type=float, default=1.0)
+    im.add_argument("--tolerancia", type=float, default=0.05)
+    im.add_argument("--camada-vinco", dest="camada_vinco"); im.add_argument("--camada-decoracao", dest="camada_decoracao")
+    me = sub.add_parser("medir")
+    me.add_argument("pecas")
+    en = sub.add_parser("encaixar")
+    en.add_argument("pecas"); en.add_argument("--saida", required=True); en.add_argument("--chapa", required=True)
+    en.add_argument("--folga", type=float); en.add_argument("--margem", type=float)
+    en.add_argument("--rotacoes", default="0,90,180,270"); en.add_argument("--passo", type=float, default=0); en.add_argument("--max-chapas", dest="max_chapas", type=int, default=0)
+    ex = sub.add_parser("exportar")
+    ex.add_argument("plano"); ex.add_argument("--saida", required=True); ex.add_argument("--formatos", default="dxf,svg,pdf")
+    ex.add_argument("--pdf", default="folhas"); ex.add_argument("--papel", default="A4")
+    ex.add_argument("--sobreposicao", type=float, default=10.0); ex.add_argument("--margem-papel", dest="margem_papel", type=float, default=8.0)
+    ex.add_argument("--verso", action="store_true")
+    ex.add_argument("--orientacao", default="auto", choices=["auto", "retrato", "paisagem"])
+    a = ap.parse_args(argv)
+    if a.cmd == "versao":
+        out = {}
+        for mod in ("ezdxf", "shapely", "matplotlib", "numpy"):
+            try:
+                out[mod] = __import__(mod).__version__
+            except Exception:
+                out[mod] = None
+        return {**out, "papeis": list(PAPEIS), "camadas": list(CAMADAS), "chapas_de_kits": sorted(chapas_de_kits())}
+    if a.cmd == "chapas":
+        return {"pasta": CHAPAS, "chapas": list(chapas_de_kits().values()),
+                "papeis": {k: list(v) for k, v in PAPEIS.items()}}
+    return {"importar": cmd_importar, "medir": cmd_medir, "encaixar": cmd_encaixar, "exportar": cmd_exportar}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    real = sys.stdout
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            resultado = principal(sys.argv[1:])
+        sys.stdout = real
+        saida(resultado)
+    except Falha as f:
+        sys.stdout = real
+        saida({"erro": f.erro, "dica": f.dica, **f.extra})
+        sys.exit(1)
+    except Exception as e:
+        sys.stdout = real
+        saida({"erro": f"{type(e).__name__}: {e}", "dica": "falha inesperada; confira as peças e os argumentos e, "
+               "se persistir, abra uma issue com o comando"})
+        sys.exit(1)
