@@ -1523,3 +1523,24 @@ test('chat.thread: sem CLI pronta nos workers (ou sem resposta do estado), a fre
   const c = ctx({ '/api/jobs/5': { job: { id: 5, title: 'x', status: 'running', repo: 'loja' } }, '/api/jobs/5/canal': [] }, 'chat.thread', { id: 'job:5' })
   assert.equal((await plugin.pages.console.call(c)).options, undefined)
 })
+
+test('chat.thread: resposta que é só emoji vira reação na mensagem respondida (ou na última de outro), sem mensagem nova', async () => {
+  const c = ctx({
+    '/api/jobs/5': { job: { id: 5, title: 'x', status: 'running', repo: 'loja' } },
+    '/api/jobs/5/canal': [
+      { id: 1, de: 'pessoa:vvpost', para: 'coder', tipo: 'recado', texto: 'use Postgres', criado_em: '2026-12-14T10:00:00Z' },
+      { id: 2, de: 'planner', para: 'todos', tipo: 'recado', texto: 'plano pronto', criado_em: '2026-12-14T10:01:00Z' },
+      { id: 3, de: 'coder', para: 'pessoa', tipo: 'resposta', texto: ' 👍 ', responde_a: 1, criado_em: '2026-12-14T10:02:00Z' },
+      { id: 4, de: 'coder', para: 'todos', tipo: 'recado', texto: '👀', criado_em: '2026-12-14T10:03:00Z' },
+      { id: 5, de: 'coder', para: 'todos', tipo: 'recado', texto: '✅ feito', criado_em: '2026-12-14T10:04:00Z' },
+      { id: 6, de: 'pessoa:vvpost', para: 'todos', tipo: 'recado', texto: '🎉', criado_em: '2026-12-14T10:05:00Z' }
+    ]
+  }, 'chat.thread', { id: 'job:5' })
+  const v = await plugin.pages.console.call(c)
+  assert.deepEqual(v.messages.map((m) => [m.id, m.text, m.reactions || []]), [
+    [1, 'use Postgres', [{ emoji: '👍', from: 'Coder' }]],
+    [2, 'plano pronto', [{ emoji: '👀', from: 'Coder' }]],
+    [5, '✅ feito', []],
+    [6, '🎉', []]
+  ])
+})

@@ -995,6 +995,26 @@ async function trocarModelo(ctx, id, escolha) {
   return { message: r ? `Esta frente passa a usar ${[r.agent, r.model, r.esforco && 'esforço ' + r.esforco].filter(Boolean).join(', ')} do próximo passo em diante.` : 'Esta frente volta a seguir as regras de modelo.' }
 }
 
+// Resposta que é só emoji (👍, ✅, 👀) vira reação na mensagem que ela responde, ou na última de outra pessoa antes dela,
+// como a central do VVPost (chatReaction em @vvpost/core): o agente dá ciência sem escrever uma resposta.
+const SO_EMOJI = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|\u200D\p{Extended_Pictographic})*){1,3}$/u
+function reacoes(messages) {
+  const saida = []
+  for (const m of messages) {
+    const emoji = String(m.text || '').trim()
+    const alvo = !m.me && emoji.length <= 24 && SO_EMOJI.test(emoji) && !(m.attachments || []).length
+      ? (m.replyTo && saida.find((x) => String(x.id) === String(m.replyTo))) || [...saida].reverse().find((x) => x.from !== m.from)
+      : null
+    if (!alvo) {
+      saida.push(m)
+      continue
+    }
+    const lista = (alvo.reactions = alvo.reactions || [])
+    if (!lista.some((r) => r.emoji === emoji && r.from === m.from)) lista.push({ emoji, from: m.from })
+  }
+  return saida
+}
+
 async function chatThread(ctx) {
   try {
     return await conversaOuExecucao(ctx)
@@ -1039,7 +1059,7 @@ async function conversaOuExecucao(ctx) {
       title: c.titulo || 'Conversa #' + c.id,
       detail: [c.repo, c.modo, c.status === 'running' ? (verificando ? 'verificando: gates' : 'o agente está respondendo') : null].filter(Boolean).join(' · '),
       route: 'conversa/' + c.id,
-      messages: [...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...permissoes],
+      messages: reacoes([...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...permissoes]),
       actions: aberta ? [...decidir, ...liberar, ...verificar, { id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
       ...(aberta && { compose: { placeholder: 'Escreva para o agente', attachments: ANEXOS } }),
       ...(aberta && (opcoes = await seletores(ctx, c.override)) && { options: opcoes })
@@ -1051,7 +1071,7 @@ async function conversaOuExecucao(ctx) {
   if (TERMINOU.includes(j.status)) marcarVista(j.id)
   const respondidas = new Set(canal.filter((m) => m.responde_a).map((m) => m.responde_a))
   const porId = new Map(canal.map((m) => [m.id, m]))
-  const messages = canal.map((m) => {
+  const messages = reacoes(canal.map((m) => {
     const aberta = m.tipo === 'pergunta' && !respondidas.has(m.id) && m.estado !== 'respondida'
     const citada = m.responde_a ? porId.get(m.responde_a) : null
     return {
@@ -1067,7 +1087,7 @@ async function conversaOuExecucao(ctx) {
       ...(m.responde_a && { replyTo: m.responde_a }),
       ...(citada && { quote: quem(citada.de) + ': ' + String(citada.texto || '').slice(0, 160) })
     }
-  })
+  }))
   // As perguntas do Planner e as respostas não passam pelo canal: ficam como histórico pelos eventos do job (sem isso a
   // conversa ficava vazia depois de responder), e a que espera resposta entra no fim, aberta.
   messages.push(...perguntasRespondidas(d.events, j.status === 'awaiting_answer'))
