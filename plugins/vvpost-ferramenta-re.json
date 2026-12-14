@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-ferramenta-re",
+  "name": "Ferramenta re (Ghidra e oráculo de projeto)",
+  "summary": "Ghidra headless e o oráculo de projeto no worker do VVBuilder: o Ghidra já analisado e o C da recompilação para os agentes, pelo MCP oraculo. Os kits trazem a plataforma.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-re",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "commit": "9fcaaa989a22c8041b54a832a896abdd6ad131e1",
+      "path": "official/vvpost-ferramenta-re",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.31-beta",
+      "artifactSha256": "c84e9ca0d813193b105245d47b319e126ae1afa1461d7deea12b53f3de517e50",
+      "contributes": {}
+    }
+  ]
+}
