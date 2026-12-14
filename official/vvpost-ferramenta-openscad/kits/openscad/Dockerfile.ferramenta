@@ -1,0 +1,18 @@
+# Ferramenta OpenSCAD do VVPost (contributes.tools): a imagem que o editor de .scad roda pelo ctx.tools.run, montada
+# na máquina da pessoa. Contexto do build: esta pasta (kits/openscad). Roda sem rede, com a pasta do código só leitura
+# em /work, o texto ainda não salvo em /in e a saída em /out; a raiz é só leitura, então HOME fica em /tmp.
+FROM debian:trixie-slim
+ARG TRIMESH_VERSION=4.6.8
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openscad xvfb xauth python3 python3-venv \
+ && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/openscad \
+ && /opt/openscad/bin/pip install --no-cache-dir "trimesh==${TRIMESH_VERSION}" numpy scipy networkx \
+ && rm -rf /root/.cache && chmod -R a+rX /opt/openscad
+COPY vv-scad /usr/local/bin/vv-scad
+COPY teste/exemplo.scad /opt/openscad/teste/exemplo.scad
+RUN chmod +x /usr/local/bin/vv-scad \
+ && cd /tmp && vv-scad exportar /opt/openscad/teste/exemplo.scad --saida /tmp/m > /dev/null && test -s /tmp/m/base.stl && rm -rf /tmp/m \
+ && useradd -m -u 1000 vv
+ENV HOME=/tmp
+USER vv
