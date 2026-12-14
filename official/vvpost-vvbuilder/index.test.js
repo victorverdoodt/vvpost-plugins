@@ -833,6 +833,12 @@ test('travas da central: o manifesto marca o efeito de cada comando e a chamada 
   const pessoa = cmd({ '/api/jobs/5/retry': { ok: true } }, { id: 5 })
   await plugin.commands['tentar-de-novo'].run(pessoa)
   assert.deepEqual(pessoa.pedidos[0].body, { by: 'vvpost-cli' })
+  // Os tetos da central: só a pessoa (person), mostrar ou gravar.
+  assert.equal(manifesto.contributes.commands.items.find((c) => c.name === 'travas').access, 'person')
+  const estado = { tetos: { simultaneas: 2, por_hora: 12, tentativas: 3, disjuntor: 5 }, abertas: 1, na_hora: 1, falhas_seguidas: 0, disjuntor_aberto: false }
+  const g = cmd({ '/api/central/travas': estado }, { simultaneas: 2, disjuntor: 5 })
+  assert.match((await plugin.commands.travas.run(g)).text, /^Tetos da central: 2 frentes ao mesmo tempo/)
+  assert.deepEqual(g.pedidos[0], { method: 'PUT', url: '/api/central/travas', body: { by: 'vvpost-cli', simultaneas: 2, disjuntor: 5 } })
   // O disjuntor da central só a pessoa rearma: o comando é "person", nunca vira ferramenta do MCP.
   assert.equal(manifesto.contributes.commands.items.find((c) => c.name === 'rearmar').access, 'person')
   const r = cmd({ '/api/central/rearmar': { ok: true, rearmada_em: 'x' } }, {})

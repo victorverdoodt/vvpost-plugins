@@ -337,6 +337,18 @@
           ]
         },
         {
+          "name": "travas",
+          "description": "Os tetos da central do VVPost no orquestrador (frentes ao mesmo tempo, por hora, tentativas por execução e o disjuntor): sem argumento mostra; com eles, grava. Só a pessoa, no terminal.",
+          "access": "person",
+          "args": [
+            { "name": "simultaneas", "type": "integer", "description": "Frentes da central abertas ao mesmo tempo (1 a 32)" },
+            { "name": "por-hora", "type": "integer", "description": "Frentes que a central abre numa hora (1 a 200)" },
+            { "name": "tentativas", "type": "integer", "description": "Vezes que a central põe a mesma execução de volta na fila (0 a 20)" },
+            { "name": "disjuntor", "type": "integer", "description": "Frentes seguidas da central com falha que abrem o disjuntor (1 a 50)" },
+            { "name": "padrao", "type": "boolean", "description": "Volta todos os tetos ao padrão" }
+          ]
+        },
+        {
           "name": "rearmar",
           "description": "Rearma o disjuntor da central do VVPost no orquestrador depois de frentes seguidas que falharam: só a pessoa, no terminal ou no painel.",
           "access": "person"

@@ -270,6 +270,23 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
       }
     },
 
+    travas: {
+      async run(ctx) {
+        const a = ctx.args
+        const mudar = { simultaneas: a.simultaneas, por_hora: a['por-hora'] ?? a.por_hora, tentativas: a.tentativas, disjuntor: a.disjuntor }
+        const corpo = Object.fromEntries(Object.entries(mudar).filter(([, v]) => v !== undefined && v !== null))
+        const s = Object.keys(corpo).length || a.padrao
+          ? await send(ctx, 'PUT', '/api/central/travas', { by: 'vvpost-cli', ...corpo, ...(a.padrao && { padrao: true }) })
+          : await json(ctx, '/api/central/travas')
+        const t = (s && s.tetos) || {}
+        return {
+          text: `Tetos da central: ${t.simultaneas} frentes ao mesmo tempo, ${t.por_hora} por hora, ${t.tentativas} tentativas por execução, disjuntor com ${t.disjuntor} falhas seguidas.` +
+            `\nAgora: ${s.abertas} aberta(s), ${s.na_hora} na última hora, ${s.falhas_seguidas} falha(s) seguida(s)${s.disjuntor_aberto ? ' (disjuntor aberto: vvpost vvbuilder rearmar)' : ''}.`,
+          ...s
+        }
+      }
+    },
+
     rearmar: {
       async run(ctx) {
         const r = await send(ctx, 'POST', '/api/central/rearmar', { by: 'vvpost-cli' })
