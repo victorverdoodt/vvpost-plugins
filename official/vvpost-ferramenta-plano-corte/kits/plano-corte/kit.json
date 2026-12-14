@@ -1,0 +1,17 @@
+{
+  "id": "plano-corte",
+  "nome": "Plano de corte",
+  "versao": "0.1.0",
+  "descricao": "Planos de corte em escala 1:1 sem tela, com o vv-corte: peças 2D (contorno, furos, vincos e decoração) de um JSON ou de um DXF, encaixe nas chapas e, por chapa, DXF e SVG em camadas para a máquina e PDF vetorial 1:1 numa folha do tamanho da chapa ou em folhas A4 com marcas de emenda, tudo em JSON.",
+  "ferramentas": {
+    "vv-corte importar": "peças de um DXF (LINE soltas como as do OpenSCAD, polilinhas, arcos, círculos, splines): vv-corte importar projecao.dxf --saida pecas.json [--escala 1] [--camada-vinco VINCO]; contorno fechado vira peça, contorno dentro dela vira furo, o texto dentro dá o nome",
+    "vv-corte medir": "área, comprimento de corte e de vinco e tamanho de cada peça: vv-corte medir pecas.json",
+    "vv-corte encaixar": "distribui as peças (com as quantidades) nas chapas: vv-corte encaixar pecas.json --chapa 600x900 --saida plano.json [--folga 3] [--margem 5] [--rotacoes 0,90]; devolve as chapas usadas, o aproveitamento e o que não coube",
+    "vv-corte exportar": "por chapa, DXF, SVG e PDF 1:1: vv-corte exportar plano.json --saida pasta [--pdf folhas|chapa] [--papel A4] [--sobreposicao 10] [--verso]; também aceita as peças soltas, como estão",
+    "vv-corte chapas": "as chapas nomeadas dos kits (em /opt/vv-corte/chapas) e os papéis"
+  },
+  "notas": {
+    "formato": "Peças em mm, x para a direita e y para cima: {pecas: [{nome, quantidade, contorno: [[x,y]...], furos: [[[x,y]...]], vincos: [[[x,y]...] ou {pontos, tipo: vale|monte}], decoracao: [{pontos, cor, preencher, fechado}], textos: [{texto, pos, altura}], rotacoes: [0, 180]}]}. Camadas de saída: CORTE, VINCO, DECORACAO, TEXTO e CHAPA.",
+    "impressao": "O PDF é vetorial em 1:1: imprima em tamanho real (sem ajustar à página) e confira a régua de 100 mm de cada folha. No modo folhas, a primeira página é o mapa da montagem, as folhas vazias não saem e a orientação (retrato ou paisagem) é a que pede menos folhas; --verso grava a decoração espelhada para o lado de trás. Toda saída é JSON no stdout; erro sai com o código 1 e traz erro e dica."
+  }
+}
