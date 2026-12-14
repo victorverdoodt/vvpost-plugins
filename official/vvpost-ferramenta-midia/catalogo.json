@@ -1,0 +1,5 @@
+{
+  "summary": "ffmpeg, tesseract, faster-whisper e Piper sem rede no worker do VVBuilder; o MCP midia usa a camada quando ela está na imagem.",
+  "categories": ["outro"],
+  "license": "Apache-2.0"
+}
