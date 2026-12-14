@@ -1,0 +1,5 @@
+{
+  "summary": "OpenSCAD sem tela no worker do VVBuilder, com o vv-scad: parâmetros, peças e âncoras em JSON, malha por peça, conferência e vista.",
+  "categories": ["outro"],
+  "license": "Apache-2.0"
+}

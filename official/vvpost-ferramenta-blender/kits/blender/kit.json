@@ -1,0 +1,15 @@
+{
+  "id": "blender",
+  "nome": "Blender",
+  "versao": "0.1.0",
+  "descricao": "Blender 4.2 LTS sem tela, com o vv-blender: render de malhas em PNG (cor ou traço) pelo Cycles na CPU e scripts Python do Blender.",
+  "ferramentas": {
+    "vv-blender render": "PNG de uma ou mais malhas (STL, OBJ, PLY, glTF/GLB), uma cor por malha: vv-blender render a.stl b.stl --saida vista.png [--estilo cor|traco|cor+traco] [--azimute -135 --elevacao 25] [--ortho] [--tamanho 1600,1200] [--fundo transparente]",
+    "vv-blender script": "roda um script Python do Blender sem tela: vv-blender script cena.py -- argumentos (no script, sys.argv depois de '--')",
+    "vv-blender versao": "a versão do Blender da imagem",
+    "/opt/blender/blender": "o Blender, para o que o vv-blender não cobre: /opt/blender/blender -b --factory-startup -P script.py"
+  },
+  "notas": {
+    "render": "O worker não tem GPU: o vv-blender usa o Cycles na CPU com semente fixa; poucas amostras (8 a 32) bastam para vistas técnicas, e o traço (Freestyle) desenha silhueta, bordas e vincos em preto sobre branco. Toda saída é JSON no stdout; erro sai com o código 1 e traz erro e dica."
+  }
+}

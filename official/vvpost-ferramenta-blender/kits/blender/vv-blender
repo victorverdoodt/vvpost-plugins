@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""vv-blender: o Blender sem tela, com saída em JSON para o agente e para os kits.
+
+    vv-blender render <malha> [<malha> ...] --saida <x.png> [--estilo cor|traco|cor+traco] [--azimute -135]
+                      [--elevacao 25] [--ortho] [--tamanho 1600,1200] [--amostras 32] [--fundo branco|transparente]
+                      [--cores '#c8a27a,#5b7fa6']
+    vv-blender script <arquivo.py> [-- argumentos do script]
+    vv-blender versao
+
+Render pelo Cycles na CPU (sem GPU no worker), semente fixa. Malhas: STL, OBJ, PLY, glTF/GLB, uma cor por malha.
+Erro sai com o código 1 e {"erro", "dica"}.
+"""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+BLENDER = os.environ.get("VV_BLENDER", "/opt/blender/blender")
+RENDER = os.environ.get("VV_BLENDER_RENDER", "/opt/blender-vv/render.py")
+
+
+def falha(erro, dica=None, saida=None):
+    json.dump({"erro": erro, "dica": dica, "saida": saida}, sys.stdout, ensure_ascii=False, indent=2)
+    print()
+    return 1
+
+
+def cor(hexa):
+    hexa = hexa.strip().lstrip("#")
+    if len(hexa) != 6:
+        raise ValueError(hexa)
+    # sRGB para linear, que é o que o Blender espera no Base Color.
+    return [((int(hexa[i:i + 2], 16) / 255) ** 2.2) for i in (0, 2, 4)]
+
+
+def render(a):
+    faltam = [m for m in a.malhas if not os.path.exists(m)]
+    if faltam:
+        return falha(f"malha que não existe: {', '.join(faltam)}")
+    try:
+        cores = [cor(c) for c in a.cores.split(",")]
+        w, h = (int(x) for x in a.tamanho.split(","))
+    except ValueError as e:
+        return falha(f"valor inválido: {e}", "--cores '#rrggbb,...' e --tamanho largura,altura")
+    os.makedirs(os.path.dirname(os.path.abspath(a.saida)), exist_ok=True)
+    args = {
+        "malhas": [os.path.abspath(m) for m in a.malhas], "saida": a.saida, "estilo": a.estilo.replace("ç", "c"),
+        "azimute": a.azimute, "elevacao": a.elevacao, "ortho": a.ortho, "tamanho": [w, h], "amostras": a.amostras,
+        "fundo": a.fundo, "cores": cores, "espessura": a.espessura,
+    }
+    p = subprocess.run([BLENDER, "-b", "--factory-startup", "-noaudio", "-P", RENDER, "--", json.dumps(args)], capture_output=True, text=True)
+    linha = next((l for l in p.stdout.splitlines() if l.startswith("VV-BLENDER ")), None)
+    if p.returncode != 0 or not linha or not os.path.exists(a.saida):
+        erro = next((l for l in (p.stdout + p.stderr).splitlines() if "Error" in l or "SystemExit" in l or "raise" in l), "o Blender não gravou a imagem")
+        return falha(erro, "confira o caminho e o formato das malhas", (p.stdout + p.stderr)[-4000:])
+    out = json.loads(linha[len("VV-BLENDER "):])
+    out["imagem"] = a.saida
+    out["sha256"] = hashlib.sha256(open(a.saida, "rb").read()).hexdigest()
+    json.dump(out, sys.stdout, ensure_ascii=False, indent=2)
+    print()
+    return 0
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["script"]:
+        if len(argv) < 2:
+            return falha("falta o script", "vv-blender script arquivo.py [-- argumentos]")
+        resto = argv[2:]
+        if resto[:1] == ["--"]:
+            resto = resto[1:]
+        return subprocess.call([BLENDER, "-b", "--factory-startup", "-noaudio", "-P", argv[1], "--"] + resto)
+    if argv[:1] == ["versao"]:
+        p = subprocess.run([BLENDER, "-b", "--factory-startup", "--version"], capture_output=True, text=True)
+        json.dump({"blender": p.stdout.splitlines()[0] if p.stdout else None}, sys.stdout)
+        print()
+        return p.returncode
+    ap = argparse.ArgumentParser(prog="vv-blender", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("render")
+    r.add_argument("malhas", nargs="+")
+    r.add_argument("--saida", required=True)
+    r.add_argument("--estilo", default="cor", choices=["cor", "traco", "traço", "cor+traco", "cor+traço"])
+    r.add_argument("--azimute", type=float, default=-135)
+    r.add_argument("--elevacao", type=float, default=25)
+    r.add_argument("--ortho", action="store_true")
+    r.add_argument("--tamanho", default="1600,1200")
+    r.add_argument("--amostras", type=int, default=32)
+    r.add_argument("--fundo", default="branco", choices=["branco", "transparente"])
+    r.add_argument("--cores", default="#c8a27a,#5b7fa6,#8fae6b,#b5656b,#9a8bc4")
+    r.add_argument("--espessura", type=float, default=1.5)
+    sub.add_parser("script")
+    sub.add_parser("versao")
+    a = ap.parse_args(argv)
+    return render(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

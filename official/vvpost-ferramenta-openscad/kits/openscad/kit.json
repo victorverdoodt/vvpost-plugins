@@ -1,0 +1,16 @@
+{
+  "id": "openscad",
+  "nome": "OpenSCAD",
+  "versao": "0.1.0",
+  "descricao": "OpenSCAD sem tela, com o vv-scad: parâmetros, partes e âncoras em JSON, uma malha por parte, conferência da malha e vista em PNG.",
+  "ferramentas": {
+    "openscad": "o modelo paramétrico: openscad -o saida.stl -D 'nome=\"valor\"' modelo.scad (prefira o vv-scad, que dá JSON)",
+    "vv-scad params": "parâmetros, partes e âncoras que o modelo anuncia por echo: vv-scad params modelo.scad [-D k=v]",
+    "vv-scad exportar": "uma malha por parte: vv-scad exportar modelo.scad --saida out/stl [--var parte] [--partes a,b] [--formato stl|3mf]",
+    "vv-scad malha": "confere malhas (fechada, volume, envelope, corpos): vv-scad malha out/stl/*.stl",
+    "vv-scad vista": "PNG do modelo ou de uma parte, sem tela: vv-scad vista modelo.scad --saida vista.png [--partes a] [--ortho] [--camera ...]"
+  },
+  "notas": {
+    "convencao": "O vv-scad lê o que o modelo anuncia por echo: echo(\"vv:param\", \"nome\", valor) para cada parâmetro, echo(\"vv:parte\", \"nome\") para cada peça que a variável de partes (padrão parte, --var troca) desenha sozinha com if (parte == \"nome\"), e echo(\"vv:ancora\", \"nome\", [x, y, z]) para os pontos com nome (chamadas e cotas). Todo comando escreve JSON no stdout; erro sai com o código 1 e traz erro e dica. Malha aberta aparece em problemas do vv-scad malha: corrija o modelo, não a malha."
+  }
+}
