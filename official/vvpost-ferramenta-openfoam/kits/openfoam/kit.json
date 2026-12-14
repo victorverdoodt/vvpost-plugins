@@ -1,0 +1,19 @@
+{
+  "id": "openfoam",
+  "nome": "OpenFOAM",
+  "versao": "0.1.0",
+  "descricao": "OpenFOAM (ESI v2512) sem tela, com o vv-foam: caso de escoamento externo a partir de um STL, malha (snappyHexMesh), simpleFoam, coeficientes, y+, polar em alfa e cortes do campo em PNG, tudo em JSON.",
+  "ferramentas": {
+    "vv-foam novo": "caso a partir de um modelo e de um STL: vv-foam novo caso/ --stl corpo.stl [--modelo externo] [-p velocidade=12 -p alfa=4 -p areaRef=0.495 -p compRef=0.25 -p cg=67,0,0 -p girar=0,0,90]",
+    "vv-foam rodar": "malha e solver (MPI com --np): vv-foam rodar caso/ [--np 8] [--ate malha]; devolve passos, malha, coeficientes, y+, resíduos e convergência",
+    "vv-foam resultados": "lê um caso já rodado: Cd, Cl, Cm, Cl/Cd (média do fim), forças, y+, resíduos e avisos",
+    "vv-foam polar": "varredura em alfa com uma malha só: vv-foam polar out/polar --stl corpo.stl --alfas -4,0,4,8,12 [-p ...] [--np 8]; grava polar.json e polar.png (Cl_alfa, alfa de Cl zero, melhor Cl/Cd)",
+    "vv-foam imagem": "PNG de um corte: vv-foam imagem caso/ --saida u.png [--corte xz|xy|esteira] [--campo U|p|UMean|pMean]",
+    "vv-foam modelos": "os modelos de caso e os parâmetros de cada um (os kits acrescentam modelos em /opt/vv-foam/modelos)",
+    "openfoam2512": "o OpenFOAM, para o que o vv-foam não cobre: openfoam2512 -c 'cd caso && blockMesh'"
+  },
+  "notas": {
+    "eixos": "Modelo externo: o vento vem de -x para +x com alfa e deriva zero e z é para cima; ponha o nariz do corpo para -x com -p girar=rx,ry,rz (graus). O STL vem em mm por padrão (escala 0.001). Para uma asa ou um aeromodelo, passe areaRef (área da asa, m²), compRef (corda média, m) e cg (nas unidades do STL): sem eles os coeficientes usam o envelope e o vv-foam avisa.",
+    "custo": "O worker não tem GPU e o CFD é pesado: comece grosso (celulasCorpo 8 a 10, nivelSuperficie '3 4') e só refine se Cd ou Cl mudarem mais de 2 a 3% entre duas malhas. A polar reaproveita a malha do primeiro alfa. Toda saída é JSON no stdout; erro sai com o código 1 e traz erro, dica e o fim do log."
+  }
+}

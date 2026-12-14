@@ -1,0 +1,25 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-ferramenta-openfoam",
+  "name": "Ferramenta OpenFOAM",
+  "version": "0.1.0",
+  "description": "OpenFOAM (ESI v2512) sem tela no worker do VVBuilder, com o vv-foam: caso de escoamento externo a partir de um STL, malha pelo snappyHexMesh, simpleFoam com k-omega SST, coeficientes, y+, polar em alfa com uma malha só e cortes do campo em PNG, tudo em JSON. Não sabe de domínio: os kits (aeromodelos, drones, projéteis, carenagens) o usam pela regra deles e trazem os próprios modelos de caso.",
+  "author": "VVPost",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.31-beta"
+  },
+  "contributes": {
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    },
+    "extensionPoints": [
+      {
+        "id": "modelos",
+        "description": "Modelos de caso do vv-foam: a pasta de um modelo (modelo.json com id, params e passos, e caso/ com {{nome}} no lugar dos valores), que a camada do kit que estende copia para /opt/vv-foam/modelos/<id> com depende [\"openfoam\"] no kit.json. Valor: { \"id\": \"<id do modelo>\", \"descricao\": \"...\" }."
+      }
+    ]
+  }
+}

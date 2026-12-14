@@ -1,0 +1,5 @@
+{
+  "summary": "OpenFOAM sem tela no worker do VVBuilder, com o vv-foam: caso externo a partir de um STL, malha, coeficientes, polar em alfa e cortes em PNG, em JSON.",
+  "categories": ["outro"],
+  "license": "Apache-2.0"
+}
