@@ -817,6 +817,16 @@ test('job: a pergunta do Planner e o comando para responder; --eventos traz o ca
   assert.equal(r.mensagens.length, 1)
 })
 
+test('job: o último resultado dos gates aparece, para a central não pedir rodada à toa', async () => {
+  const gates = { ok: true, gates: { tests: { ok: true, output: 'Tests  39 passed (39)\n' }, contract_run: { ok: true, output: 'Scenarios 16\n  ✓ 16 passed' } } }
+  const c = cmd({ '/api/jobs/1': { job: { id: 1, status: 'awaiting_approval', title: 'API', repo: 'r', result: { gates } } } }, { id: 1 })
+  const r = await plugin.commands.job.run(c)
+  assert.equal(r.gates.ok, true)
+  assert.match(r.text, /Gates verdes: tests ✓, contract_run ✓/)
+  const f = cmd({ '/api/jobs/2': { job: { id: 2, status: 'gates_failed', title: 'API', repo: 'r', result: { gates: { ok: false, gates: { tests: { ok: false, output: 'x\n1 failed' } } } } } } }, { id: 2 })
+  assert.match((await plugin.commands.job.run(f)).text, /Gates com falha: tests ✗ \(1 failed\)/)
+})
+
 test('aprovar, pedir mudança e recusar mandam a decisão; pedir mudança sem comentário falha antes', async () => {
   const c = cmd({ '/api/jobs/4/decision': { ok: true } }, { id: 4, nota: 'ok' })
   assert.equal((await plugin.commands.aprovar.run(c)).text, '#4: aprovada.')
