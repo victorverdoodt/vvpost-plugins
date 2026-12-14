@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="plugins" src="https://img.shields.io/badge/plugins-26-7565f0?style=flat-square" />
+  <img alt="plugins" src="https://img.shields.io/badge/plugins-28-7565f0?style=flat-square" />
   <img alt="autores" src="https://img.shields.io/badge/autores-1-7565f0?style=flat-square" />
   <a href="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml"><img alt="index" src="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml/badge.svg" /></a>
   <a href="CONTRIBUTING.pt-BR.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-bem--vindos-2ea44f?style=flat-square" /></a>
@@ -21,7 +21,7 @@
 
 ## Conteúdo
 
-- [⭐ Oficiais](#-oficiais) (26)
+- [⭐ Oficiais](#-oficiais) (28)
 - [Como funciona](#como-funciona)
 - [Enviar um plugin](#enviar-um-plugin)
 
@@ -57,6 +57,8 @@ _Mantidos pela equipe do VVPost em [`official/`](official), montados e assinados
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta Blender](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-blender)** por [@victorverdoodt](https://github.com/victorverdoodt): Blender 4.2 LTS sem tela no worker do VVBuilder, com o vv-blender: render de malhas em PNG (cor ou traço) e scripts Python do Blender.  
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
+- **[Ferramenta Mídia](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-midia)** por [@victorverdoodt](https://github.com/victorverdoodt): ffmpeg, tesseract, faster-whisper e Piper sem rede no worker do VVBuilder; o MCP midia usa a camada quando ela está na imagem.  
+  `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta OpenFOAM](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-openfoam)** por [@victorverdoodt](https://github.com/victorverdoodt): OpenFOAM sem tela no worker do VVBuilder, com o vv-foam: caso externo a partir de um STL, malha, coeficientes, polar em alfa e cortes em PNG, em JSON.  
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta OpenSCAD](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-openscad)** por [@victorverdoodt](https://github.com/victorverdoodt): OpenSCAD sem tela no worker do VVBuilder, com o vv-scad: parâmetros, peças e âncoras em JSON, malha por peça, conferência e vista.  
@@ -64,6 +66,8 @@ _Mantidos pela equipe do VVPost em [`official/`](official), montados e assinados
 - **[Ferramenta Plano de corte](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-plano-corte)** por [@victorverdoodt](https://github.com/victorverdoodt): Planos de corte em 1:1 sem tela no worker do VVBuilder, com o vv-corte: peças de JSON ou DXF, encaixe nas chapas, DXF e SVG em camadas e PDF em A4 com emendas, em JSON.  
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta re (Ghidra e oráculo de projeto)](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-re)** por [@victorverdoodt](https://github.com/victorverdoodt): Ghidra headless e o oráculo de projeto no worker do VVBuilder: o Ghidra já analisado e o C da recompilação para os agentes, pelo MCP oraculo. Os kits trazem a plataforma.  
+  `v0.1.0` · 🔒 ✍️ · Apache-2.0
+- **[Ferramenta Remotion](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-remotion)** por [@victorverdoodt](https://github.com/victorverdoodt): Remotion sem rede no worker do VVBuilder, com o Chromium da imagem e fontes livres só para o render.  
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Gemini CLI para o VVBuilder](https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md)** por [@victorverdoodt](https://github.com/victorverdoodt): A CLI Gemini CLI como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.  
   `v1.0.0` · 🔒 ✍️ · Apache-2.0
