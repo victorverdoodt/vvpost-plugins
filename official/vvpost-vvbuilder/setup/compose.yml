@@ -91,8 +91,8 @@ services:
       VVBUILDER_MCPS: ${VVBUILDER_MCPS-rea}
       VVBUILDER_SANDBOX: ${VVBUILDER_SANDBOX:-auto}
       VVBUILDER_SANDBOX_IMAGE: ghcr.io/victorverdoodt/vvbuilder-worker:v0.26.0
-      VVBUILDER_SANDBOX_VOLUME: vvbuilder-local_worker-data
-      VVBUILDER_SANDBOX_ATTACH: vvbuilder-local-worker-1
+      VVBUILDER_SANDBOX_VOLUME: ${COMPOSE_PROJECT_NAME:-vvbuilder-local}_worker-data
+      VVBUILDER_SANDBOX_ATTACH: ${COMPOSE_PROJECT_NAME:-vvbuilder-local}-worker-1
       VVBUILDER_SANDBOX_GATEWAY_HOST: worker
       VVBUILDER_SANDBOX_RUNTIME: ${VVBUILDER_SANDBOX_RUNTIME:-}
       VVBUILDER_SANDBOX_MEMORY: ${VVBUILDER_SANDBOX_MEMORY:-6g}
