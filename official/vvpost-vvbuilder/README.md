@@ -25,7 +25,7 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
   Copilot e o OpenCode, com o que já tem login na sua pasta de usuário. Marque os que o VVBuilder deve usar e **Salvar
   e subir de novo**: a pasta de login vai montada no sandbox e o VVBuilder usa a sua assinatura sem chave de API. A
   página nunca vê o caminho da sua pasta; sem login, a linha mostra o comando para entrar uma vez no terminal.
-- **Kits do worker** (VVPost 0.5.19-beta ou mais novo; o plugin pede esse VVPost desde a 0.20.0): o ferramental de um
+- **Kits do worker** (VVPost 0.5.19-beta ou mais novo; o plugin pede esse VVPost desde a 0.22.0): o ferramental de um
   tipo de trabalho que a imagem do worker não traz (o kit de PS1, o de vídeo), montado por cima dela nesta máquina, como
   plugins. **Escolher a pasta dos kits…** abre o diálogo do VVPost (uma pasta com `kits/<id>/kit.json` e `Dockerfile`,
   como a `kits/` do VVBuilder); marque os kits e **Salvar e subir de novo**. O VVPost pede a confirmação, constrói a
@@ -217,10 +217,25 @@ execuções do repositório embaixo.
   pede a sua confirmação, com a impressão da chave de cada worker, e cifra o valor para cada um (X25519 e ML-KEM-768,
   o mesmo envelope do painel): nem a página nem o orquestrador veem a chave. Com um cliente, **Só com esta chave** liga o
   `so_chave_propria` dele (os passos do cliente não usam a chave do operador).
+- **Aviso quando a execução espera você** (na aba Etapas; vvbuilder-community 0.20.0 ou mais novo): um webhook seu é
+  chamado na pergunta do Planner, na revisão, no ok de produção e no job parado que precisa de você, com o link para a
+  execução. Os modelos Discord ou Slack, ntfy (aviso no celular), Telegram e Outro preenchem a url e o corpo; o corpo usa
+  `{{titulo}}`, `{{texto}}`, `{{link}}`, `{{job}}` e `{{tipo}}`. A url e os cabeçalhos ficam cifrados no orquestrador (a
+  página só vê o servidor e os nomes dos cabeçalhos; vazios mantêm os gravados); o **endereço do painel** é o que o
+  celular alcança. **Mandar um teste**, **Apagar** (com confirmação) e os últimos disparos, com o erro de entrega.
 - **Esteira**: o `esteira.yaml` do orquestrador num editor, com **Simular** (mostra o que mudaria sem aplicar),
   **Aplicar** e **Descartar**.
 
-Continuam Execuções, Ao vivo, Projetos, Etapas, Uso e custo e **Achados** (os testes
+- **Uso e custo**, a mesma aba do painel do VVBuilder: no alto, o V por job, o acerto, o US$ e as horas por job da
+  janela, cada um com a variação contra a janela anterior (verde quando melhorou); o **desempenho** da esteira (taxa de
+  acerto, sem intervenção, gates de primeira e tempo até o PR, e as tabelas por agente, de reprovações por gate, de tempo
+  e de tokens por passo); o **custo** (por dia, em dinheiro e em tokens, e por agente, repositório e passo, com o
+  endereço do Langfuse quando ligado); e a **prova**: as rodadas do benchmark dos agentes com a comparação contra a
+  rodada anterior, cada caso da rodada escolhida (o resultado abre a execução), **Nova rodada** e **Cancelar a rodada**
+  (com segundo clique), e o **sintético do núcleo**, que só roda quando você pede. Os limites dos planos ficam em Contas
+  e regras.
+
+Continuam Execuções, Ao vivo, Projetos, Etapas e **Achados** (os testes
 vermelhos do Histórico, o lint do contrato e da documentação virando execução, com o relatório como evidência e sem os
 segredos).
 

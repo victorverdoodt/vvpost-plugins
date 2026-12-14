@@ -1115,7 +1115,7 @@ test('console: Chaves de IA monta o nome com o escopo, agrupa por chave e cifra 
 test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   assert.deepEqual(m.contributes.pages[0].secrets, { seal: true })
-  // A partir da 0.20.0, os kits do worker pedem o VVPost com vvpost.containers.kits (0.5.19-beta).
+  // A partir da 0.22.0, os kits do worker pedem o VVPost com vvpost.containers.kits (0.5.19-beta).
   assert.equal(m.engines.vvpost, '>=0.5.19-beta')
 })
 
@@ -1177,4 +1177,67 @@ test('explorer: a execução rodando lista os arquivos que o agente já mexeu', 
   const r = await plugin.pages.console.call(c)
   const rodando = JSON.stringify(r).includes('vvpost/requisitos/req-01.md')
   assert.ok(rodando, 'o arquivo escrito aparece debaixo da execução rodando')
+})
+
+test('console: a aba Uso e custo tem o que o painel do VVBuilder mostra (resumo, desempenho, custo e prova)', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('// ---- Uso e custo'), html.indexOf('// ---- Etapas'))
+  for (const rota of ['/api/metrics/resumo?days=', "'/api/metrics?days='", '/api/usage?days=', "'/api/benchmarks'", '/api/benchmarks/conjunto', '/cancel', '/api/esteira/sintetico/nucleo']) assert.ok(trecho.includes(rota), rota)
+  // Tudo da API entra por el() (texto), nunca como HTML.
+  assert.doesNotMatch(trecho, /innerHTML/)
+  const fns = new Function('usd', 'num', `${trecho.slice(trecho.indexOf('const pct ='), trecho.indexOf('const stat ='))}; return { variacao, rodadaDoFormulario, dur, tok }`)(
+    (v) => '$' + Number(v).toFixed(2), (v) => String(v))
+  // Melhor é verde: o V subindo e o US$ caindo; sem a janela anterior, neutro.
+  assert.equal(fns.variacao({ v_por_job: 3 }, { v_por_job: 2 }, 'v_por_job', true, String).tom, 'ok')
+  assert.equal(fns.variacao({ usd_por_job: 0.9 }, { usd_por_job: 0.5 }, 'usd_por_job', false, String).tom, 'err')
+  assert.match(fns.variacao({ usd_por_job: 0.4 }, { usd_por_job: 0.5 }, 'usd_por_job', false, (x) => x.toFixed(1)).texto, /^▼ 0\.1 contra 0\.5$/)
+  assert.deepEqual(fns.variacao({ acerto: 0.8 }, { acerto: null }, 'acerto', true, String), { texto: 'sem a janela anterior', tom: 'muted' })
+  assert.equal(fns.variacao({ acerto: 0.8 }, { acerto: 0.8 }, 'acerto', true, String).texto, 'igual à janela anterior')
+  assert.equal(fns.dur(45), '45 s')
+  assert.equal(fns.dur(12000), '3 h 20 min')
+  assert.equal(fns.tok(31000000), '31 mi')
+  // A nova rodada do benchmark: só o marcado, limites do orquestrador e o teto em US$.
+  const corpo = fns.rodadaDoFormulario({
+    agentes: [{ agent: 'claude-code', marcado: true, model: ' claude-haiku-5-5 ' }, { agent: 'codex', marcado: false }],
+    casos: [{ id: 'a', marcado: true }, { id: 'b', marcado: false }],
+    repeticoes: '9', paralelo: '0', teto: '2.5', plano: 'nunca', nota: '  troca do prompt  '
+  })
+  assert.deepEqual(corpo, { agentes: [{ agent: 'claude-code', model: 'claude-haiku-5-5' }], casos: ['a'], repeticoes: 5, paralelo: 2, teto_usd: 2.5, plano: 'nunca', note: 'troca do prompt' })
+  assert.throws(() => fns.rodadaDoFormulario({ agentes: [], casos: [{ id: 'a', marcado: true }] }), /ao menos um agente/)
+  assert.throws(() => fns.rodadaDoFormulario({ agentes: [{ agent: 'x', marcado: true }], casos: [] }), /ao menos um caso/)
+  assert.throws(() => fns.rodadaDoFormulario({ agentes: [{ agent: 'x', marcado: true }], casos: [{ id: 'a', marcado: true }], teto: '-1' }), /teto/)
+})
+
+test('console: o formulário do webhook de espera vira o corpo do PUT /api/webhook-espera', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const ini = html.indexOf('// ---- Webhook de espera (início)')
+  const fim = html.indexOf('// ---- Webhook de espera (fim)')
+  assert.ok(ini > 0 && fim > ini)
+  const { cabecalhosDoTexto, webhookDoFormulario, MODELOS_WEBHOOK } = new Function(`${html.slice(ini, fim)}; return { cabecalhosDoTexto, webhookDoFormulario, MODELOS_WEBHOOK }`)()
+  assert.deepEqual(cabecalhosDoTexto('Authorization: Bearer a:b\n\n  Title: VVB  '), { Authorization: 'Bearer a:b', Title: 'VVB' })
+  assert.throws(() => cabecalhosDoTexto('sem dois pontos'), /Nome: valor/)
+  // Novo: a url é obrigatória, e os cabeçalhos vão mesmo vazios.
+  assert.deepEqual(webhookDoFormulario({ url: ' https://ntfy.sh ', metodo: 'POST', cabecalhos: '', corpo: MODELOS_WEBHOOK.ntfy.corpo, link: '', ligado: true, configurado: false }),
+    { url: 'https://ntfy.sh', metodo: 'POST', corpo: MODELOS_WEBHOOK.ntfy.corpo, link: null, ligado: true, cabecalhos: {} })
+  assert.throws(() => webhookDoFormulario({ url: '', configurado: false }), /Informe a url/)
+  assert.throws(() => webhookDoFormulario({ url: 'ntfy.sh/x', configurado: false }), /http/)
+  assert.throws(() => webhookDoFormulario({ url: 'https://x', corpo: '{"t": "{{pergunta}}"}' }), /\{\{pergunta\}\}/)
+  assert.throws(() => webhookDoFormulario({ url: 'https://x', link: 'pc:8090' }), /painel/)
+  // Gravado: url e cabeçalhos vazios ficam de fora (o orquestrador mantém os de antes).
+  const r = webhookDoFormulario({ url: '', metodo: 'PUT', cabecalhos: '', corpo: '', link: 'http://192.168.0.5:8090', ligado: false, configurado: true })
+  assert.deepEqual(r, { metodo: 'PUT', corpo: null, link: 'http://192.168.0.5:8090', ligado: false })
+  // Os modelos só usam os campos que o orquestrador conhece, e o do Telegram é JSON válido depois de preenchido.
+  for (const m of Object.values(MODELOS_WEBHOOK)) {
+    if (m.corpo) assert.doesNotThrow(() => webhookDoFormulario({ url: 'https://x', corpo: m.corpo }))
+  }
+  const telegram = MODELOS_WEBHOOK.telegram.corpo.replace(/\{\{\s*\w+\s*\}\}/g, 'x')
+  assert.equal(JSON.parse(telegram).text, 'x\nx\nx')
+  // O cartão entra na aba Etapas e chama as rotas do orquestrador.
+  assert.match(html, /webhookCard\(\)\]\)/)
+  assert.match(html, /api\('PUT', '\/api\/webhook-espera', ler\(\)\)/)
+  assert.match(html, /post\('\/api\/webhook-espera\/teste'\)/)
 })
