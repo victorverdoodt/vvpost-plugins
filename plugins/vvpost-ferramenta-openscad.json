@@ -23,6 +23,20 @@
       "vvpost": ">=0.5.22-beta",
       "artifactSha256": "dfaeaa533a6a98b5def87dd7de8fe3e0c58244740992fad5ac1e261fcec641fd",
       "contributes": {}
+    },
+    {
+      "version": "0.2.0",
+      "commit": "b3379c5179f78fa224474e3db12e7811044fc7fd",
+      "path": "official/vvpost-ferramenta-openscad",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.31-beta",
+      "artifactSha256": "ad1c02290fa281f8d549f7f1ced27e9fc3decf9dc4894d7f3edb6b143d962c7a",
+      "contributes": {
+        "pages": [
+          "editor"
+        ]
+      }
     }
   ]
 }
