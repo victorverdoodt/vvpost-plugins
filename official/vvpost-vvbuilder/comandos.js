@@ -314,8 +314,13 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
     'tentar-de-novo': {
       async run(ctx) {
         const id = idDe(ctx.args)
-        await send(ctx, 'POST', `/api/jobs/${id}/retry`, { by: quem(ctx) })
-        return { text: `#${id}: de volta na fila.`, id, ok: true }
+        // A nota vira orientação do gerente para a rodada que volta e, no job que parou nos gates, vale uma correção a mais;
+        // rodadas dá mais correções (até 10). Sem os dois, só os gates de novo (vvbuilder-community 65).
+        const nota = String(ctx.args.nota || '').trim().slice(0, 4000)
+        const rodadas = Math.max(0, Math.min(10, Math.trunc(Number(ctx.args.rodadas) || 0)))
+        await send(ctx, 'POST', `/api/jobs/${id}/retry`, { by: quem(ctx), ...(nota && { nota }), ...(rodadas && { mais_fixes: rodadas }) })
+        const extra = [nota && 'com a nota', rodadas && `${rodadas} correção(ões) a mais`].filter(Boolean).join(', ')
+        return { text: `#${id}: de volta na fila${extra ? ` (${extra})` : ''}.`, id, ok: true }
       }
     }
   }

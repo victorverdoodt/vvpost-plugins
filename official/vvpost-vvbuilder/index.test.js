@@ -860,6 +860,14 @@ test('travas da central: o manifesto marca o efeito de cada comando e a chamada 
   const pessoa = cmd({ '/api/jobs/5/retry': { ok: true } }, { id: 5 })
   await plugin.commands['tentar-de-novo'].run(pessoa)
   assert.deepEqual(pessoa.pedidos[0].body, { by: 'vvpost-cli' })
+  // A nota e as rodadas a mais (vvbuilder-community 65): a central dá a orientação e mais correções a quem parou nos gates.
+  const comNota = central({ '/api/jobs/5/retry': { ok: true } }, { id: 5, nota: 'o ambiente vvbuilder já usa {{BASE_URL}}', rodadas: 2 })
+  const volta = await plugin.commands['tentar-de-novo'].run(comNota)
+  assert.deepEqual(comNota.pedidos[0].body, { by: 'central', nota: 'o ambiente vvbuilder já usa {{BASE_URL}}', mais_fixes: 2 })
+  assert.match(volta.text, /com a nota, 2 correção\(ões\) a mais/)
+  const teto = central({ '/api/jobs/5/retry': { ok: true } }, { id: 5, rodadas: 50 })
+  await plugin.commands['tentar-de-novo'].run(teto)
+  assert.equal(teto.pedidos[0].body.mais_fixes, 10)
   // Os tetos da central: só a pessoa (person), mostrar ou gravar.
   assert.equal(manifesto.contributes.commands.items.find((c) => c.name === 'travas').access, 'person')
   const estado = { tetos: { simultaneas: 2, por_hora: 12, tentativas: 3, disjuntor: 5 }, abertas: 1, na_hora: 1, falhas_seguidas: 0, disjuntor_aberto: false }
