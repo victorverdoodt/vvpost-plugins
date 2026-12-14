@@ -8,7 +8,7 @@
   "main": "index.js",
   "apiVersion": 1,
   "engines": {
-    "vvpost": ">=0.5.28-beta"
+    "vvpost": ">=0.5.31-beta"
   },
   "contributes": {
     "pages": [

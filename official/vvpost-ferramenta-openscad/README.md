@@ -5,7 +5,7 @@ uma **ferramenta**: não sabe de domínio. Kits como o de prototipagem e o de ga
 
 ## Editor de `.scad` no VVPost
 
-A partir do VVPost 0.5.28-beta, os arquivos `.scad` do projeto abrem num editor próprio quando você clica neles no
+A partir do VVPost 0.5.31-beta, os arquivos `.scad` do projeto abrem num editor próprio quando você clica neles no
 Explorador:
 
 - O código fica à esquerda e a prévia 3D à direita: arraste para girar e use a roda para aproximar. Cada peça tem uma
