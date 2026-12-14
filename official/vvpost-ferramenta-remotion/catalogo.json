@@ -1,0 +1,5 @@
+{
+  "summary": "Remotion sem rede no worker do VVBuilder, com o Chromium da imagem e fontes livres só para o render.",
+  "categories": ["outro"],
+  "license": "Apache-2.0"
+}

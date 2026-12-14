@@ -1,0 +1,13 @@
+{
+  "id": "midia",
+  "nome": "Mídia",
+  "versao": "0.1.0",
+  "descricao": "Medir, ler e narrar mídia sem rede: ffmpeg/ffprobe, tesseract (por, eng), faster-whisper e Piper, com Pillow, NumPy, SciPy e OpenCV em /opt/video/bin/python.",
+  "ferramentas": {
+    "ffmpeg": "converte e corta vídeo e imagem",
+    "ffprobe": "mede vídeo e áudio (duração, fps, faixas); o MCP midia resume isso",
+    "tesseract": "lê o texto de um PNG: tesseract quadro.png - -l por+eng --psm 11",
+    "vv-transcrever": "transcreve a fala de um vídeo ou áudio (faster-whisper, offline): vv-transcrever --idioma pt arquivo",
+    "vv-falar": "narração offline (Piper): vv-falar --texto roteiro.txt --saida fala.wav; prefira falar do MCP midia"
+  }
+}
