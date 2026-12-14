@@ -18,7 +18,7 @@
     "extensionPoints": [
       {
         "id": "chapas",
-        "description": "Chapas nomeadas do vv-corte (o material e o tamanho que o kit usa, como uma placa de foam ou de MDF): um JSON com id, descricao, largura e altura em mm e, opcionais, margem e folga, que a camada do kit que estende copia para /opt/vv-corte/chapas/<id>.json com depende [\"plano-corte\"] no kit.json; vv-corte encaixar --chapa <id> usa o tamanho, a margem e a folga dela. Valor: { \"id\": \"<id da chapa>\", \"descricao\": \"...\" }."
+        "description": "Chapas nomeadas do vv-corte (o material e o tamanho que o kit usa): um JSON com id, descricao, largura e altura em mm e, opcionais, margem e folga, que a camada do kit copia para /opt/vv-corte/chapas/<id>.json com depende [\"plano-corte\"]; vv-corte encaixar --chapa <id> usa tudo isso. Valor: { \"id\": \"<id da chapa>\", \"descricao\": \"...\" }."
       }
     ]
   }
