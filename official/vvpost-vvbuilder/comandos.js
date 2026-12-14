@@ -100,7 +100,9 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
         const d = await json(ctx, '/api/contas')
         const linhas = (d.contas || []).map((c) => {
           const cotas = (c.cotas || []).map((q) => `${q.usado === null || q.usado === undefined ? '?' : Number(q.usado).toFixed(q.ate.endsWith('usd') ? 2 : 0)} de ${q.ate} (${q.janela})`)
-          return `${c.id.padEnd(16)} ${String(c.tipo).padEnd(6)} ${cotas.join('; ') || 'sem cota'}${c.bateu ? `  ← ${c.bateu.motivo} (${c.bateu.ao_bater})` : ''}`
+          const falta = (c.faltam || []).map((f) => (f.o_que === 'entrar' ? `entrar: ${f.comando}` : f.texto))
+          return `${c.id.padEnd(16)} ${String(c.forma || c.tipo).padEnd(6)} ${cotas.join('; ') || 'sem cota'}${c.bateu ? `  ← ${c.bateu.motivo} (${c.bateu.ao_bater})` : ''}` +
+            (falta.length ? `\n${' '.repeat(17)}falta: ${falta.join('; ')}` : '')
         })
         const limites = (d.limites || []).filter((l) => l.usado !== null && l.usado !== undefined).map((l) => `${l.provedor} ${l.janela}: ${Number(l.usado).toFixed(0)}%`)
         return {

@@ -1108,8 +1108,48 @@ test('console: Chaves de IA monta o nome com o escopo, agrupa por chave e cifra 
     { name: 'w3', public_key: '' }
   ]), [{ id: 'w1', publicKey: 'AAA=' }, { id: 'w2', publicKey: 'BBB=', publicKeyPq: 'CCC=' }])
   // O valor nunca passa pela página: só vvpost.secrets.seal, e o PUT leva os envelopes que voltaram.
-  assert.match(html, /vvpost\.secrets\.seal\(\{ name: segredo\.value, as: nome, recipients: workers \}\)/)
+  assert.match(html, /vvpost\.secrets\.seal\(\{ name: segredo, as: nome, recipients: workers \}\)/)
   assert.match(html, /api\('PUT', `\/api\/agent-keys\/\$\{encodeURIComponent\(nome\)\}`, \{ sealed: r\.sealed \}\)/)
+})
+
+test('console: Contas agrupa por CLI do catálogo, monta a conta do assistente e troca só as cotas da conta', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const ini = html.indexOf('// ---- Contas: resumo e assistente (início)')
+  const fim = html.indexOf('// ---- Contas: resumo e assistente (fim)')
+  assert.ok(ini > 0 && fim > ini)
+  const { resumoDasContas, segredosDaForma, contaDoAssistente, trocarCotas, pctDaCota } = new Function('lista',
+    `${html.slice(ini, fim)}; return { resumoDasContas, segredosDaForma, contaDoAssistente, trocarCotas, pctDaCota }`)(
+    (t) => String(t || '').split(',').map((x) => x.trim()).filter(Boolean))
+  const cat = {
+    'claude-code': { rotulo: 'Claude Code', origem: 'kit cli-claude-code', maquinas: [{ nome: 'pc', online: true, instalada: true }, { nome: 'velho', online: false, instalada: true }],
+      metodos: [{ id: 'assinatura', forma: 'login', cobranca: 'assinatura' },
+        { id: 'gateway', forma: 'direto', segredos: [{ var: 'ANTHROPIC_AUTH_TOKEN' }], campos: [{ var: 'ANTHROPIC_BASE_URL', rotulo: 'Endereço do gateway' }, { var: 'EXTRA', opcional: true }] }] },
+    codex: { rotulo: 'Codex', maquinas: [], metodos: [{ id: 'api', forma: 'chave', segredos: [{ var: 'CODEX_API_KEY' }] }] }
+  }
+  // A ordem é a do catálogo; conta sem CLI conhecida vai num grupo dela; só as máquinas no ar contam.
+  const r = resumoDasContas([
+    { id: 'claude-code', cli: 'claude-code', pronta: true },
+    { id: 'empresa', cli: 'claude-code', pronta: false, faltam: [{ o_que: 'entrar' }] },
+    { id: 'deepseek', tipo: 'chave', pronta: true, bateu: { ao_bater: 'pular' } }
+  ], cat)
+  assert.deepEqual(r.map((g) => [g.cli, g.rotulo, g.contas.length, g.prontas, g.pendentes, g.bateram, g.maquinas]), [
+    ['claude-code', 'Claude Code', 2, 1, 1, 0, ['pc']], ['codex', 'Codex', 0, 0, 0, 0, []], ['', 'Outras chaves', 1, 1, 0, 1, []]])
+  assert.deepEqual(segredosDaForma(cat['claude-code'].metodos[1], 'gw').map((s) => s.nome), ['ANTHROPIC_AUTH_TOKEN@gw'])
+  // Login pede a máquina; a direta pede os campos obrigatórios e nunca leva o segredo.
+  assert.deepEqual(contaDoAssistente({ cli: 'claude-code', metodo: 'assinatura', id: ' Pessoal ', nome: 'Pessoal', maquina: 'pc', pasta: '', etiquetas: 'pessoal' }, cat, []),
+    { id: 'pessoal', cli: 'claude-code', metodo: 'assinatura', nome: 'Pessoal', maquina: 'pc', etiquetas: ['pessoal'] })
+  assert.throws(() => contaDoAssistente({ cli: 'claude-code', metodo: 'assinatura', id: 'x', maquina: '' }, cat, []), /máquina/)
+  assert.deepEqual(contaDoAssistente({ cli: 'claude-code', metodo: 'gateway', id: 'gw', campos: { ANTHROPIC_BASE_URL: ' https://llm.x ', EXTRA: '' } }, cat, []),
+    { id: 'gw', cli: 'claude-code', metodo: 'gateway', config: { ANTHROPIC_BASE_URL: 'https://llm.x' } })
+  assert.throws(() => contaDoAssistente({ cli: 'claude-code', metodo: 'gateway', id: 'gw', campos: {} }, cat, []), /Endereço do gateway/)
+  assert.throws(() => contaDoAssistente({ cli: 'codex', metodo: 'api', id: 'gw' }, cat, [{ id: 'gw' }]), /Já existe/)
+  assert.deepEqual(contaDoAssistente({ cli: 'codex', metodo: 'api', id: 'gw' }, cat, [{ id: 'gw' }], 'gw'), { id: 'gw', cli: 'codex', metodo: 'api' })
+  assert.throws(() => contaDoAssistente({ cli: 'codex', metodo: 'api', id: 'Com Espaço' }, cat, []), /nome curto/)
+  assert.throws(() => contaDoAssistente({ cli: 'nada' }, cat, []), /CLI/)
+  assert.deepEqual(trocarCotas([{ conta: 'a', janela: '7d' }, { conta: '*', janela: 'mes' }], 'a', [{ conta: 'a', janela: '5h' }]),
+    [{ conta: '*', janela: 'mes' }, { conta: 'a', janela: '5h' }])
+  assert.equal(pctDaCota({ ate: '30 usd', usado: 15 }), 50)
+  assert.equal(pctDaCota({ ate: '60%', usado: null }), 0)
 })
 
 test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets', () => {
