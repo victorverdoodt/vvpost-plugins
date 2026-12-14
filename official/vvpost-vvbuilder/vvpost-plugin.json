@@ -34,8 +34,8 @@
           "project": "vvbuilder-local",
           "compose": "setup/compose.yml",
           "images": [
-            "ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.25.1",
-            "ghcr.io/victorverdoodt/vvbuilder-worker:v0.25.1",
+            "ghcr.io/victorverdoodt/vvbuilder-orchestrator:v0.26.0",
+            "ghcr.io/victorverdoodt/vvbuilder-worker:v0.26.0",
             "pgvector/pgvector:pg16-trixie"
           ],
           "secrets": [
@@ -50,10 +50,10 @@
           },
           "socketGroup": {
             "variable": "DOCKER_GID",
-            "image": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.25.1"
+            "image": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.26.0"
           },
           "kits": {
-            "base": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.25.1"
+            "base": "ghcr.io/victorverdoodt/vvbuilder-worker:v0.26.0"
           },
           "login": {
             "home": "WORKER_LOGIN_HOME",

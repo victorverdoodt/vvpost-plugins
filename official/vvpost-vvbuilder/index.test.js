@@ -1388,3 +1388,27 @@ test('conversa: o pedido de ferramenta aberto vira mensagem e Aprovar, Sempre e 
   const sem = await plugin.pages.console.call(ctx({ '/api/conversas/9': { ...conversa, permissoes: [] } }, 'chat.thread', { id: 'conversa:9' }))
   assert.ok(!sem.actions.some((a) => a.id.startsWith('ferramenta-')))
 })
+
+test('console: Conversas em paralelo grava a regra do painel e recusa fora de 1 a 20', async () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  assert.match(html, /conversasCard\(s\)/)
+  const trecho = html.slice(html.indexOf('function conversasCard'), html.indexOf('// ---- Contas e regras'))
+  const feitos = []
+  const el = (tag, attrs = {}, ...filhos) => ({ tag, ...attrs, filhos: filhos.flat() })
+  const conversasCard = new Function('el', 'api', 'falha', 'aviso', `${trecho}; return conversasCard`)(
+    el, async (m, url, body) => feitos.push(['api', m, url, body]), (e) => feitos.push(['falha', e.message]), (t) => feitos.push(['aviso', t]))
+  const card = conversasCard({ conversas_em_paralelo: 4 })
+  const linha = card.filhos[0].filhos
+  const [entrada, salvar] = [linha.find((x) => x.tag === 'input'), linha.find((x) => x.tag === 'button')]
+  assert.equal(entrada.value, '4')
+  assert.equal(conversasCard({}).filhos[0].filhos.find((x) => x.tag === 'input').value, '3')
+  entrada.value = '6'
+  await salvar.onclick()
+  assert.deepEqual(feitos[0], ['api', 'PUT', '/api/settings', { conversas_em_paralelo: 6 }])
+  assert.match(feitos[1][1], /Até 6 conversa/)
+  entrada.value = '21'
+  await salvar.onclick()
+  assert.deepEqual(feitos[2], ['falha', 'Conversas em paralelo: um número de 1 a 20.'])
+})

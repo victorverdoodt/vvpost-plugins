@@ -1164,7 +1164,19 @@ async function etapasTela(main) {
         el('tbody', {}, linhas.map((l) => el('tr', {}, el('td', {}, l.nome), el('td', {}, l.modo), el('td', {}, l.lista)))))),
     el('div', { class: 'card' }, el('div', { class: 'row' }, el('label', {}, 'Teto de gasto por execução (US$) '), teto,
       el('span', { class: 'muted' }, 'Vazio: sem teto. O que uma etapa delega a outra conta no teto da execução.'))),
-    el('div', { class: 'row' }, salvar), webhook)
+    el('div', { class: 'row' }, salvar), conversasCard(s), webhook)
+}
+
+/** Quantas conversas com o agente respondem ao mesmo tempo, somando as máquinas (regra conversas_em_paralelo). */
+function conversasCard(s) {
+  const n = el('input', { type: 'number', min: '1', max: '20', step: '1', 'aria-label': 'Conversas em paralelo', style: 'width:80px', value: String(s.conversas_em_paralelo || 3) })
+  const salvar = el('button', { class: 'act', onclick: async () => {
+    const v = Number(n.value)
+    if (!Number.isInteger(v) || v < 1 || v > 20) return falha(new Error('Conversas em paralelo: um número de 1 a 20.'))
+    try { await api('PUT', '/api/settings', { conversas_em_paralelo: v }); aviso(`Até ${v} conversa(s) respondendo ao mesmo tempo, a partir do próximo turno.`, true) } catch (e) { falha(e) }
+  } }, 'Salvar')
+  return el('div', { class: 'card' }, el('div', { class: 'row' }, el('label', {}, 'Conversas em paralelo '), n, salvar,
+    el('span', { class: 'muted' }, 'Turnos de conversa respondendo ao mesmo tempo, somando as máquinas (VVBuilder 0.26). Vale no próximo turno; cada máquina ainda espera folga de CPU e memória para as vagas extras.')))
 }
 
 // ---- Contas e regras ---------------------------------------------------------------------------------------------
