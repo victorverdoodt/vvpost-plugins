@@ -141,7 +141,7 @@ test('chat.threads: execução rodando com pergunta aberta para você vai para o
   }, 'chat.threads')
   const { threads } = await plugin.pages.console.call(c)
   assert.deepEqual(threads.map((t) => [t.id, !!t.waiting]), [['job:7', true], ['job:8', false]])
-  assert.equal(threads[0].badge, 'pergunta para você')
+  assert.equal(threads[0].badge, 'responder')
 })
 
 test('chat.thread: o canal da execução, com a pergunta aberta, a citação e as ações de aprovação', async () => {
@@ -408,7 +408,7 @@ test('chat.threads e status: o resultado que chegou depois de abrir espera você
   ]
   const { threads } = await plugin.pages.console.call(ctx(respostas, 'chat.threads'))
   assert.deepEqual(threads.map((t) => [t.id, !!t.waiting]), [['job:4', true], ['job:3', true], ['job:1', false], ['job:2', false]])
-  assert.deepEqual([threads[0].badge, threads[0].tone], ['gates falharam', 'danger'])
+  assert.deepEqual([threads[0].badge, threads[0].tone], ['gate falhou', 'danger'])
   assert.deepEqual([threads[1].badge, threads[1].tone], ['entregue', 'success'])
   const st = await plugin.pages.console.call(ctx(respostas, 'status'))
   assert.deepEqual([st.text, st.tone], ['VVBuilder: 1 falhou · 1 entregue', 'danger'])
