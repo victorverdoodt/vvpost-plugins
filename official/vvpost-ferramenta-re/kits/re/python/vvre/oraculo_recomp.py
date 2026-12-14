@@ -1,7 +1,8 @@
 """O C gerado de uma recompilação estática, no oráculo de projeto (oraculo_servico.py, rota /recomp).
 
 O caso é o DW3: o recompilador (psxrecomp) emite cada função do jogo como `void f_<SEG>_<ENDEREÇO>(RecompContext* ctx)`
-em <SEG>_<N>.c, e uma chamada que ele não resolve em tempo de compilação vira `dw3_call(ctx, 0x<ENDEREÇO>u)`. O agente
+em <SEG>_<N>.c, e uma chamada que ele não resolve em tempo de compilação vira `dw3_call(ctx, 0x<ENDEREÇO>u)` (qualquer
+`<nome>_call(ctx, 0x<ENDEREÇO>)` conta como chamada indireta, para outros jogos e recompiladores). O agente
 que procura uma rotina de overlay (CARDGAME, FIGHTSTG) no Ghidra do executável principal não acha nada; aqui ele lê o
 C que de fato roda, com quem chama a função e o que ela chama.
 
@@ -23,7 +24,7 @@ import threading
 # O segmento pode ter _ (CNTY_SEL): o endereço são os 8 hex do fim.
 DEF = re.compile(r"^(?:static\s+)?void\s+(f_([A-Za-z0-9_]+)_([0-9A-Fa-f]{8}))\s*\(\s*RecompContext\s*\*\s*\w+\s*\)\s*\{")
 CHAMA = re.compile(r"\b(f_[A-Za-z0-9_]+_[0-9A-Fa-f]{8})\s*\(")
-INDIRETA = re.compile(r"\bdw3_call\s*\(\s*\w+\s*,\s*0x([0-9A-Fa-f]{8})u?\s*\)")
+INDIRETA = re.compile(r"\b[A-Za-z_]\w*_call\s*\(\s*\w+\s*,\s*0x([0-9A-Fa-f]{8})u?\s*\)")
 CORPO_MAX = 40_000
 LISTA_MAX = 200
 
@@ -36,10 +37,10 @@ class Indice:
         self.pasta = pasta
         self.funcoes: dict[str, tuple[str, int, int]] = {}   # nome -> (arquivo, primeira linha, última linha), 0-based
         self.chama: dict[str, set[str]] = {}                 # nome -> nomes que ela chama (direto)
-        self.indiretas: dict[str, set[int]] = {}             # nome -> endereços que ela chama por dw3_call
+        self.indiretas: dict[str, set[int]] = {}             # nome -> endereços que ela chama por <jogo>_call
         self.chamadores: dict[str, set[str]] = {}            # nome -> quem a chama direto
         self.por_endereco: dict[int, list[str]] = {}         # endereço -> nomes (um por segmento)
-        self.chamadores_indiretos: dict[int, set[str]] = {}  # endereço -> quem chama por dw3_call
+        self.chamadores_indiretos: dict[int, set[str]] = {}  # endereço -> quem chama por <jogo>_call
         for arq in sorted(glob.glob(os.path.join(pasta, "*.c"))):
             self._ler(arq)
         for nome, alvos in self.chama.items():
@@ -114,7 +115,7 @@ def segmento_de(nome: str) -> str:
 
 def consultar(idx: Indice, alvo: str, segmento: str | None = None, corpo: bool = True) -> str:
     """O C de f_<SEG>_<ENDEREÇO> (alvo: o nome da função ou o endereço, em todos os segmentos que o têm), com quem a
-    chama, direto e por dw3_call, e o que ela chama."""
+    chama, direto e por chamada indireta (<jogo>_call), e o que ela chama."""
     alvo = alvo.strip()
     end = _endereco(alvo)
     if end is not None:
@@ -129,7 +130,7 @@ def consultar(idx: Indice, alvo: str, segmento: str | None = None, corpo: bool =
         ind = idx.chamadores_indiretos.get(end, set()) if end is not None else set()
         texto = f"ERRO: nenhuma função gerada começa em {alvo}" + (f" no segmento {segmento}" if segmento else "") + "\n"
         if ind:
-            texto += f"chamam o endereço por dw3_call: {_lista(ind)}\n"
+            texto += f"chamam o endereço por chamada indireta: {_lista(ind)}\n"
         return texto
     partes = []
     for n in sorted(nomes):
@@ -137,8 +138,8 @@ def consultar(idx: Indice, alvo: str, segmento: str | None = None, corpo: bool =
         e = int(n.rsplit("_", 1)[1], 16)
         cab = [f"== {n}  ({arq}, linhas {a + 1}-{b + 1})",
                f"chamada por (direto): {_lista(idx.chamadores.get(n, set()))}",
-               f"chamada por (dw3_call 0x{e:08X}): {_lista(idx.chamadores_indiretos.get(e, set()))}",
+               f"chamada por (indireta, 0x{e:08X}): {_lista(idx.chamadores_indiretos.get(e, set()))}",
                f"chama (direto): {_lista(idx.chama.get(n, set()))}",
-               f"chama (dw3_call): {_lista(f'0x{x:08X}' for x in idx.indiretas.get(n, set()))}"]
+               f"chama (indireta): {_lista(f'0x{x:08X}' for x in idx.indiretas.get(n, set()))}"]
         partes.append("\n".join(cab) + "\n" + (idx.corpo(n) if corpo and n in idx.funcoes else ""))
     return "\n".join(partes)

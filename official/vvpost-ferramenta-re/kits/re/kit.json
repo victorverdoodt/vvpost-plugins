@@ -1,0 +1,25 @@
+{
+  "id": "re",
+  "nome": "Engenharia reversa (Ghidra e oráculo)",
+  "versao": "0.1.0",
+  "descricao": "Ghidra 12.1 headless com o JDK 21 e o oráculo de projeto: o serviço por projeto com o Ghidra já analisado e o C gerado da recompilação, consultado pelo MCP oraculo.",
+  "extensao": {
+    "python": "python",
+    "modulo": "vvre_ext"
+  },
+  "ferramentas": {
+    "analyzeHeadless": "Ghidra headless (prefira o MCP oraculo quando ele está ligado): analyzeHeadless <pasta> <projeto> -import <binário> | -process <programa> -postScript <script>",
+    "MCP oraculo": "ligado sozinho no passo cujo projeto declara oraculo no vvbuilder.json: ghidra(modo, alvo, n, programa) e recomp(alvo, segmento); os kits que estendem a ferramenta acrescentam as deles (rodar_jogo e explorar no de PS1)"
+  },
+  "notas": {
+    "rea": "O REA lê o Ghidra desta camada pelo GHIDRA_INSTALL_DIR (/opt/ghidra) e pelo JAVA_HOME (/opt/jdk-21)."
+  },
+  "build": {
+    "contextos": {
+      "re": {
+        "dockerfile": "toolchain.Dockerfile",
+        "target": "kit"
+      }
+    }
+  }
+}

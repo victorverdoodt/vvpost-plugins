@@ -1,12 +1,13 @@
-"""O MCP oraculo (stdio): as ferramentas ghidra, recomp e rodar_jogo, que perguntam ao oráculo do projeto (ext_oraculo.py) pelo portão.
+"""O MCP oraculo (stdio): as ferramentas ghidra e recomp, e as dos kits que estendem a ferramenta re (o rodar_jogo do
+kit de PS1), que perguntam ao oráculo do projeto (ext_oraculo.py) pelo portão.
 
-Roda dentro do sandbox, iniciado pela CLI do agente (mcps.CATALOGO["oraculo"]). O endereço do portão, com o token do job,
-vem em VVBUILDER_ORACULO_URL. O PNG da captura é gravado dentro da pasta do job (VVBUILDER_VISAO_RAIZ), nunca fora dela.
+Roda dentro do sandbox, iniciado pela CLI do agente (o servidor "oraculo" que ext_oraculo.py registra). O endereço do
+portão, com o token do job, vem em VVBUILDER_ORACULO_URL. Um arquivo que uma ferramenta grava (o PNG da captura) fica
+dentro da pasta do job (VVBUILDER_VISAO_RAIZ, destino_png), nunca fora dela.
 """
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import sys
@@ -27,57 +28,24 @@ FERRAMENTAS = [
                                         "overlays que cobrem o endereço, cada resposta com o nome do programa")}}}},
     {"name": "recomp",
      "description": ("O C gerado da recompilação que de fato roda: a função f_<SEG>_<ENDEREÇO> (do executável principal ou "
-                     "de um overlay), com quem a chama (direto e por dw3_call) e o que ela chama. Use quando o Ghidra não "
+                     "de um overlay), com quem a chama (direto e por chamada indireta, como dw3_call) e o que ela chama. Use quando o Ghidra não "
                      "tiver a rotina, ou para ver o código que o override vai substituir."),
      "inputSchema": {"type": "object", "additionalProperties": False, "required": ["alvo"],
                      "properties": {"alvo": {"type": "string", "description": "0x800A387C ou f_CARDGAME_800A387C"},
                                     "segmento": {"type": "string", "description": "MAIN, CARDGAME, FIGHTSTG... (filtra)"},
                                     "corpo": {"type": "boolean", "description": "false: só chamadores e chamados"}}}},
-    {"name": "rodar_jogo",
-     "description": ("Roda o jogo no emulador do oráculo a partir de um save state do caderno do item (ou do boot): quadros "
-                     "Vsync, o seu Lua antes (pode definir vvQuadro(n)), e no último quadro lê a RAM, captura a tela e salva um "
-                     "state novo."),
-     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["quadros"],
-                     "properties": {"state": {"type": "string", "description": "nome do arquivo em states/ do caderno"},
-                                    "quadros": {"type": "integer", "description": "quantos Vsync rodar (60 = 1 s de jogo)"},
-                                    "lua": {"type": "string", "description": "trecho Lua do PCSX-Redux que roda antes"},
-                                    "ler": {"type": "array", "items": {"type": "object", "properties": {
-                                        "endereco": {"type": "string"}, "tamanho": {"type": "integer"}}}},
-                                    "capturar": {"type": "boolean", "description": "grava a tela do último quadro como PNG"},
-                                    "png": {"type": "string", "description": "caminho do PNG na pasta do job"},
-                                    "salvar": {"type": "string", "description": "nome .sstate para gravar no caderno do item"}}}},
 ]
 
 
-# Só com a esteira nova explorador (o worker inicia o MCP com --explorador; o portão confere o job de novo).
-EXPLORAR = {"name": "explorar",
-            "description": ("Descobre qual entrada move o jogo, sem escrever código: a partir de um save state do caderno do "
-                            "item, roda até 8 sequências curtas de botões (tocar ou segurar por N quadros, e espera) e compara "
-                            "cada uma com a mesma rodada sem entrada. Devolve, por sequência, os bytes que mudaram nas regiões "
-                            "da RAM pedidas e quanto da tela mudou, com o PNG do último quadro. Use antes de mais uma rodada de "
-                            "tentativa: por exemplo tocar DOWN contra segurar DOWN 20 quadros, para ver se o cursor anda pelo "
-                            "toque ou pelo botão segurado."),
-            "inputSchema": {"type": "object", "additionalProperties": False, "required": ["state", "ler", "sequencias"],
-                            "properties": {"state": {"type": "string", "description": "nome do arquivo em states/ do caderno"},
-                                           "ler": {"type": "array", "items": {"type": "object", "properties": {
-                                               "endereco": {"type": "string"}, "tamanho": {"type": "integer"}}}},
-                                           "sequencias": {"type": "array", "maxItems": 8, "items": {"type": "object", "properties": {
-                                               "nome": {"type": "string"},
-                                               "passos": {"type": "array", "items": {"type": "object", "properties": {
-                                                   "botao": {"description": "UP DOWN LEFT RIGHT CROSS CIRCLE SQUARE TRIANGLE L1 L2 R1 R2 START SELECT (ou uma lista)"},
-                                                   "modo": {"type": "string", "enum": ["tocar", "segurar"]},
-                                                   "quadros": {"type": "integer", "description": "quanto tempo segurar"},
-                                                   "espera": {"type": "integer", "description": "quadros sem entrada"}}}}}}},
-                                           "capturar": {"type": "boolean", "description": "o PNG do último quadro de cada uma (padrão sim)"}}}}
+def _extensoes(argv: list[str]) -> list:
+    """Os módulos das ferramentas que os kits acrescentam (--com <módulo>, pelo ponto "oraculo" da ferramenta re): cada
+    um tem ferramentas(argv) -> [ferramenta] e atender(nome, args, raiz) -> texto."""
+    import importlib
+    return [importlib.import_module(argv[i + 1]) for i, a in enumerate(argv[:-1]) if a == "--com"]
 
 
 def ferramentas(argv: list[str]) -> list[dict]:
-    return [*FERRAMENTAS, EXPLORAR] if "--explorador" in argv else list(FERRAMENTAS)
-
-
-# A rodada do jogo responde antes de o cliente MCP da CLI desistir (60 s no OpenCode): o oráculo para o emulador em
-# ORACULO_RODAR_TIMEOUT (50 s) e esta espera é um pouco maior. Passou dela, o pedido é largado e o oráculo solta o emulador.
-RODAR_ESPERA_S = 57
+    return [*FERRAMENTAS, *(f for m in _extensoes(argv) for f in m.ferramentas(argv))]
 
 
 def chamar(rota: str, corpo: dict, timeout: float = 900) -> dict:
@@ -98,7 +66,7 @@ def chamar(rota: str, corpo: dict, timeout: float = 900) -> dict:
     except (TimeoutError, urllib.error.URLError) as e:
         if isinstance(e, urllib.error.URLError) and not isinstance(e.reason, TimeoutError):
             raise
-        raise ValueError(f"o oráculo não respondeu em {timeout:g} s; o pedido foi largado e o emulador, parado") from None
+        raise ValueError(f"o oráculo não respondeu em {timeout:g} s; o pedido foi largado") from None
 
 
 def destino_png(pedido: str | None, raiz: str) -> str:
@@ -120,45 +88,6 @@ def recomp(args: dict) -> str:
     return f"{r.get('texto', '')}\n(oráculo: {r.get('segundos', '?')} s)"
 
 
-def rodar_jogo(args: dict, raiz: str) -> str:
-    destino = destino_png(args.get("png"), raiz) if args.get("capturar") else None
-    r = chamar("rodar", {k: args[k] for k in ("state", "quadros", "lua", "ler", "capturar", "salvar") if k in args}, RODAR_ESPERA_S)
-    linhas = [f"rodou em {r.get('segundos', '?')} s"]
-    for reg in r.get("ram") or []:
-        linhas.append(f"RAM {reg['endereco']} ({reg['tamanho']} bytes): {reg['hex']}")
-    if destino and r.get("png"):
-        os.makedirs(os.path.dirname(destino), exist_ok=True)
-        with open(destino, "wb") as f:
-            f.write(base64.b64decode(r["png"]))
-        linhas.append(f"tela do último quadro: {os.path.relpath(destino, os.path.realpath(raiz))}")
-    if r.get("salvo"):
-        linhas.append(f"save state gravado no caderno do item: states/{r['salvo']}")
-    if (r.get("log") or "").strip():
-        linhas.append("saída do emulador (fim):\n" + r["log"][-1500:])
-    return "\n".join(linhas)
-
-
-def explorar(args: dict, raiz: str) -> str:
-    r = chamar("explorar", {k: args[k] for k in ("state", "ler", "sequencias", "capturar") if k in args}, RODAR_ESPERA_S)
-    linhas = [f"rodou em {r.get('segundos', '?')} s; cada sequência comparada com a rodada sem entrada ({r.get('base', '?')} quadros)",
-              "| sequência | quadros | bytes que mudaram na RAM | tela mudou | quadro |", "|---|---|---|---|---|"]
-    marca = int(time.time() * 1000)
-    for ln in r.get("linhas") or []:
-        png = ""
-        if ln.get("png"):
-            destino = destino_png(os.path.join(".vvbuilder", "oraculo", f"explorar-{marca}-{ln['sequencia']}.png"), raiz)
-            os.makedirs(os.path.dirname(destino), exist_ok=True)
-            with open(destino, "wb") as f:
-                f.write(base64.b64decode(ln["png"]))
-            png = os.path.relpath(destino, os.path.realpath(raiz))
-        ram = "; ".join(ln.get("ram") or []) or "nenhum"
-        if ln.get("ram_mudou", 0) > len(ln.get("ram") or []):
-            ram += f" (e mais {ln['ram_mudou'] - len(ln['ram'])})"
-        tela = f"{ln['tela_mudou_pct']}%" if "tela_mudou_pct" in ln else "?"
-        linhas.append(f"| {ln['sequencia']} | {ln['quadros']} | {ram} | {tela} | {png} |")
-    return "\n".join(linhas)
-
-
 def responder(msg: dict, raiz: str, argv: list[str] | None = None) -> dict | None:
     """A resposta JSON-RPC à mensagem (None para notificação)."""
     metodo, mid = msg.get("method"), msg.get("id")
@@ -175,8 +104,11 @@ def responder(msg: dict, raiz: str, argv: list[str] | None = None) -> dict | Non
         if nome not in [f["name"] for f in ferramentas(argv or [])]:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"ferramenta desconhecida: {nome}"}}
         try:
-            texto = (ghidra(args) if nome == "ghidra" else recomp(args) if nome == "recomp" else
-                     explorar(args, raiz) if nome == "explorar" else rodar_jogo(args, raiz))
+            if nome in ("ghidra", "recomp"):
+                texto = ghidra(args) if nome == "ghidra" else recomp(args)
+            else:
+                dono = next(m for m in _extensoes(argv or []) if nome in [f["name"] for f in m.ferramentas(argv or [])])
+                texto = dono.atender(nome, args, raiz)
             res = {"content": [{"type": "text", "text": texto}]}
         except (ValueError, OSError, KeyError) as e:
             res = {"content": [{"type": "text", "text": f"{nome}: {e}"}], "isError": True}

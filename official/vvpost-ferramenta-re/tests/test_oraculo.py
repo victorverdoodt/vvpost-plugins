@@ -1,11 +1,11 @@
-"""O oráculo de projeto: as rotas (oraculo_servico.py) no serviço do projeto (servico_projeto_srv.py) com um emulador e
-um Ghidra de mentira, o worker que o sobe e repassa (servico_projeto.py), o portão (/oraculo/<token>) e o MCP oraculo. De ponta a ponta: o MCP pergunta, o portão confere o
-token, o worker põe o item do job e o serviço responde.
+"""O oráculo de projeto da ferramenta re: as rotas (vvre/oraculo_servico.py) no serviço do projeto do worker
+(servico_projeto_srv.py) com um Ghidra de mentira, o worker que o sobe e repassa (servico_projeto.py), o portão
+(/oraculo/<token>) e o MCP oraculo. De ponta a ponta: o MCP pergunta, o portão confere o token, o worker põe o item do
+job e o serviço responde. Pede o worker do vvbuilder-community no caminho (test/rodar.mjs o baixa):
 
-    cd worker && python3 -m unittest discover tests
+    PYTHONPATH=<vvbuilder-community>/worker:kits/re/python python3 -m unittest discover tests
 """
 
-import base64
 import json
 import os
 import stat
@@ -17,30 +17,10 @@ import unittest
 import urllib.request
 from unittest import mock
 
-from vvbuilder_worker import gateway, manifest, mcps, oraculo_mcp, oraculo_servico as servico, sandbox, steps
+import vvre_ext  # noqa: F401 - registra o oráculo no worker, como o kit na imagem
+from vvbuilder_worker import gateway, manifest, mcps, sandbox, steps
 from vvbuilder_worker import servico_projeto as oraculo, servico_projeto_srv as srv
-from vvbuilder_worker import ext_oraculo
-
-EMULADOR = r'''#!/usr/bin/env python3
-import re, struct, sys, os
-lua = open(re.search(r'dofile\("(.+)"\)', sys.argv[-1]).group(1)).read()
-saida = re.search(r'local saida = "(.+)"', lua).group(1)
-open(os.path.join(saida, "visto.lua"), "w").write(lua)
-if "-- TRAVAR" in lua:  # o modo 6 do DW3: alguns Vsync e depois nenhum
-    open(os.path.join(saida, "progresso"), "wb").write(struct.pack("<I", 15))
-    import time; time.sleep(120)
-if "-- SEM_VSYNC" in lua:
-    import time; time.sleep(120)
-for i, t in enumerate(int(m) + 1 for m in re.findall(r"for j = 0, (\d+) do", lua)):
-    open(os.path.join(saida, f"ram-{i}.bin"), "wb").write(bytes(range(t % 256)) if t < 256 else b"\xab" * t)
-if "quadro.raw" in lua:
-    open(os.path.join(saida, "quadro.raw"), "wb").write(struct.pack("<HHB", 2, 2, 16) + b"\x1f\x00" * 4)
-m = re.search(r'local sf = Support.File.open\("(.+?)"', lua)
-if m:
-    open(m.group(1), "wb").write(b"STATE")
-open(os.path.join(saida, "fim"), "wb").write(b"\x01")
-print("emulador de mentira")
-'''
+from vvre import ext_oraculo, oraculo_mcp, oraculo_servico as servico
 
 HEADLESS = r'''#!/usr/bin/env python3
 import sys
@@ -64,13 +44,11 @@ class Servico(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         d = self.dir.name
-        for sub in ("oraculo", "cadernos/item-4/states", "preparo/gen-1/proj", "entrada"):
+        for sub in ("oraculo", "cadernos/item-4", "preparo/gen-1/proj", "entrada"):
             os.makedirs(os.path.join(d, sub))
         os.symlink("gen-1", os.path.join(d, "preparo", "ghidra"))
         open(os.path.join(d, "preparo", "gen-1", "proj", "DW3.gpr"), "w").close()
-        open(os.path.join(d, "cadernos", "item-4", "states", "cena3.sstate"), "wb").write(b"x")
-        config = {"ghidra": {"preparo": "ghidra", "pasta": "proj", "projeto": "DW3", "programa": "SLUS"},
-                  "emulador": {"bios": "bios.bin", "iso": "dw3.cue"}}
+        config = {"ghidra": {"preparo": "ghidra", "pasta": "proj", "projeto": "DW3", "programa": "SLUS"}}
         for alvo, nome, valor in ((srv, "CHAVE", "segredo"), (srv, "RAIZ", os.path.join(d, "oraculo"))):
             p = mock.patch.object(alvo, nome, valor)
             p.start()
@@ -80,7 +58,7 @@ class Servico(unittest.TestCase):
         self.addCleanup(p.stop)
         for nome, valor in (("CONFIG", config), ("RAIZ", os.path.join(d, "oraculo")),
                             ("CADERNOS", os.path.join(d, "cadernos")), ("PREPARO", os.path.join(d, "preparo")),
-                            ("ENTRADA", os.path.join(d, "entrada")), ("EMULADOR", executavel(d, "pcsx", EMULADOR)),
+                            ("ENTRADA", os.path.join(d, "entrada")),
                             ("HEADLESS", executavel(d, "headless", HEADLESS))):
             p = mock.patch.object(servico, nome, valor)
             p.start()
@@ -113,62 +91,6 @@ class Servico(unittest.TestCase):
         self.assertEqual(self.pedir("ghidra", {"modo": "apagar", "alvo": "x"})[0], 400)
         self.assertEqual(self.pedir("ghidra", {"modo": "xrefs", "alvo": "a;rm -rf /"})[0], 400)
 
-    def test_rodar_le_ram_captura_e_salva(self):
-        status, r = self.pedir("rodar", {"item": "item-4", "state": "cena3.sstate", "quadros": 120, "lua": "-- nada",
-                                         "ler": [{"endereco": "0x800A1234", "tamanho": 4}], "capturar": True,
-                                         "salvar": "depois.sstate"})
-        self.assertEqual(status, 200, r)
-        self.assertEqual(r["ram"], [{"endereco": "0x800a1234", "tamanho": 4, "hex": "00010203"}])
-        self.assertTrue(base64.b64decode(r["png"]).startswith(b"\x89PNG"))
-        self.assertEqual(open(os.path.join(self.dir.name, "cadernos", "item-4", "states", "depois.sstate"), "rb").read(), b"STATE")
-
-    def test_jogo_sem_vsync_para_e_solta_o_emulador(self):
-        # Item 34 do DW3: depois do state, o jogo para de emitir Vsync; a rodada prendia o emulador por 300 s.
-        with mock.patch.object(servico, "VSYNC_PARADO_S", 1), mock.patch.object(servico, "_emulador", threading.Semaphore(1)):
-            inicio = time.time()
-            status, r = self.pedir("rodar", {"item": "item-4", "state": "cena3.sstate", "quadros": 600, "lua": "-- TRAVAR"})
-            self.assertEqual(status, 500)
-            self.assertIn("parou de emitir Vsync depois de 15 de 600", r["erro"])
-            self.assertLess(time.time() - inicio, 10)
-            status, r = self.pedir("rodar", {"item": "item-4", "quadros": 1})  # a próxima pega o emulador
-            self.assertEqual(status, 200, r)
-
-    def test_limite_de_tempo_sem_nenhum_vsync(self):
-        with mock.patch.object(servico, "RODAR_TIMEOUT", 1):
-            status, r = self.pedir("rodar", {"item": "item-4", "quadros": 60, "lua": "-- SEM_VSYNC"})
-        self.assertEqual(status, 500)
-        self.assertIn("passou do limite de 1 s com 0 de 60", r["erro"])
-
-    def test_cliente_que_largou_mata_o_emulador(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            open(os.path.join(tmp, "oraculo.lua"), "w").write('local saida = "' + tmp + '"\n-- SEM_VSYNC\n')
-            cmd = [servico.EMULADOR, "-exec", f'dofile("{os.path.join(tmp, "oraculo.lua")}")']
-            inicio = time.time()
-            with self.assertRaisesRegex(RuntimeError, "largado pelo cliente"):
-                servico.executar(cmd, tmp, 60, desistiu=lambda: True)
-            self.assertLess(time.time() - inicio, 10)
-
-    def test_o_lua_grava_o_progresso(self):
-        lua, _ = servico.script_rodar({"item": "item-4", "quadros": 30}, "/tmp/x")
-        self.assertIn("/progresso", lua)
-        self.assertIn("p:writeU32(quadro)", lua)
-
-    def test_lua_do_pedido(self):
-        lua, regioes = servico.script_rodar({"item": "item-4", "state": "cena3.sstate", "quadros": 30,
-                                             "ler": [{"endereco": "0x801FFFFF", "tamanho": 2}]}, "/tmp/x")
-        self.assertEqual(regioes, [(0x1FFFFF, 2)])
-        self.assertIn("PCSX.loadSaveState", lua)
-        self.assertIn("if quadro >= 30 then", lua)
-        self.assertIn("% 2097152", lua)
-
-    def test_recusas(self):
-        for corpo in ({"item": "item-4", "state": "../../x", "quadros": 1}, {"item": "item-4", "state": "nao.sstate", "quadros": 1},
-                      {"item": "../p2", "quadros": 1}, {"item": "item-4", "quadros": 0},
-                      {"item": "item-4", "quadros": 1, "ler": [{"endereco": "0x80000000", "tamanho": 70000}]},
-                      {"item": "item-4", "quadros": 1, "salvar": "x.bin"}):
-            self.assertEqual(self.pedir("rodar", corpo)[0], 400, corpo)
-
-
 class DePontaAPonta(Servico):
     """O MCP no sandbox → o portão → o worker (servico_projeto.atender) → o serviço."""
 
@@ -182,30 +104,22 @@ class DePontaAPonta(Servico):
             oraculo._ativos["7"] = {"nome": "127.0.0.1", "chave": "segredo", "versao": "v", "uso": time.time()}
             oraculo._jobs[5151] = ("7", "item-4")
         self.addCleanup(oraculo.recolher, False, True)
-        raiz = os.path.join(self.dir.name, "job")
-        os.makedirs(raiz)
         url = f"http://127.0.0.1:{gw.server_address[1]}/oraculo/{token}"
         with mock.patch.object(oraculo, "PORTA", self.porta), mock.patch.dict(os.environ, {"VVBUILDER_ORACULO_URL": url}), \
                 mock.patch.object(sandbox, "docker"):
-            texto = oraculo_mcp.rodar_jogo({"state": "cena3.sstate", "quadros": 10, "capturar": True, "png": "tela.png",
-                                            "ler": [{"endereco": "0x80000010", "tamanho": 2}]}, raiz)
-            # O item é o do job: o que o agente mandar no corpo não vale.
-            status, r = oraculo.atender(5151, "rodar", json.dumps({"item": "item-9", "state": "cena3.sstate", "quadros": 1}).encode())
             g = oraculo_mcp.ghidra({"modo": "simbolos", "alvo": "FUN_*"})
-        self.assertIn("RAM 0x80000010 (2 bytes): 0001", texto)
-        self.assertIn("tela do último quadro: tela.png", texto)
-        self.assertTrue(open(os.path.join(raiz, "tela.png"), "rb").read().startswith(b"\x89PNG"))
-        self.assertEqual(status, 200, r)
+            status, r = oraculo.atender(5151, "ghidra", json.dumps({"modo": "decompilar", "alvo": "FUN_1", "item": "item-9"}).encode())
         self.assertIn("simbolos FUN_*", g)
-        self.assertEqual({k: v for k, v in oraculo.resumo_do_job(5151).items() if k != "segundos"}, {"ghidra": 1, "rodar": 2})
+        self.assertEqual(status, 200, r)
+        self.assertEqual({k: v for k, v in oraculo.resumo_do_job(5151).items() if k != "segundos"}, {"ghidra": 2})
         self.assertIsNone(oraculo.resumo_do_job(5151))
         abrir = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
         with self.assertRaises(urllib.error.HTTPError) as e:
-            abrir(urllib.request.Request(f"http://127.0.0.1:{gw.server_address[1]}/oraculo/errado/rodar", b"{}", method="POST"), timeout=10)
+            abrir(urllib.request.Request(f"http://127.0.0.1:{gw.server_address[1]}/oraculo/errado/ghidra", b"{}", method="POST"), timeout=10)
         self.assertEqual(e.exception.code, 401)
 
     def test_job_sem_oraculo(self):
-        self.assertEqual(oraculo.atender(999, "rodar", b"{}")[0], 503)
+        self.assertEqual(oraculo.atender(999, "ghidra", b"{}")[0], 503)
 
 
 class Worker(unittest.TestCase):
@@ -242,7 +156,8 @@ class Worker(unittest.TestCase):
         self.assertIn("src=/host/cadernos/projeto-7,dst=/cadernos", args)
         self.assertIn("dst=/entrada,readonly", args)
         self.assertIn("vvbuilder_worker.servico_projeto_srv", args)
-        self.assertIn("-e SERVICO_MODULOS=vvbuilder_worker.oraculo_servico", args)
+        self.assertIn("vvre.oraculo_servico", args)
+        self.assertIn(ext_oraculo.PASTA, args)  # o PYTHONPATH do serviço acha o pacote do kit
         self.assertIn("--cap-drop ALL", args)
         # O rootfs é só leitura e o Java ignora o HOME: a configuração do Ghidra vai para a pasta gravável do oráculo.
         self.assertIn("-e XDG_CONFIG_HOME=/oraculo/home/.config", args)
@@ -276,6 +191,36 @@ class Ferramentas(unittest.TestCase):
         self.assertIn("oraculo", mcps.para("claude-sonnet", task["_mcps"]))
         self.assertNotIn("oraculo", mcps.do_passo({}, valor=""))
 
+    def test_kit_que_estende_acrescenta_parte_ferramentas_e_nota(self):
+        """O ponto "oraculo": um kit (o de PS1, com o emulador) põe uma parte na seção, as ferramentas dele no MCP e a nota."""
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "vvx_jogo_mcp.py"), "w") as f:
+                f.write("FERRAMENTAS = [{'name': 'rodar_jogo', 'description': 'x', 'inputSchema': {'type': 'object'}}]\n"
+                        "def ferramentas(argv):\n    return FERRAMENTAS\n"
+                        "def atender(nome, args, raiz):\n    return f'{nome} {args[\"quadros\"]} em {raiz}'\n")
+            sys.path.insert(0, d)
+            self.addCleanup(sys.path.remove, d)
+            estado = (dict(ext_oraculo._partes), list(ext_oraculo._mcp), list(ext_oraculo._notas))
+            self.addCleanup(lambda: (ext_oraculo._partes.clear(), ext_oraculo._partes.update(estado[0]),
+                                     ext_oraculo._mcp.__setitem__(slice(None), estado[1]),
+                                     ext_oraculo._notas.__setitem__(slice(None), estado[2])))
+            vistos = []
+            ext_oraculo.estender(parte="emulador", campos=("bios", "iso"), validar=lambda v, a: vistos.append(v),
+                                 mcp="vvx_jogo_mcp", pasta=d, nota="rodar_jogo(quadros): roda o jogo.",
+                                 nota_se=lambda task: bool(task.get("emulador")))
+            self.assertEqual(ext_oraculo.validar({"emulador": {"bios": "b.bin", "iso": "j.cue"}}, "v.json"),
+                             {"emulador": {"bios": "b.bin", "iso": "j.cue"}})
+            self.assertEqual(vistos, [{"bios": "b.bin", "iso": "j.cue"}])
+            srv_ = ext_oraculo.servidor({"emulador": True})
+            self.assertEqual(srv_["args"][-2:], ["--com", "vvx_jogo_mcp"])
+            self.assertIn(d, srv_["env"]["PYTHONPATH"].split(":"))
+            self.assertIn("rodar_jogo(quadros)", srv_["nota"])
+            self.assertNotIn("rodar_jogo", ext_oraculo.servidor({})["nota"])
+            argv = srv_["args"][4:]
+            self.assertEqual([f["name"] for f in oraculo_mcp.ferramentas(argv)], ["ghidra", "recomp", "rodar_jogo"])
+            r = oraculo_mcp.responder({"id": 1, "method": "tools/call", "params": {"name": "rodar_jogo", "arguments": {"quadros": 3}}}, "/job", argv)
+            self.assertEqual(r["result"]["content"][0]["text"], "rodar_jogo 3 em /job")
+
     def test_png_so_dentro_da_pasta_do_job(self):
         with self.assertRaises(ValueError):
             oraculo_mcp.destino_png("../fora.png", "/tmp/job")
@@ -293,10 +238,9 @@ class Ferramentas(unittest.TestCase):
                 with open(os.path.join(d, "vvbuilder.json"), "w") as f:
                     json.dump({"app": {"command": ["true"]}, "oraculo": o}, f)
                 return manifest.load(d)
-            self.assertEqual(carregar({"emulador": {"bios": "b.bin", "iso": "j.cue"}}).extras["oraculo"]["emulador"]["iso"], "j.cue")
             # "pasta": "" é a raiz do preparo, como no exemplo de vvpost/docs/vvbuilder-json.md (o DW3 caiu nele).
             self.assertEqual(carregar({"ghidra": {"preparo": "ghidra", "pasta": "", "projeto": "DW3"}}).extras["oraculo"]["ghidra"]["pasta"], "")
-            for ruim in ({}, {"ghidra": {"preparo": "ghidra"}}, {"emulador": {"bios": "/etc/x", "iso": "j"}}, {"outro": {}},
+            for ruim in ({}, {"ghidra": {"preparo": "ghidra"}}, {"emulador": {"bios": "b", "iso": "j"}}, {"outro": {}},
                          {"ghidra": {"preparo": "", "projeto": "DW3"}}):
                 with self.assertRaises(manifest.ManifestError):
                     carregar(ruim)

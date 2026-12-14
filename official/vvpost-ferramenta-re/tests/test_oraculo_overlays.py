@@ -15,7 +15,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 import test_oraculo  # noqa: E402
 from test_oraculo import executavel  # noqa: E402
 
-from vvbuilder_worker import manifest, oraculo_mcp, oraculo_recomp, oraculo_servico as servico  # noqa: E402
+from vvbuilder_worker import manifest  # noqa: E402
+from vvre import oraculo_mcp, oraculo_recomp, oraculo_servico as servico  # noqa: E402
 
 # O analyzeHeadless de mentira: anota a linha de comando e, com "varios", acrescenta a resposta de cada programa da pasta
 # do projeto que cobre o endereço (como o VVOraculo.java faz).
@@ -162,9 +163,9 @@ class Recomp(unittest.TestCase):
         t = r["texto"]
         self.assertIn("== f_CARDGAME_800A387C  (CARDGAME_0.c, linhas 3-8)", t)
         self.assertIn("chamada por (direto): f_CARDGAME_800A3900, f_MAIN_80012000", t)
-        self.assertIn("chamada por (dw3_call 0x800A387C): f_MAIN_80012000", t)
+        self.assertIn("chamada por (indireta, 0x800A387C): f_MAIN_80012000", t)
         self.assertIn("chama (direto): f_CNTY_SEL_80082448, f_MAIN_80012000", t)
-        self.assertIn("chama (dw3_call): 0x80090000", t)
+        self.assertIn("chama (indireta): 0x80090000", t)
         self.assertIn("ctx->r[2] = 1u;", t)
 
     def test_nome_segmento_e_sem_corpo(self):
@@ -178,7 +179,7 @@ class Recomp(unittest.TestCase):
         self.gerar()
         t = self.pedir("recomp", {"alvo": "0x80090000"})[1]["texto"]
         self.assertIn("nenhuma função gerada começa em 0x80090000", t)
-        self.assertIn("chamam o endereço por dw3_call: f_CARDGAME_800A387C", t)
+        self.assertIn("chamam o endereço por chamada indireta: f_CARDGAME_800A387C", t)
 
     def test_recusas(self):
         self.assertEqual(self.pedir("recomp", {"alvo": "0x800A387C"})[0], 400)  # sem oraculo.recomp
