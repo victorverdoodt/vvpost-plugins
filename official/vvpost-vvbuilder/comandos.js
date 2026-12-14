@@ -17,6 +17,25 @@ const erro = (message, code = 'BAD_PARAMS') => Object.assign(new Error(message),
  */
 const quem = (ctx) => (ctx && ctx.origin === 'central' ? 'central' : 'vvpost-cli')
 
+/**
+ * O brief da frente que a central abre (aprendizados do Claude Code, C10): objetivo, pronto quando, área de arquivos e o
+ * que não tocar, pelos argumentos ou como seções no texto. A frente não herda a conversa da central; o orquestrador
+ * recusa com 422 o brief da central sem as quatro partes e anexa a lista das frentes irmãs.
+ */
+const PARTES = [
+  ['objetivo', 'Objetivo', /^\s*(?:#{1,4}\s*|[-*]\s+)?\**\s*objetivo\b/im],
+  ['pronto', 'Pronto quando', /^\s*(?:#{1,4}\s*|[-*]\s+)?\**\s*(?:pronto|crit[ée]rio de pronto)\b/im],
+  ['area', 'Área de arquivos', /^\s*(?:#{1,4}\s*|[-*]\s+)?\**\s*(?:[áa]rea|arquivos)\b/im],
+  ['nao-tocar', 'Não tocar', /^\s*(?:#{1,4}\s*|[-*]\s+)?\**\s*(?:n[ãa]o tocar|n[ãa]o mexer|fora do escopo)\b/im]
+]
+
+function brief(texto, args) {
+  const secoes = PARTES.filter(([k]) => String(args[k] || '').trim()).map(([k, rotulo]) => `## ${rotulo}\n${String(args[k]).trim()}`)
+  const corpo = [texto, ...secoes].join('\n\n')
+  const faltam = PARTES.filter(([, , re]) => !re.test(corpo)).map(([k]) => k)
+  return { corpo, faltam }
+}
+
 const idDe = (args) => {
   const id = Number(args.id)
   if (!Number.isInteger(id) || id <= 0) throw erro('Informe o número da execução (vvpost vvbuilder jobs lista as execuções).')
@@ -217,16 +236,29 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
           return { text: `Conversa #${r && r.id} aberta em ${repo}: ${titulo}.`, conversa: r && r.id, repo }
         }
         const central = quem(ctx) === 'central'
+        const { corpo, faltam } = brief(texto, ctx.args)
+        if (central && faltam.length) {
+          throw erro(`A frente não herda a conversa: o pedido da central precisa de ${faltam.join(', ')} (argumentos ou seções no texto: objetivo, pronto quando, área de arquivos, o que não tocar).`)
+        }
         const r = await send(ctx, 'POST', '/api/jobs', {
           title: titulo,
-          issue: `${texto}\n\n${central ? 'Pedido pela central do VVPost.' : 'Pedido pela CLI do VVPost.'}`.slice(0, 20000),
+          issue: `${corpo}\n\n${central ? 'Pedido pela central do VVPost.' : 'Pedido pela CLI do VVPost.'}`.slice(0, 20000),
           repo,
           ...(central && { origem: 'central' })
         })
+        const irmas = (r && Array.isArray(r.irmas) && r.irmas) || []
+        const sobre = (r && Array.isArray(r.sobreposicoes) && r.sobreposicoes) || []
         return {
-          text: `Execução #${r && r.id} aberta em ${repo}: ${titulo}.\nO VVBuilder trabalha sobre os commits que já recebeu; commits novos vão pelo VVPost aberto no workspace.`,
+          text: [
+            `Execução #${r && r.id} aberta em ${repo}: ${titulo}.`,
+            ...(irmas.length ? [`Frentes irmãs abertas, listadas no pedido: ${irmas.map((f) => `#${f.id}`).join(', ')}.`] : []),
+            ...(sobre.length ? [`Área em comum: ${sobre.join('; ')}. Combine pela frente (vvbuilder_mensagem) ou espere uma terminar.`] : []),
+            'O VVBuilder trabalha sobre os commits que já recebeu; commits novos vão pelo VVPost aberto no workspace.'
+          ].join('\n'),
           id: r && r.id,
-          repo
+          repo,
+          ...(irmas.length && { irmas }),
+          ...(sobre.length && { sobreposicoes: sobre })
         }
       }
     },
