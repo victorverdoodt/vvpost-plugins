@@ -1,0 +1,226 @@
+#!/opt/openscad/bin/python
+"""vv-scad: o OpenSCAD sem tela, com saída em JSON para o agente e para os kits.
+
+Convenção (genérica, nada de domínio): o modelo anuncia o que tem por echo, e o vv-scad lê.
+
+    echo("vv:param", "largura", largura);        // parâmetro e o valor usado
+    echo("vv:parte", "base");                   // uma peça que a variável de partes desenha sozinha
+    echo("vv:ancora", "furo", [10, 0, 5]);      // um ponto 3D com nome (chamadas, cotas)
+
+Comandos (todos escrevem JSON no stdout; erro sai com o código 1 e {"erro", "dica"}):
+
+    vv-scad params  <modelo.scad> [-D k=v ...]
+    vv-scad exportar <modelo.scad> --saida <pasta> [--var parte] [--partes a,b] [--formato stl|3mf|off] [-D k=v ...]
+    vv-scad malha   <arquivo.stl> [...]
+    vv-scad vista   <modelo.scad> --saida <x.png> [--tamanho 1600,1200] [--camera ...] [--ortho] [--var parte --partes a] [-D k=v ...]
+
+-D segue o OpenSCAD: texto entre aspas duplas (-D 'modelo="50A"'), número e vetor como estão.
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+OPENSCAD = os.environ.get("VV_OPENSCAD", "openscad")
+ECHO = re.compile(r'^ECHO: (.*)$')
+
+
+class Falha(Exception):
+    def __init__(self, erro, dica=None, saida=None):
+        super().__init__(erro)
+        self.erro, self.dica, self.saida = erro, dica, saida
+
+
+def sha256(caminho):
+    h = hashlib.sha256()
+    with open(caminho, "rb") as f:
+        for bloco in iter(lambda: f.read(1 << 20), b""):
+            h.update(bloco)
+    return h.hexdigest()
+
+
+def valor_scad(texto):
+    """Um valor de echo do OpenSCAD (número, texto, vetor, booleano, undef) como JSON."""
+    t = re.sub(r'(?<![\w"])undef(?![\w"])', "null", texto)
+    try:
+        return json.loads("[" + t + "]")
+    except json.JSONDecodeError:
+        return None
+
+
+def openscad(args, cwd=None, xvfb=False):
+    cmd = [OPENSCAD] + args
+    if xvfb and not os.environ.get("DISPLAY"):
+        if shutil.which("xvfb-run"):
+            cmd = ["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24"] + cmd
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    avisos = [l.strip() for l in p.stderr.splitlines() if l.startswith(("WARNING", "DEPRECATED"))]
+    erros = [l.strip() for l in p.stderr.splitlines() if l.startswith("ERROR")]
+    if p.returncode != 0 or erros:
+        raise Falha(
+            erros[0] if erros else f"openscad saiu com {p.returncode}",
+            "veja a linha do erro no .scad; um -D com texto precisa de aspas duplas: -D 'nome=\"valor\"'",
+            p.stderr[-4000:],
+        )
+    return p, avisos
+
+
+def defs(lista):
+    out = []
+    for d in lista or []:
+        if "=" not in d:
+            raise Falha(f"-D sem '=': {d}", "use -D nome=valor")
+        out += ["-D", d]
+    return out
+
+
+def ler_echo(modelo, d):
+    with tempfile.TemporaryDirectory() as tmp:
+        arq = os.path.join(tmp, "saida.echo")
+        _, avisos = openscad(["-o", arq] + defs(d) + [os.path.abspath(modelo)])
+        linhas = open(arq, encoding="utf-8", errors="replace").read().splitlines() if os.path.exists(arq) else []
+    params, partes, ancoras, outros = {}, [], {}, []
+    for linha in linhas:
+        m = ECHO.match(linha)
+        if not m:
+            continue
+        v = valor_scad(m.group(1))
+        if not v or not isinstance(v[0], str) or not v[0].startswith("vv:"):
+            outros.append(m.group(1))
+            continue
+        tipo = v[0][3:]
+        if tipo == "param" and len(v) >= 3:
+            params[v[1]] = v[2]
+        elif tipo == "parte" and len(v) >= 2:
+            if v[1] not in partes:
+                partes.append(v[1])
+        elif tipo == "ancora" and len(v) >= 3:
+            p = v[2]
+            if not (isinstance(p, list) and len(p) == 3 and all(isinstance(c, (int, float)) for c in p)):
+                avisos.append(f"âncora {v[1]}: o ponto precisa ser [x, y, z], veio {p}")
+            else:
+                ancoras[v[1]] = p
+        else:
+            avisos.append(f"echo vv: desconhecido ou incompleto: {m.group(1)}")
+    return {"params": params, "partes": partes, "ancoras": ancoras, "echo": outros, "avisos": avisos}
+
+
+def literal(valor):
+    return json.dumps(valor) if isinstance(valor, str) else str(valor)
+
+
+def cmd_params(a):
+    return {"modelo": a.modelo, **ler_echo(a.modelo, a.D)}
+
+
+def escolher_partes(a, info):
+    if a.partes:
+        pedidas = [p for p in a.partes.split(",") if p]
+        faltam = [p for p in pedidas if info["partes"] and p not in info["partes"]]
+        if faltam:
+            raise Falha(f"parte que o modelo não anuncia: {', '.join(faltam)}", f"partes: {', '.join(info['partes'])}")
+        return pedidas
+    return info["partes"]
+
+
+def cmd_exportar(a):
+    info = ler_echo(a.modelo, a.D)
+    os.makedirs(a.saida, exist_ok=True)
+    partes = escolher_partes(a, info)
+    arquivos, avisos = [], list(info["avisos"])
+    alvos = [(p, ["-D", f"{a.var}={literal(p)}"]) for p in partes] or [(os.path.splitext(os.path.basename(a.modelo))[0], [])]
+    for nome, extra in alvos:
+        arq = os.path.join(a.saida, f"{nome}.{a.formato}")
+        _, av = openscad(["-o", os.path.abspath(arq)] + defs(a.D) + extra + [os.path.abspath(a.modelo)])
+        avisos += av
+        if not os.path.exists(arq) or os.path.getsize(arq) == 0:
+            raise Falha(f"a parte {nome} não gerou geometria", f"confira o if ({a.var} == \"{nome}\") no modelo")
+        arquivos.append({"parte": nome if partes else None, "arquivo": arq, "bytes": os.path.getsize(arq), "sha256": sha256(arq)})
+    return {"modelo": a.modelo, "params": info["params"], "ancoras": info["ancoras"], "arquivos": arquivos, "avisos": avisos}
+
+
+def cmd_malha(a):
+    import trimesh
+
+    out = []
+    for arq in a.arquivos:
+        m = trimesh.load(arq, force="mesh")
+        lo, hi = m.bounds.tolist() if m.bounds is not None else ([0, 0, 0], [0, 0, 0])
+        out.append({
+            "arquivo": arq,
+            "triangulos": int(len(m.faces)),
+            "fechada": bool(m.is_watertight),
+            "orientada": bool(m.is_winding_consistent),
+            "volume_mm3": round(float(m.volume), 3) if m.is_watertight else None,
+            "area_mm2": round(float(m.area), 3),
+            "envelope": {"min": [round(c, 4) for c in lo], "max": [round(c, 4) for c in hi], "tamanho": [round(h - l, 4) for l, h in zip(lo, hi)]},
+            "corpos": int(len(m.split(only_watertight=False))),
+        })
+    return {"malhas": out, "problemas": [f"{o['arquivo']}: malha aberta" for o in out if not o["fechada"]]}
+
+
+def cmd_vista(a):
+    extra = []
+    if a.partes:
+        partes = a.partes.split(",")
+        if len(partes) != 1:
+            raise Falha("a vista desenha uma parte ou o modelo inteiro", "passe --partes com um nome só, ou nenhum")
+        extra = ["-D", f"{a.var}={literal(partes[0])}"]
+    w, h = a.tamanho.split(",")
+    args = ["-o", os.path.abspath(a.saida), "--render", f"--imgsize={w},{h}", f"--colorscheme={a.cores}"]
+    args += [f"--camera={a.camera}"] if a.camera else ["--viewall", "--autocenter"]
+    if a.ortho:
+        args.append("--projection=ortho")
+    os.makedirs(os.path.dirname(os.path.abspath(a.saida)), exist_ok=True)
+    _, avisos = openscad(args + defs(a.D) + extra + [os.path.abspath(a.modelo)], xvfb=True)
+    if not os.path.exists(a.saida):
+        raise Falha("o OpenSCAD não gravou a imagem", "sem tela: confira o xvfb-run na imagem")
+    return {"modelo": a.modelo, "imagem": a.saida, "bytes": os.path.getsize(a.saida), "sha256": sha256(a.saida), "avisos": avisos}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="vv-scad", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def modelo(p):
+        p.add_argument("modelo")
+        p.add_argument("-D", action="append", metavar="k=v", help="variável do OpenSCAD")
+
+    p = sub.add_parser("params", help="parâmetros, partes e âncoras do modelo")
+    modelo(p)
+    p = sub.add_parser("exportar", help="uma malha por parte")
+    modelo(p)
+    p.add_argument("--saida", required=True)
+    p.add_argument("--var", default="parte", help="a variável que escolhe a parte (padrão: parte)")
+    p.add_argument("--partes", help="só estas, separadas por vírgula (padrão: as que o modelo anuncia)")
+    p.add_argument("--formato", default="stl", choices=["stl", "3mf", "off", "amf"])
+    p = sub.add_parser("malha", help="confere malhas: fechada, volume, envelope")
+    p.add_argument("arquivos", nargs="+")
+    p = sub.add_parser("vista", help="PNG do modelo ou de uma parte")
+    modelo(p)
+    p.add_argument("--saida", required=True)
+    p.add_argument("--var", default="parte")
+    p.add_argument("--partes")
+    p.add_argument("--tamanho", default="1600,1200")
+    p.add_argument("--camera", help="como no OpenSCAD: tx,ty,tz,rx,ry,rz,dist ou eye_x,...,center_z")
+    p.add_argument("--ortho", action="store_true")
+    p.add_argument("--cores", default="Tomorrow")
+    a = ap.parse_args(argv)
+    try:
+        out = {"params": cmd_params, "exportar": cmd_exportar, "malha": cmd_malha, "vista": cmd_vista}[a.cmd](a)
+    except Falha as f:
+        json.dump({"erro": f.erro, "dica": f.dica, "saida": f.saida}, sys.stdout, ensure_ascii=False, indent=2)
+        print()
+        return 1
+    json.dump(out, sys.stdout, ensure_ascii=False, indent=2)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
