@@ -1548,3 +1548,24 @@ test('chat.thread: resposta que é só emoji vira reação na mensagem respondid
     [6, '🎉', []]
   ])
 })
+
+test('central.inbox e vvbuilder_caixa: o que as frentes escreveram para a central, e a resposta pelo canal com responde', async () => {
+  const caixa = [
+    { id: 4, job_id: 12, job_titulo: 'Paginação', job_status: 'running', de: 'coder', tipo: 'pergunta', texto: 'Postgres ou SQLite?', estado: 'aberta', criado_em: '2026-12-14T10:00:00Z' },
+    { id: 9, job_id: 13, job_titulo: 'Login', job_status: 'running', de: 'planner', tipo: 'texto', texto: 'Plano pronto', estado: null, criado_em: '2026-12-14T10:05:00Z' }
+  ]
+  const c = ctx({ '/api/central/caixa': (url) => (assert.match(url, /desde=4/), caixa) }, 'central.inbox', { after: 4 })
+  const r = await plugin.pages.console.call(c)
+  assert.equal(r.cursor, 9)
+  assert.deepEqual(r.items.map((i) => [i.id, i.thread, i.question || false]), [['9', 'job:13', false]], 'a aberta já vista não volta')
+  assert.match(r.items[0].reply, /responde: 9/)
+
+  const lista = await plugin.commands.caixa.run({ ...ctx({ '/api/central/caixa': caixa }), args: {} })
+  assert.match(lista.text, /#12 Paginação · mensagem 4 de coder \(pergunta aberta\): Postgres ou SQLite\?/)
+  assert.equal(lista.itens[0].aberta, true)
+
+  const m = { ...ctx({ '/api/jobs/12/canal': { id: 20 } }), args: { id: 12, texto: 'Postgres', responde: 4 }, origin: 'central' }
+  const out = await plugin.commands.mensagem.run(m)
+  assert.deepEqual(m.pedidos[0].body, { texto: 'Postgres', para: 'todos', por: 'central', responde_a: 4 })
+  assert.match(out.text, /resposta à mensagem 4/)
+})

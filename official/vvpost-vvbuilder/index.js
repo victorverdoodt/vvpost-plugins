@@ -1503,8 +1503,30 @@ async function pergunta(ctx) {
   return { texto: perguntaDoPlanner(d.job), opcoes: opcoesDaPergunta(d.job) }
 }
 
+/**
+ * O que as frentes escreveram para a central do VVPost (method "central.inbox", orquestrador central_caixa.py): o VVPost
+ * pergunta de tempos em tempos com params.after (o maior id já visto) e acorda a central com cada item novo.
+ */
+async function centralInbox(ctx) {
+  const after = Math.max(0, Number((ctx.params || {}).after) || 0)
+  const itens = await json(ctx, `/api/central/caixa?desde=${after}`)
+  const novos = itens.filter((m) => m.id > after)
+  return {
+    cursor: itens.reduce((n, m) => Math.max(n, m.id), after),
+    items: novos.map((m) => ({
+      id: String(m.id),
+      from: `#${m.job_id} ${quem(m.de)}`.slice(0, 60),
+      text: String(m.texto || ''),
+      thread: 'job:' + m.job_id,
+      ...(m.tipo === 'pergunta' && { question: true }),
+      reply: `vvbuilder_mensagem { id: ${m.job_id}, responde: ${m.id}, texto }`
+    }))
+  }
+}
+
 const METODOS = {
   aoVivo,
+  'central.inbox': centralInbox,
   pergunta,
   explorer,
   destinos: destinosDaPagina,
