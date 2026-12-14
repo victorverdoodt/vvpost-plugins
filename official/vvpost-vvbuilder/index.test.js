@@ -719,6 +719,22 @@ test('chat.thread: a pergunta do Planner gravada como objeto ({text, asked, paco
   assert.doesNotMatch(html, /el\('pre', \{\}, \(j\.result && \(j\.result\.pergunta \|\| j\.result\.question\)\) \|\| ''\)/)
 })
 
+test('regressão: a pergunta do Planner e a resposta ficam na conversa depois de respondida', () => {
+  // Teste do zero no PC do Victor (14/12): depois de responder, o balão ficava em "Ninguém falou ainda.".
+  const events = [
+    { id: 7, at: '2026-12-14T14:41:00Z', step: 'plan', kind: 'step', text: 'plan: aguardando resposta à pergunta do Planner: Qual a regra? (a) x; (b) y' },
+    { id: 9, at: '2026-12-14T14:42:00Z', step: 'plan', kind: 'info', text: 'Resposta de vvpost: (b) y' },
+    { id: 12, at: '2026-12-14T14:43:00Z', step: 'plan', kind: 'step', text: 'plan: aguardando resposta à pergunta do Planner: E o fuso?' }
+  ]
+  const feitas = plugin.perguntasRespondidas(events, true)
+  assert.deepEqual(feitas.map((m) => [m.from, m.text]), [['Planner', 'Qual a regra? (a) x; (b) y'], ['Você', '(b) y']])
+  assert.equal(feitas[1].me, true)
+  assert.equal(feitas[1].replyTo, feitas[0].id)
+  // Sem pergunta aberta (o job seguiu), a última também fica no histórico.
+  assert.equal(plugin.perguntasRespondidas(events, false).length, 3)
+  assert.deepEqual(plugin.perguntasRespondidas(undefined, false), [])
+})
+
 test('pergunta do Planner: opções do texto corrido viram botões no balão e respondem com a opção', async () => {
   const texto = 'Decisão: este job parte de qual base? (a) integrar antes `vvbuilder/job-1` em `main`; (b) montar este job sobre `origin/vvbuilder/job-1` agora; ou (c) criar a API do zero sobre `main`.'
   const job = { id: 4, title: 'Etiquetas', status: 'awaiting_answer', repo: 'demo-api', result: { question: { text: texto, asked: 1, pacote: { pergunta: texto, opcoes: [] } } } }
@@ -727,6 +743,13 @@ test('pergunta do Planner: opções do texto corrido viram botões no balão e r
   // As do pacote (uma por linha) valem primeiro.
   assert.deepEqual(plugin.opcoesDaPergunta({ result: { question: { text: 'x', pacote: { opcoes: ['sim', 'não'] } } } }).map((o) => o.texto), ['sim', 'não'])
   assert.deepEqual(plugin.opcoesDaPergunta({ result: { question: 'Qual o nome?' } }), [])
+  // Regressão (teste do zero no PC do Victor, 14/12): a (b) que cita a (a) não vira dois botões.
+  const cita = { result: { question: 'Qual a regra de horário? (a) só formato válido; (b) a regra (a) e, além dela, não pode sobrepor outro compromisso; ou (c) nenhuma.' } }
+  assert.deepEqual(plugin.opcoesDaPergunta(cita), [
+    { letra: 'a', texto: 'só formato válido' },
+    { letra: 'b', texto: 'a regra (a) e, além dela, não pode sobrepor outro compromisso' },
+    { letra: 'c', texto: 'nenhuma' }
+  ])
   const respostas = { '/api/jobs/4': { job }, '/api/jobs/4/canal': [], '/api/jobs/4/answer': {} }
   const v = await plugin.pages.console.call(ctx(respostas, 'chat.thread', { id: 'job:4' }))
   assert.deepEqual(v.actions.filter((a) => a.id.startsWith('opcao-')).map((a) => a.id), ['opcao-a', 'opcao-b', 'opcao-c'])

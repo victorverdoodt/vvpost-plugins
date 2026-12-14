@@ -174,10 +174,37 @@ function opcoesDaPergunta(j) {
   const prontas = pacote && Array.isArray(pacote.opcoes) ? pacote.opcoes.map(String).filter(Boolean) : []
   if (prontas.length >= 2) return prontas.slice(0, 4).map((texto, i) => ({ letra: 'abcd'[i], texto }))
   const corrido = perguntaDoPlanner(j)
-  const achadas = [...corrido.matchAll(/\(([a-d])\)\s*([\s\S]*?)(?=\s*;?\s*(?:ou\s+)?\([a-d]\)|\s*$)/g)]
-    .map((m) => ({ letra: m[1], texto: m[2].replace(/[;.\s]+$/, '').trim() }))
+  // Só vale a marca da próxima letra, em ordem: "(b) a regra (a) e também..." cita a (a) dentro da (b) e não a parte.
+  const marcas = []
+  for (const m of corrido.matchAll(/\(([a-d])\)/g)) {
+    if (m[1] === 'abcd'[marcas.length]) marcas.push({ letra: m[1], de: m.index, ate: m.index + m[0].length })
+  }
+  const achadas = marcas
+    .map((m, i) => {
+      const fim = i + 1 < marcas.length ? marcas[i + 1].de : corrido.length
+      return { letra: m.letra, texto: corrido.slice(m.ate, fim).replace(/\s*;?\s*(?:ou\s*)?$/, '').replace(/[;.\s]+$/, '').trim() }
+    })
     .filter((o) => o.texto)
   return achadas.length >= 2 ? achadas.slice(0, 4) : []
+}
+/** As perguntas do Planner já respondidas e as respostas, pelos eventos do job (o orquestrador grava "plan: aguardando
+ * resposta à pergunta do Planner: …" e "Resposta de <quem>: …"). Com uma pergunta aberta, a última sem resposta fica de
+ * fora: ela entra como a pergunta aberta. */
+function perguntasRespondidas(events, aguardando) {
+  const PERGUNTA = 'plan: aguardando resposta à pergunta do Planner: '
+  const out = []
+  let pendente = null
+  for (const e of Array.isArray(events) ? events : []) {
+    const texto = String((e && e.text) || '')
+    if (texto.startsWith(PERGUNTA)) pendente = { id: 'planner-' + e.id, from: 'Planner', kind: 'pergunta', text: texto.slice(PERGUNTA.length), at: e.at }
+    else if (pendente && e.step === 'plan' && /^Resposta de [^:]{1,120}: /.test(texto)) {
+      const [, por, resposta] = /^Resposta de ([^:]{1,120}): ([\s\S]*)$/.exec(texto)
+      out.push(pendente, { id: 'resposta-' + e.id, from: por === 'vvpost' ? 'Você' : por, me: por === 'vvpost', text: resposta, at: e.at, replyTo: pendente.id })
+      pendente = null
+    }
+  }
+  if (pendente && !aguardando) out.push(pendente)
+  return out
 }
 const rotuloOpcao = (o) => {
   const t = `(${o.letra}) ${o.texto}`
@@ -1009,7 +1036,9 @@ async function conversaOuExecucao(ctx) {
       ...(citada && { quote: quem(citada.de) + ': ' + String(citada.texto || '').slice(0, 160) })
     }
   })
-  // A pergunta do Planner (aguarda resposta) não passa pelo canal: entra no fim, como pergunta aberta.
+  // As perguntas do Planner e as respostas não passam pelo canal: ficam como histórico pelos eventos do job (sem isso a
+  // conversa ficava vazia depois de responder), e a que espera resposta entra no fim, aberta.
+  messages.push(...perguntasRespondidas(d.events, j.status === 'awaiting_answer'))
   if (j.status === 'awaiting_answer') {
     messages.push({ id: 'pergunta-planner', from: 'Planner', kind: 'pergunta', text: perguntaDoPlanner(j) || 'O Planner fez uma pergunta.', open: true })
   }
@@ -1451,6 +1480,7 @@ module.exports = {
   aoVivo,
   pergunta,
   opcoesDaPergunta,
+  perguntasRespondidas,
   perguntaDoPlanner,
   explorer,
   destinos,
