@@ -1,6 +1,6 @@
-// Gerado por scripts/build-official-extractors.mjs do victorverdoodt/vvpost-community (VVPost 0.5.9-beta) a partir de
+// Gerado por scripts/build-official-extractors.mjs do victorverdoodt/vvpost-community (VVPost 0.5.22-beta) a partir de
 // packages/extractors (os arquivos de contratos). Não edite à mão.
-// ../vvpost-community/packages/core/src/docs/facts/shared.ts
+// packages/core/src/docs/facts/shared.ts
 /** A linha (a partir de 1) de um índice do texto. */
 let lastText = "";
 let breaks = [];
@@ -116,14 +116,14 @@ function withoutComments(text) {
 /** O nome do arquivo sem pasta e sem extensão. */
 const baseName = (file) => file.split("/").pop().replace(/\.[^.]+$/, "");
 
-// ../vvpost-community/packages/core/src/docs/code-http.ts
+// packages/core/src/docs/code-http.ts
 /** Caminho comparável: parâmetros como {}, sem barra no fim, sem query, minúsculas. */
 function normalizePath(path) {
 	const p = path.split("?")[0].replace(/\$\{[^}]*\}|\{[^}]*\}|<[^>]*>|:[A-Za-z_]\w*\??/g, "{}").replace(/\/{2,}/g, "/").replace(/\/$/, "").toLowerCase();
 	return p.startsWith("/") ? p || "/" : `/${p}`;
 }
 
-// ../vvpost-community/packages/core/src/docs/facts/access.ts
+// packages/core/src/docs/facts/access.ts
 function compileMarkers(markers, issues = []) {
 	const out = [];
 	for (const [i, marker] of (markers ?? []).entries()) try {
@@ -137,7 +137,7 @@ function compileMarkers(markers, issues = []) {
 	return out;
 }
 
-// ../vvpost-community/packages/extractors/src/statements.ts
+// packages/extractors/src/statements.ts
 /** A instrução a partir de `from`, até o `;` fora de parênteses, chaves e textos (a cadeia `.MapGet(...).RequireAuthorization()`). */
 function statementAt(text, from) {
 	let depth = 0;
@@ -165,7 +165,7 @@ function chainAfterCall(stmt, open) {
 	return "";
 }
 
-// ../vvpost-community/packages/extractors/src/api-versioning.ts
+// packages/extractors/src/api-versioning.ts
 /**
 * ASP.NET API Versioning (Asp.Versioning, antes Microsoft.AspNetCore.Mvc.Versioning): a rota com o segmento
 * `v{version:apiVersion}` atende cada versão que a ação declara, e o caminho que o cliente chama tem a versão concreta
@@ -312,7 +312,7 @@ function csharpApiVersions(text) {
 	};
 }
 
-// ../vvpost-community/packages/extractors/src/http-frameworks.ts
+// packages/extractors/src/http-frameworks.ts
 const lineAt$1 = (text, index) => text.slice(0, index).split("\n").length;
 const join = (...parts) => `/${parts.map((p) => p.replace(/^\/+|\/+$/g, "")).filter(Boolean).join("/")}`;
 /** O primeiro texto entre aspas de uma lista de argumentos: `'x'`, `"x"`, `{"x", "y"}` (o primeiro), `value = "x"`. */
@@ -809,7 +809,7 @@ function frameworkRoutes(file, text) {
 	return [];
 }
 
-// ../vvpost-community/packages/extractors/src/http.ts
+// packages/extractors/src/http.ts
 /**
 * As rotas HTTP que o código declara e as chamadas HTTP que ele faz para fora, lidas do texto, sem rodar nada: os fatos
 * `route` e `call`. Com eles, o lint diz onde o catálogo e o código divergiram (code-route-undocumented,
@@ -1138,7 +1138,7 @@ const httpSource = {
 	citation: (f) => f.kind === "route" || f.kind === "call" ? routeCitation(f.name) : void 0
 };
 
-// ../vvpost-community/packages/extractors/src/limits.ts
+// packages/extractors/src/limits.ts
 /**
 * Cache e limites. Dois fatos citáveis:
 *
@@ -1342,7 +1342,7 @@ function routeLimitsIn(text) {
 	};
 }
 
-// ../vvpost-community/packages/extractors/src/access.ts
+// packages/extractors/src/access.ts
 /**
 * Autenticação e acesso por rota, lidos do código: o esquema de autenticação (`auth`), os papéis (`role`) e o que cada
 * rota exige (`route-access`, com os marcadores do projeto em `facts.access`, que chegam pela config do extrator).
@@ -1767,7 +1767,7 @@ const routeAccessSource = {
 	}
 };
 
-// ../vvpost-community/packages/extractors/src/config.ts
+// packages/extractors/src/config.ts
 const SETTINGS$1 = /(^|\/)(appsettings[^/]*\.json|application[^/]*\.(properties|ya?ml)|\.env\.example)$/i;
 /**
 * Chaves de configuração que o código lê: .NET (`cfg["Smtp:Host"]`, `GetValue<bool>("X:Y")`, `GetSection`,
@@ -1884,7 +1884,7 @@ function jsonKeys(file, text) {
 	return out;
 }
 
-// ../vvpost-community/packages/extractors/src/database.ts
+// packages/extractors/src/database.ts
 const ENGINES = [
 	[
 		/\bUseNpgsql\b|\bnew\s+Pool\(|require\(['"]pg['"]\)|from\s+['"]pg['"]|postgres(?:ql)?:\/\/|jdbc:postgresql|psycopg|sql\.Open\(\s*"postgres"|provider\s*=\s*"postgresql"/,
@@ -1937,7 +1937,7 @@ const databaseSource = {
 	citation: (f) => citeByName("database", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/errors.ts
+// packages/extractors/src/errors.ts
 /** Um código de erro próprio: maiúsculas com sublinhado (`HORARIO_OCUPADO`, `E_AUTH_01`). */
 const CODE_NAME = `[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+`;
 /**
@@ -1982,7 +1982,7 @@ const errorsSource = {
 	citation: (f) => citeByName("error", f.name)
 };
 
-// ../vvpost-community/packages/core/src/docs/facts/infra.ts
+// packages/core/src/docs/facts/infra.ts
 const ROLES = [
 	[
 		/^(AWS::Serverless::Function|AWS::Lambda::Function|aws_lambda_function)$/,
@@ -2219,7 +2219,7 @@ function infraRole(type, image) {
 	} : null;
 }
 
-// ../vvpost-community/packages/extractors/src/infra.ts
+// packages/extractors/src/infra.ts
 /**
 * A infraestrutura como código: os recursos do Terraform (`resource "aws_sqs_queue" "pedidos"`, pelo endereço
 * `aws_sqs_queue.pedidos`) e dos templates do CloudFormation, do SAM e do `serverless.template` (o id lógico,
@@ -2389,7 +2389,7 @@ const infraSource = {
 	citation: (f) => citeByName("infra", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/observability.ts
+// packages/extractors/src/observability.ts
 /**
 * Observabilidade como fatos citáveis (a página `type: runbook` cita `metric:pedidos_criados_total`, `alert:FilaParada`):
 *
@@ -2399,8 +2399,184 @@ const infraSource = {
 *   (`[LoggerMessage(EventId = 3, ...)]`);
 * - da configuração: as regras de alerta do Prometheus (`groups[].rules[].alert`, também no PrometheusRule do
 *   Kubernetes), os dashboards do Grafana versionados em JSON (com as métricas que os painéis consultam) e os SLOs
-*   (OpenSLO `kind: SLO`, Sloth).
+*   (OpenSLO `kind: SLO`, Sloth);
+* - os sinais do VVCloud (`alert:vvcloud.route_latency`...): o app que roda no VVCloud (o `vvcloud_app` do Terraform,
+*   ou o código que lê a configuração do cofre dele, `AddVVCloud` e `VVCLOUD_CONFIG_FILE`) é vigiado pelas regras fixas
+*   da plataforma (sonda, memória, CPU, rotas pelo OpenTelemetry, Postgres, incidentes, erros de log, guarda do deploy),
+*   com o limite padrão ou o `VVCLOUD_TELEMETRY_*` escrito no mesmo arquivo e onde ver ao vivo (ferramenta do MCP do
+*   VVCloud e evento do webhook).
 */
+/** A métrica do OpenTelemetry que o VVCloud lê no VictoriaMetrics para o p95 e os 5xx de cada rota. */
+const VVCLOUD_ROUTE_METRIC = "http_server_request_duration_seconds";
+/** Os limites padrão do VVCloud (README do victorverdoodt/vvcloud, seção Incidentes e webhooks). */
+const VVCLOUD_DEFAULTS = {
+	SLOW_MS: "2000",
+	MEMORY: "0.9",
+	CPU: "0.9",
+	CONNECTIONS: "0.8",
+	LOCKS: "5",
+	LONG_QUERY_S: "300",
+	SLOW_QUERY_MS: "500",
+	SLOW_QUERY_CALLS: "10",
+	ROUTE_P95_MS: "1000",
+	ROUTE_MIN_REQUESTS: "20",
+	ROUTE_ERRORS: "0.05",
+	DEPLOY_GUARD_MIN: "15"
+};
+const VVCLOUD_SIGNALS = [
+	{
+		id: "health",
+		what: "sonda pública GET /health (ou /) com 5xx ou sem resposta em 10 s",
+		opens: "3 leituras",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true
+	},
+	{
+		id: "latency",
+		what: "mediana das últimas 5 respostas da sonda acima de {SLOW_MS} ms",
+		opens: "2 leituras",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true
+	},
+	{
+		id: "memory",
+		what: "contêiner com {MEMORY%} do limite de memória",
+		opens: "10 min",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true
+	},
+	{
+		id: "cpu",
+		what: "contêiner com {CPU%} do limite de CPU",
+		opens: "10 min",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true
+	},
+	{
+		id: "route_latency",
+		what: "p95 de uma rota acima de {ROUTE_P95_MS} ms em 15 min, com {ROUTE_MIN_REQUESTS} requisições ou mais (OpenTelemetry)",
+		opens: "3 leituras",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true,
+		metric: true
+	},
+	{
+		id: "route_errors",
+		what: "rota com {ROUTE_ERRORS%} das respostas em 5xx (5 ou mais) em 15 min (OpenTelemetry)",
+		opens: "3 leituras",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true,
+		metric: true
+	},
+	{
+		id: "connections",
+		what: "Postgres com {CONNECTIONS%} do max_connections",
+		opens: "2 leituras",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true,
+		postgres: true
+	},
+	{
+		id: "locks",
+		what: "{LOCKS} sessões do Postgres esperando bloqueio",
+		opens: "2 leituras",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true,
+		postgres: true
+	},
+	{
+		id: "long_query",
+		what: "consulta ativa há mais de {LONG_QUERY_S} s",
+		opens: "1 leitura",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true,
+		postgres: true
+	},
+	{
+		id: "slow_query",
+		what: "consulta com média acima de {SLOW_QUERY_MS} ms em {SLOW_QUERY_CALLS} execuções ou mais nos últimos 15 min (pg_stat_statements)",
+		opens: "2 leituras",
+		mcp: "telemetry_alerts",
+		webhook: "telemetry.alert",
+		telemetry: true,
+		postgres: true
+	},
+	{
+		id: "incident",
+		what: "tarefa que falhou com a imagem no ar, ou réplicas faltando",
+		mcp: "incidents",
+		webhook: "incident.opened"
+	},
+	{
+		id: "log_error",
+		what: "assinatura nova de erro no log do serviço (e os erros do front e do app que a API repassa)",
+		mcp: "log_errors",
+		webhook: "log.error"
+	},
+	{
+		id: "deploy_guard",
+		what: "deploy num ambiente protegido em observação por {DEPLOY_GUARD_MIN} min: volta sozinho se a telemetria piorar",
+		mcp: "deploy",
+		webhook: "deploy.rolled_back"
+	}
+];
+/** Os limites escritos no arquivo (o `extra_env` do Terraform, o .env da pilha): `VVCLOUD_TELEMETRY_ROUTE_P95_MS = "800"`. */
+function vvcloudLimits(text) {
+	const out = { ...VVCLOUD_DEFAULTS };
+	for (const m of text.matchAll(/\bVVCLOUD_(?:TELEMETRY_(\w+?)|(DEPLOY_GUARD_MIN))['"]?\s*[=:]\s*['"]?(\d+(?:\.\d+)?)\b/g)) out[m[1] ?? m[2]] = m[3];
+	return out;
+}
+const fill = (what, limits) => what.replace(/\{(\w+?)(%?)\}/g, (_all, name, pct) => {
+	const v = limits[name] ?? "?";
+	return pct ? `${Math.round(Number(v) * 1e3) / 10}%` : v;
+});
+/**
+* Os sinais do VVCloud para o app ligado a ele neste arquivo, na linha da ligação. Sem Postgres, ficam de fora os
+* sinais do banco; com `VVCLOUD_TELEMETRY_INTERVAL_S = 0` escrito no arquivo, os da telemetria.
+*/
+function vvcloudSignals(file, text, index, postgres) {
+	const limits = vvcloudLimits(text);
+	const telemetry = limits["INTERVAL_S"] !== "0";
+	const line = lineOf$1(text, index);
+	return VVCLOUD_SIGNALS.filter((s) => (postgres || !s.postgres) && (telemetry || !s.telemetry)).map((s) => ({
+		kind: "alert",
+		name: `vvcloud.${s.id}`,
+		file,
+		line,
+		detail: [
+			"VVCloud",
+			fill(s.what, limits),
+			s.opens && `abre com ${s.opens}`,
+			`MCP ${s.mcp}`,
+			`webhook ${s.webhook}`
+		].filter(Boolean).join(" · "),
+		...s.metric && { links: [{
+			rel: "metric",
+			to: `metric:${"http_server_request_duration_seconds"}`
+		}] }
+	}));
+}
+/** O `resource "vvcloud_app"` do Terraform: o app com o banco quando o template ou o `database` diz Postgres. */
+function vvcloudTerraform(file, text) {
+	const m = /^[ \t]*resource\s+"vvcloud_app"\s+"[\w-]+"\s*\{/m.exec(text);
+	if (!m) return [];
+	const body = text.slice(m.index + m[0].length, m.index + m[0].length + 2e3).split(/^\}/m)[0];
+	const template = /^[ \t]*template\s*=\s*"([^"]*)"/m.exec(body)?.[1];
+	const database = /^[ \t]*database\s*=\s*("?)([^"\n]*)\1/m.exec(body)?.[2]?.trim();
+	const postgres = /postgres/i.test(template ?? "") || !!database && !/^(none|false|null|"")$/i.test(database);
+	return vvcloudSignals(file, text, m.index, postgres);
+}
+/** O código que lê a configuração do cofre do VVCloud: o app roda nele. */
+const VVCLOUD_CODE = /\bAddVVCloud\s*\(|\bVVCLOUD_(?:CONFIG_FILE|VAULT_ADDR)\b/;
 const METRIC_TYPES = "Counter|UpDownCounter|Histogram|Gauge|ObservableCounter|ObservableGauge|ObservableUpDownCounter";
 function codeFacts(file, raw) {
 	const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
@@ -2444,6 +2620,8 @@ function codeFacts(file, raw) {
 		add("log-event", /EventName\s*=\s*"([^"]+)"/.exec(args)?.[1] ?? m[2], m.index ?? 0, [id && `EventId ${id[1] ?? id[2]}`, level].filter(Boolean).join(" · "));
 	}
 	for (const m of text.matchAll(/\bLoggerMessage\.Define(?:<[^>(]*>)?\(\s*LogLevel\.(\w+)\s*,\s*new\s+EventId\(\s*(\d+)\s*(?:,\s*"([^"]+)")?/g)) add("log-event", m[3] ?? `EventId ${m[2]}`, m.index ?? 0, `EventId ${m[2]} · ${m[1]}`);
+	const vv = /\bAddVVCloud\s*\(\s*this\b/.test(text) ? null : VVCLOUD_CODE.exec(text);
+	if (vv) out.push(...vvcloudSignals(file, text, vv.index, /\b(?:UseNpgsql|Npgsql|postgres(?:ql)?:\/\/|psycopg|asyncpg|pgx|node-postgres|from 'pg'|require\('pg'\)|org\.postgresql)/i.test(text)));
 	return out;
 }
 /** As regras de alerta do Prometheus num YAML (o arquivo de regras ou o PrometheusRule). */
@@ -2544,6 +2722,7 @@ function dashboard(file, text) {
 /** O dashboard versionado: um .json numa pasta de dashboards ou do Grafana. */
 const DASHBOARD_FILE = /(^|\/)(dashboards?|grafana)\/(?:[^/]+\/)*[^/]+\.json$|\.dashboard\.json$/i;
 const YAML$1 = /\.ya?ml$/i;
+const TERRAFORM = /\.tf$/i;
 const observabilitySource = {
 	id: "observability",
 	kinds: [
@@ -2554,11 +2733,12 @@ const observabilitySource = {
 		"dashboard",
 		"slo"
 	],
-	matches: (file) => CODE$1.test(file) || YAML$1.test(file) || DASHBOARD_FILE.test(file),
+	matches: (file) => CODE$1.test(file) || YAML$1.test(file) || TERRAFORM.test(file) || DASHBOARD_FILE.test(file),
 	facts(file, text) {
 		if (DASHBOARD_FILE.test(file)) return dashboard(file, text);
+		if (TERRAFORM.test(file)) return /vvcloud_app/.test(text) ? vvcloudTerraform(file, text) : [];
 		if (YAML$1.test(file)) return [.../\balert\s*:/.test(text) ? alerts(file, text) : [], .../\bslos?\b|kind\s*:\s*SLO/.test(text) ? slos(file, text) : []];
-		if (!/Meter|meter|Counter|Histogram|Gauge|Activity|[tT]racer|Span|LoggerMessage|Timed|Counted|prometheus/.test(text)) return [];
+		if (!/Meter|meter|Counter|Histogram|Gauge|Activity|[tT]racer|Span|LoggerMessage|Timed|Counted|prometheus|VVCloud|VVCLOUD_/.test(text)) return [];
 		return codeFacts(file, text);
 	},
 	renameable: [
@@ -2572,7 +2752,7 @@ const observabilitySource = {
 	citation: (f) => citeByName(f.kind, f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/ecosystems.ts
+// packages/extractors/src/ecosystems.ts
 /**
 * O extrator oficial que lê um arquivo: cada arquivo cai em um só, para que a união dos oficiais dê os mesmos fatos que
 * todas as fontes juntas (test/official-extractors.test.ts). A configuração vai com a linguagem que a lê (appsettings
@@ -2593,7 +2773,7 @@ function ecosystemOf(file) {
 	if (/\.(sql|prisma|proto|graphqls?|gql)$/.test(f) || ENV_FILE.test(f)) return "contratos";
 }
 
-// ../vvpost-community/packages/extractors/src/flags.ts
+// packages/extractors/src/flags.ts
 /**
 * Feature flags. Dois fatos: a flag que o código lê (`flag`, citável: `flag:Atividade`) e o valor dela num ambiente
 * (`flag-value`, `Atividade@Production`, interno: o {{> flags}} monta a coluna de cada ambiente e o lint
@@ -2798,7 +2978,7 @@ const flagsSource = {
 	citation: (f) => f.kind === "flag" ? citeByName("flag", f.name) : void 0
 };
 
-// ../vvpost-community/packages/extractors/src/graphql.ts
+// packages/extractors/src/graphql.ts
 /**
 * Operações GraphQL do schema em SDL (`schema.graphql`, `*.graphqls`, `*.gql`): cada campo de `type Query`,
 * `type Mutation` e `type Subscription` (e dos `extend type`) é uma operação `query produtos`, `mutation criarPedido`.
@@ -2864,7 +3044,7 @@ const graphqlSource = {
 	citation: (f) => citeByName("operation", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/integrations.ts
+// packages/extractors/src/integrations.ts
 const SDKS = [
 	{
 		name: "s3",
@@ -3105,7 +3285,7 @@ const integrationsSource = {
 	citation: (f) => citeByName("integration", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/jobs.ts
+// packages/extractors/src/jobs.ts
 /**
 * Jobs em segundo plano e agendados: .NET (`BackgroundService`, `IHostedService`, Quartz `IJob`, Hangfire
 * `RecurringJob.AddOrUpdate`), Spring (`@Scheduled`), Agenda (`agenda.define`), Bree (`{ name, cron }`), Sidekiq e ActiveJob, APScheduler (`add_job`,
@@ -3190,7 +3370,7 @@ const jobsSource = {
 	citation: (f) => citeByName("job", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/kubernetes.ts
+// packages/extractors/src/kubernetes.ts
 /**
 * Kubernetes e Helm como infraestrutura: cada objeto de um manifesto (Deployment, StatefulSet, DaemonSet, Service,
 * Ingress, CronJob, Job, HorizontalPodAutoscaler, ConfigMap...) vira um fato `infra` pelo `Tipo/nome`
@@ -3332,7 +3512,7 @@ const kubernetesSource = {
 	citation: (f) => citeByName("infra", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/message-schemas.ts
+// packages/extractors/src/message-schemas.ts
 /**
 * A declaração dos tipos de mensagem que passam pelos canais (a classe, o record, a interface, o dataclass), lida do
 * código para o `{{> events}}` e o AsyncAPI. Os nomes pedidos chegam pela config do extrator (`config.messages`).
@@ -3450,7 +3630,165 @@ const messageSchemaSource = {
 	}
 };
 
-// ../vvpost-community/packages/extractors/src/messaging.ts
+// packages/extractors/src/outbox.ts
+/**
+* O outbox em tabela (transactional outbox): o código grava o evento numa tabela na mesma transação do dado, e um
+* worker lê a tabela e despacha para o barramento. Nenhuma das duas pontas aparece como publicação ou fila: a gravação
+* é um `Add`/`save`/`INSERT` e o worker é um `Where`/`find`/`SELECT`. Aqui as duas viram o canal do outbox:
+*
+* - quem grava publica no outbox (`publish` com o nome da tabela, do DbSet ou do repositório, e a tecnologia `outbox`),
+*   com o tipo do evento gravado (`nameof(X)`, `typeof(X).Name`, `Type = "pedido.criado"`, `new X(...)` no argumento,
+*   a coluna `type` do `INSERT`) como mensagem publicada nele;
+* - o worker que lê a tabela e publica alguma coisa consome o outbox (`queue` com o nome da tabela, consumida pela
+*   classe dele).
+*
+* Os nomes das duas pontas nem sempre são iguais (`OutboxMessages` no `Add` e `Set<OutboxMessage>()` no worker,
+* `outboxRepository`): o modelo dos canais (core/docs/facts/channels.ts) junta os nomes com `outbox` que um contém o outro.
+*/
+const NOT_EVENT = /^(Outbox\w*|\w*Outbox|Uri|Url|Guid|DateTime|DateTimeOffset|Date|Dictionary|List|Object|String|JsonSerializerOptions|Timestamp|Instant|UUID|Map|HashMap|Array|Buffer|Error|Exception)$/;
+/** O texto do argumento da chamada que abre em `open` (o índice do `(`), com os parênteses equilibrados; até 1.500 caracteres. */
+function argsAt(text, open) {
+	let depth = 0;
+	const end = Math.min(text.length, open + 1500);
+	for (let i = open; i < end; i++) {
+		const c = text[i];
+		if (c === "(") depth++;
+		else if (c === ")" && --depth === 0) return text.slice(open + 1, i);
+	}
+	return text.slice(open + 1, end);
+}
+/** O tipo do evento gravado no outbox, pelo que o argumento diz. */
+function outboxEventType(args) {
+	const nameOf = /\bnameof\(\s*(?:[\w.]+\.)?([A-Z]\w*)\s*\)/.exec(args) ?? /\btypeof\(\s*(?:[\w.]+\.)?([A-Z]\w*)\s*\)\s*\.\s*(?:Name|FullName|AssemblyQualifiedName)\b/.exec(args);
+	if (nameOf) return nameOf[1];
+	const field = /\b(?:[eE]vent_?[tT]ype|[tT]ipo_?[eE]vento|[tT]ipo[A-Z]?\w*|[tT]ype|[mM]essage_?[tT]ype|[eE]vento|[eE]vent_?[nN]ame|[tT]opic|[tT]opico)\s*[:=]\s*(?:"|'|`)([\w.:/-]+)(?:"|'|`)/.exec(args);
+	if (field) return field[1];
+	for (const m of args.matchAll(/\bnew\s+([A-Z]\w*)\s*(?:<[^>()]*>)?\s*[({]/g)) if (!NOT_EVENT.test(m[1])) return m[1];
+	for (const m of args.matchAll(/(?:^|[\s,(])([A-Z][a-z]\w*)\s*\(/g)) if (!NOT_EVENT.test(m[1]) && /[a-z][A-Z]/.test(m[1])) return m[1];
+	for (const m of args.matchAll(/(?:"|')([A-Z][a-z]+(?:[A-Z][a-z0-9]*)+|[a-z][a-z0-9]*(?:[._:][a-z0-9]+)+)(?:"|')/g)) return m[1];
+}
+/**
+* O argumento é só a variável (`_outbox.Add(evento)`, `outbox.save(msg)`): o tipo vem da declaração dela antes, no
+* mesmo trecho (`var evento = new PedidoCriado(...)`; `var msg = new OutboxMessage(nameof(PedidoPago), ...)`).
+*/
+function declaredType(text, index, args) {
+	const name = /^\s*(?:@|\$)?([A-Za-z_]\w*)\s*(?:,|$)/.exec(args)?.[1];
+	if (!name) return void 0;
+	const decl = [...text.slice(Math.max(0, index - 2e3), index).matchAll(new RegExp(String.raw`\b${name}\s*(?::\s*[\w<>.]+\s*)?=\s*(?:new\s+|await\s+)?([A-Z]\w*)\s*(?:<[^>()]*>)?\s*([({])`, "g"))].at(-1);
+	if (!decl) return void 0;
+	if (!NOT_EVENT.test(decl[1])) return decl[1];
+	const open = Math.max(0, index - 2e3) + (decl.index ?? 0) + decl[0].length - 1;
+	return decl[2] === "(" ? outboxEventType(argsAt(text, open)) : outboxEventType(text.slice(open, open + 800).split(/}\s*;|\n\s*\n/)[0]);
+}
+const WRITES = [
+	{
+		re: /\.\s*(\w*Outbox\w*)\s*\.\s*(?:Add|AddAsync|AddRange|AddRangeAsync|Attach)\s*\(/g,
+		name: (m) => m[1]
+	},
+	{
+		re: /\bSet\s*<\s*(\w*Outbox\w*)\s*>\s*\(\s*\)\s*\.\s*(?:Add|AddAsync|AddRange|AddRangeAsync)\s*\(/g,
+		name: (m) => m[1]
+	},
+	{
+		re: /\b(_?\w*[oO]utbox\w*)\s*(?:\.\s*objects)?\s*\.\s*(?:save|saveAll|saveAndFlush|persist|add|insert|insertOne|insertMany|create|createMany|Add|AddAsync|Insert|InsertAsync|Save|SaveAsync|Store|StoreAsync|Enqueue|EnqueueAsync|Append|AppendAsync)\s*\(/g,
+		name: (m) => m[1]
+	},
+	{
+		re: /\.\s*(?:add|Add|persist)\s*\(\s*(?:new\s+)?(\w*Outbox\w*)\s*\(/g,
+		name: (m) => m[1]
+	}
+];
+/** As gravações no outbox de um arquivo de código. */
+function outboxWrites(text) {
+	if (!/outbox/i.test(text)) return [];
+	const out = [];
+	for (const w of WRITES) for (const m of text.matchAll(w.re)) {
+		const outbox = w.name(m).replace(/^_+/, "");
+		if (/^(I?Outbox\w*(Service|Publisher|Dispatcher|Processor|Relay|Worker|Job|Options))$/.test(outbox)) continue;
+		const args = argsAt(text, (m.index ?? 0) + m[0].length - 1);
+		out.push({
+			outbox,
+			type: outboxEventType(args) ?? declaredType(text, m.index ?? 0, args),
+			index: m.index ?? 0
+		});
+	}
+	for (const m of text.matchAll(/\bINSERT\s+INTO\s+[`"[]?(?:\w+[`"\]]?\.[`"[]?)?(\w*outbox\w*)[`"\]]?/gi)) {
+		const rest = text.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 600).replace(/["'`]\s*\+\s*@?["'`]/g, " ");
+		const sql = /^\s*\(([^)]*)\)\s*VALUES\s*\(([^)]*)\)/i.exec(rest);
+		const cols = sql ? sql[1].split(",").map((c) => c.trim().replace(/[`"[\]]/g, "")) : [];
+		const vals = sql ? sql[2].split(",").map((v) => v.trim()) : [];
+		const at = cols.findIndex((c) => /^(event_?type|type|tipo(_evento)?|message_?type|event_?name)$/i.test(c));
+		const literal = at >= 0 ? /^'([^']+)'$/.exec(vals[at] ?? "")?.[1] : void 0;
+		out.push({
+			outbox: m[1],
+			...literal && { type: literal },
+			index: m.index ?? 0
+		});
+	}
+	return out.sort((a, b) => a.index - b.index);
+}
+const READS = [
+	{
+		re: /\.\s*(\w*Outbox\w*)\s*\.\s*(?:Where|OrderBy|OrderByDescending|AsQueryable|AsNoTracking|Take|FirstOrDefaultAsync|ToListAsync|ToList|FromSql\w*)\b/g,
+		name: (m) => m[1]
+	},
+	{
+		re: /\bSet\s*<\s*(\w*Outbox\w*)\s*>\s*\(\s*\)\s*\.\s*(?:Where|OrderBy|AsQueryable|Take|FirstOrDefaultAsync|ToListAsync|FromSql\w*)\b/g,
+		name: (m) => m[1]
+	},
+	{
+		re: /\b(_?\w*[oO]utbox\w*)\s*(?:\.\s*objects)?\s*\.\s*(?:find\w*|get\w*|fetch\w*|list\w*|filter|select\w*|query\w*|Find\w*|Get\w*|Fetch\w*|List\w*|Query\w*|Dequeue\w*|dequeue\w*|claim\w*|Claim\w*|lock\w*|Lock\w*|poll\w*|Poll\w*)\s*\(/g,
+		name: (m) => m[1]
+	},
+	{
+		re: /\bquery\s*\(\s*(\w*Outbox\w*)\s*\)/g,
+		name: (m) => m[1]
+	},
+	{
+		re: /\bFROM\s+[`"[]?(?:\w+[`"\]]?\.[`"[]?)?(\w*outbox\w*)\b/gi,
+		name: (m) => m[1]
+	}
+];
+/** Quem despacha: publica, envia ou produz em algum lugar (o barramento, a fila, o tópico, o webhook). */
+const DISPATCHES = /\.\s*(?:Publish|Send|Produce|Dispatch|Emit|publish|send|produce|dispatch|emit|basic_publish|sendToQueue|send_message|convertAndSend|Enfileirar|Publicar|Enviar)\w*\s*(?:<[^>()]*>)?\s*\(/;
+/** O worker que lê o outbox e despacha: o arquivo tem a leitura e uma publicação. */
+function outboxRelays(file, text) {
+	if (!/outbox/i.test(text) || !DISPATCHES.test(text)) return [];
+	const out = [];
+	const base = file.split("/").pop().replace(/\.\w+$/, "");
+	for (const r of READS) for (const m of text.matchAll(r.re)) {
+		const before = text.slice(0, m.index ?? 0);
+		const cls = [...before.matchAll(/\b(?:class|object|struct)\s+([A-Z]\w*)/g)].at(-1)?.[1];
+		const fn = [...before.matchAll(/\b(?:def|function|func)\s+(\w+)/g)].at(-1)?.[1];
+		out.push({
+			outbox: r.name(m).replace(/^_+/, ""),
+			by: cls ?? fn ?? base,
+			index: m.index ?? 0
+		});
+	}
+	return out;
+}
+/** O fato da gravação e o do evento gravado, como o messaging devolve os outros produtores. */
+function outboxWriteFacts(file, text) {
+	return outboxWrites(text).flatMap((w) => {
+		const line = lineOf$1(text, w.index);
+		return [{
+			kind: "publish",
+			name: w.outbox,
+			file,
+			line,
+			detail: w.type ? `outbox, mensagem ${w.type}` : "outbox"
+		}, ...w.type ? [{
+			kind: "message",
+			name: w.type,
+			file,
+			line,
+			detail: `publicada em ${w.outbox}`
+		}] : []];
+	});
+}
+
+// packages/extractors/src/messaging.ts
 const NOT_MESSAGE = /^(Uri|Url|URL|Dictionary|List|HashSet|Set|Map|Array|Object|TimeSpan|DateTime|DateTimeOffset|Date|Guid|Message|Message\w*Builder|ProducerRecord|Buffer|Promise|Error|Exception|CancellationToken\w*|JsonSerializerOptions|StringContent|MemoryStream|KeyValuePair|Headers?|MessageAttributeValue|PublishRequest|SendMessageRequest|PutEventsRequest\w*|\w*Command|\w*Options|\w*Request)$/;
 /** O primeiro `new Tipo(` (ou `new Tipo {`) da instrução, a partir de `from`: o tipo da mensagem publicada. */
 function newTypeAfter(text, from) {
@@ -3578,7 +3916,14 @@ const PRODUCERS = [
 		tech: "Celery"
 	},
 	{
-		re: /\b(?:redis|nats|nc|js|pubsub|publisher|_?redis\w*|_?nats\w*)\.[pP]ublish(?:Async)?\(\s*['"]([\w.:*>-]+)['"]/g,
+		re: /\b_?\w*(?:[cC]ap\w*|[pP]ublisher|[bB]us)\.Publish(?:Async)?\s*(?:<[^>()]*>)?\(\s*(?:name:\s*)?"([^"]+)"/g,
+		dest: (m) => m[1],
+		tech: "CAP",
+		files: DOTNET,
+		when: ["ICapPublisher"]
+	},
+	{
+		re: /\b(?:redis|nc|js|pubsub|publisher|_?redis\w*|_?nats\w*)\.[pP]ublish(?:Async)?\(\s*['"]([\w.:*>-]+)['"]/g,
 		dest: (m) => m[1],
 		tech: "pub/sub"
 	}
@@ -3610,7 +3955,7 @@ const messagingSource = {
 	],
 	matches: (file) => CODE$1.test(file),
 	facts(file, raw) {
-		if (!/[pP]ubli|[sS]end|[pP]roduc|[eE]nfileir|[eE]nqueue|[wW]ebhook|[eE]vent|[cC]onsumer|[hH]andler|_task|[dD]ispatch|[eE]mit/.test(raw)) return [];
+		if (!/[oO]utbox|[pP]ubli|[sS]end|[pP]roduc|[eE]nfileir|[eE]nqueue|[wW]ebhook|[eE]vent|[cC]onsumer|[hH]andler|_task|[dD]ispatch|[eE]mit/.test(raw)) return [];
 		const text = C_LIKE.test(file) ? withoutComments(raw) : raw;
 		const out = [];
 		const seen = /* @__PURE__ */ new Set();
@@ -3639,6 +3984,7 @@ const messagingSource = {
 				});
 			}
 		}
+		for (const f of outboxWriteFacts(file, text)) push(out, seen, f);
 		for (const m of text.matchAll(/(?:\bnew\s+Queue|@InjectQueue)\(\s*['"]([^'"]+)['"]/g)) if (/\.add(?:Bulk)?\(/.test(text)) push(out, seen, {
 			kind: "publish",
 			name: m[1],
@@ -3687,7 +4033,7 @@ const messagingSource = {
 	citation: (f) => citeByName(f.kind, f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/migrations.ts
+// packages/extractors/src/migrations.ts
 const MIGRATION_FILE = new RegExp(`\\.(${MIGRATION_EXTENSIONS.join("|")})$`, "i");
 /**
 * Migrations: um fato por arquivo de migration (EF Core, Alembic, Knex, Rails, Flyway, golang-migrate), com as
@@ -3718,7 +4064,7 @@ const migrationsSource = {
 	citation: (f) => kindCitation(f)
 };
 
-// ../vvpost-community/packages/extractors/src/paths.ts
+// packages/extractors/src/paths.ts
 /**
 * Caminhos de URL escritos no código como texto, em qualquer linguagem e sem framework: `"/pedidos/{id}"`,
 * `r"^/pedidos/([\w-]+)/cancelamento$"`, `'/v1/frete'`. É o que um roteador caseiro (uma lista de regex, um switch)
@@ -3760,7 +4106,7 @@ function pathOf(raw) {
 	return /^\/(?:[\w.-]+|\{\})(?:\/(?:[\w.-]+|\{\}))*$/.test(n) ? n : null;
 }
 
-// ../vvpost-community/packages/extractors/src/permissions.ts
+// packages/extractors/src/permissions.ts
 const PERMISSION_CLASS = /\b(?:class|object|enum)\s+(\w*(?:Permiss|Permission|Polic|Scope|Escopo)\w*)\b[^{]*\{/g;
 /**
 * Permissões e políticas de acesso: as constantes de texto de uma classe de permissões (`Permissoes.EquipeGerir =
@@ -3809,7 +4155,7 @@ const permissionsSource = {
 	citation: (f) => citeByName("permission", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/queues.ts
+// packages/extractors/src/queues.ts
 /** Um consumidor .NET: a classe que implementa ITrabalho, IConsumer, IHandler... e o nome do que ela consome. */
 const CONSUMER_CLASS = /\bclass\s+(\w+)[^{;]{0,300}?:\s*[^{;]{0,300}?\bI\w*(?:Trabalho|Consumer|Handler|Worker|Processor)\w*\b[^{]*\{/g;
 const CONSUMER_NAME = /\b(?:const\s+string|static\s+readonly\s+string|string)\s+(?:Nome|Name|Tipo|Type|Fila|Queue|Topico|Topic)\s*(?:=>|=)\s*"([^"]+)"|\b(?:Nome|Name|Tipo|Type|Fila|Queue|Topico|Topic)\s*=>\s*"([^"]+)"/;
@@ -3817,7 +4163,8 @@ const TYPED_CONSUMER = /\b(?:IConsumer|IHandleMessages|IMessageHandler|IIntegrat
 /**
 * Filas e tópicos com quem os consome: consumidores .NET com o nome da fila (`class TrabalhoEmail : ITrabalho` com
 * `Nome = "email"`), RabbitMQ (`QueueDeclare`, `@RabbitListener`, `assertQueue`), Kafka (`@KafkaListener`,
-* `subscribe`), BullMQ (`new Worker('x')`), MassTransit (`ReceiveEndpoint`) e Azure Service Bus (`CreateProcessor`).
+* `subscribe`), BullMQ (`new Worker('x')`), MassTransit (`ReceiveEndpoint`), Azure Service Bus (`CreateProcessor`),
+* DotNetCore.CAP (`[CapSubscribe("x")]`) e o worker que despacha o outbox em tabela (outbox.ts).
 * O id é a classe consumidora, quando há uma: ela fica quando a fila muda de nome.
 */
 const queuesSource = {
@@ -3876,8 +4223,21 @@ const queuesSource = {
 			{
 				re: /\bCreateProcessor\(\s*"([^"]+)"/g,
 				name: (m) => m[1]
+			},
+			{
+				re: /\[CapSubscribe\(\s*"([^"]+)"/g,
+				name: (m) => m[1],
+				files: DOTNET
 			}
 		]));
+		for (const r of outboxRelays(file, text)) out.push({
+			kind: "queue",
+			id: r.by,
+			name: r.outbox,
+			file,
+			line: lineOf$1(text, r.index),
+			detail: `consumida por ${r.by}, despacha o outbox`
+		});
 		const seen = /* @__PURE__ */ new Set();
 		return out.filter((f) => !seen.has(f.name) && seen.add(f.name));
 	},
@@ -3885,11 +4245,11 @@ const queuesSource = {
 	citation: (f) => citeByName("queue", f.name)
 };
 
-// ../vvpost-community/packages/core/src/docs/facts/schedules.ts
+// packages/core/src/docs/facts/schedules.ts
 /** O detalhe do fato: `expr · tz → alvo`. */
 const scheduleDetail = (s) => `${s.expr}${s.tz ? ` · ${s.tz}` : ""}${s.target ? ` → ${s.target}` : ""}`;
 
-// ../vvpost-community/packages/extractors/src/schedules.ts
+// packages/extractors/src/schedules.ts
 /**
 * Agendamento: quando cada job roda. Um fato `schedule` por agenda, com a expressão, o fuso e o alvo no detalhe
 * (`rate(5 minutes) · UTC → aws_lambda_function.limpeza`), lido de onde ela está:
@@ -4106,7 +4466,7 @@ const schedulesSource = {
 	citation: (f) => citeByName("schedule", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/states.ts
+// packages/extractors/src/states.ts
 /**
 * Os estados do domínio: cada enum de estado (`StatusExame`, `SituacaoGestacao`, `OrderState`, `FaseCiclo`) vira o fato
 * `state` com os valores (`state:StatusExame`), dos enums do C#, Java, Kotlin, TypeScript (também a união de textos),
@@ -4173,7 +4533,7 @@ const statesSource = {
 	citation: (f) => citeByName("state", f.name)
 };
 
-// ../vvpost-community/packages/extractors/src/tables.ts
+// packages/extractors/src/tables.ts
 /**
 * Tabelas que o modelo do código declara: EF Core (`ToTable("x")`, `[Table("x")]`), JPA (`@Table(name = "x")`),
 * TypeORM (`@Entity('x')`), SQLAlchemy e Django (`__tablename__`, `db_table`), Sequelize (`tableName`), Prisma
@@ -4309,7 +4669,7 @@ function xormModels(file, text) {
 	return out;
 }
 
-// ../vvpost-community/packages/extractors/src/index.ts
+// packages/extractors/src/index.ts
 /**
 * Os extratores de fatos do VVPost: leem o código (rotas, tabelas, filas, configuração...) e ficam fora do núcleo. Os
 * plugins oficiais por linguagem (official/<id> do vvpost-plugins) são montados daqui por
