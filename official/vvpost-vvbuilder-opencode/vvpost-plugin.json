@@ -1,0 +1,20 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-vvbuilder-opencode",
+  "name": "OpenCode para o VVBuilder",
+  "version": "1.0.0",
+  "description": "A CLI OpenCode como agente do VVBuilder: com este plugin instalado, a instalação do VVBuilder no VVPost monta a CLI (opencode-ai@1.19.0) no worker na próxima subida, e a aba Contas e regras oferece as formas de entrar dela: Login do OpenCode (GitHub Copilot, ChatGPT ou outro provedor com OAuth), OpenCode Go ou Zen (assinatura do OpenCode), Chave da API da DeepSeek, Chave do OpenRouter, Chave da API da OpenAI, Chave da API da Anthropic, Chave da API do Gemini, Chave grátis da NVIDIA (build.nvidia.com).",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.22-beta"
+  },
+  "contributes": {
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    }
+  }
+}

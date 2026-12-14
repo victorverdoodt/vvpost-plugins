@@ -1152,11 +1152,22 @@ test('console: Contas agrupa por CLI do catálogo, monta a conta do assistente e
   assert.equal(pctDaCota({ ate: '60%', usado: null }), 0)
 })
 
+test('console: Instalação separa as CLIs de agente (kits cli-*, dos plugins de CLI) dos outros kits', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const ini = html.indexOf('function separarKits(')
+  const separarKits = new Function(`${html.slice(ini, html.indexOf('\n}\n', ini) + 2)}; return separarKits`)()
+  const c = (id) => ({ x: { id } })
+  const r = separarKits([c('cli-codex'), c('ps1'), c('cli-claude-code'), c('video')])
+  assert.deepEqual(r.clis.map((x) => x.x.id), ['cli-codex', 'cli-claude-code'])
+  assert.deepEqual(r.outros.map((x) => x.x.id), ['ps1', 'video'])
+  assert.match(html, /Nenhuma CLI instalada/)
+})
+
 test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   assert.deepEqual(m.contributes.pages[0].secrets, { seal: true })
-  // A partir da 0.22.0, os kits do worker pedem o VVPost com vvpost.containers.kits (0.5.19-beta).
-  assert.equal(m.engines.vvpost, '>=0.5.19-beta')
+  // A partir da 0.24.0, as CLIs de agente vêm dos plugins de CLI (contributes.kits, VVPost 0.5.22-beta).
+  assert.equal(m.engines.vvpost, '>=0.5.22-beta')
 })
 
 test('instalação: os kits vão por cima da imagem do worker, e a aba só manda ids ao VVPost', () => {

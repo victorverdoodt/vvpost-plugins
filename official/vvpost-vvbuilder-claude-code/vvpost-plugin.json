@@ -1,0 +1,20 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-vvbuilder-claude-code",
+  "name": "Claude Code para o VVBuilder",
+  "version": "1.0.0",
+  "description": "A CLI Claude Code como agente do VVBuilder: com este plugin instalado, a instalação do VVBuilder no VVPost monta a CLI (@anthropic-ai/claude-code@2.1.311) no worker na próxima subida, e a aba Contas e regras oferece as formas de entrar dela: Assinatura Claude (Pro, Max, Ultra, Team, Enterprise), Token de 1 ano da assinatura (claude setup-token), Claude Console sem chave (login da organização), Chave da API (Claude Console), Gateway ou proxy LLM (LiteLLM, Portkey, da empresa), Amazon Bedrock (chave de API do Bedrock), Amazon Bedrock (usuário IAM), Google Cloud Vertex AI (conta de serviço), Microsoft Foundry (Azure).",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.22-beta"
+  },
+  "contributes": {
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    }
+  }
+}

@@ -1781,6 +1781,12 @@ function cartaoLogin(opcoes, rodando, travado) {
     caixas.map((c) => c.linha), el('div', { class: 'row' }, salvar))
 }
 
+/** As CLIs de agente (os kits cli-*, quase sempre de um plugin de CLI) à parte dos outros kits, na ordem que vieram. */
+function separarKits(caixas) {
+  const cli = (c) => c.x.id.startsWith('cli-')
+  return { clis: caixas.filter(cli), outros: caixas.filter((c) => !cli(c)) }
+}
+
 /**
  * Os kits do worker (VVPost 0.5.19 ou mais novo, vvpost.containers.kits): ferramental opcional (o de PS1, o de vídeo)
  * montado por cima da imagem do worker, como plugins. A pasta é escolhida num diálogo do VVPost e a escolha pede
@@ -1790,6 +1796,7 @@ function cartaoKits(k, rodando, travado) {
   const caixas = k.available.map((x) => {
     const box = el('input', { type: 'checkbox', value: x.id, checked: x.chosen, disabled: travado })
     return { x, box, linha: el('label', { class: 'row' }, box, el('span', {}, el('b', {}, x.name), x.version ? el('span', { class: 'muted' }, ' ' + x.version) : null,
+      x.plugin ? el('span', { class: 'pill', style: 'margin-left:6px' }, 'plugin ' + x.plugin.name) : null,
       x.description ? el('div', { class: 'muted' }, x.description) : null,
       x.tools.length ? el('div', { class: 'muted' }, 'Ferramentas: ' + x.tools.join(', ')) : null)) }
   })
@@ -1812,10 +1819,15 @@ function cartaoKits(k, rodando, travado) {
     } catch (e) { aviso(textoDoErro(e)) }
   } }, rodando ? 'Salvar e subir de novo' : 'Salvar') : null
   const pendente = k.chosen.join(',') !== k.built.join(',')
-  return el('div', { class: 'card' }, el('b', {}, 'Kits do worker'),
+  const { clis, outros } = separarKits(caixas)
+  return el('div', { class: 'card' }, el('b', {}, 'CLIs de agente e kits do worker'),
+    el('h3', {}, 'CLIs de agente'),
+    el('p', { class: 'muted' }, 'A imagem do worker vem sem CLI: cada uma é um plugin do VVPost (Claude Code, Codex, Gemini CLI, OpenCode e GitHub Copilot CLI "para o VVBuilder", em Extensões e Plugins). Instalado o plugin, a CLI aparece aqui já marcada e entra no worker na próxima subida; as formas de entrar dela ficam em Contas e regras.'),
+    clis.length ? clis.map((c) => c.linha) : el('p', { class: 'warn' }, 'Nenhuma CLI instalada: sem uma, as execuções só rodam no agente simulado. Instale o plugin da CLI que você usa em Extensões e Plugins.'),
+    el('h3', {}, 'Outros kits'),
     el('p', { class: 'muted' }, 'Ferramental de um tipo de trabalho que a imagem do worker não traz (emulador e desmontadores de PS1, render e narração de vídeo), montado por cima dela nesta máquina. Um kit é uma pasta kits/<id> com kit.json e Dockerfile. A primeira montagem pode demorar (o kit de PS1 compila o emulador); depois, só o que mudou é refeito.'),
     el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Pasta:'), k.source ? el('code', {}, k.source) : el('span', { class: 'muted' }, 'nenhuma'), pasta, esquecer),
-    caixas.length ? caixas.map((c) => c.linha) : k.source ? null : el('p', { class: 'muted' }, 'Sem kits, o worker sobe com a imagem como veio.'),
+    outros.length ? outros.map((c) => c.linha) : k.source ? null : el('p', { class: 'muted' }, 'Sem outros kits.'),
     k.built.length ? el('p', { class: 'ok' }, 'Montados no worker: ' + k.built.join(', ')) : null,
     pendente && (k.chosen.length || k.built.length) ? el('p', { class: 'warn' }, rodando ? 'A escolha vale quando subir de novo.' : 'A escolha vale quando subir.') : null,
     (k.problems || []).length ? el('ul', {}, k.problems.map((p) => el('li', { class: 'warn' }, p))) : null,

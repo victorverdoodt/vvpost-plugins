@@ -11,6 +11,12 @@ Logo depois de instalar o plugin, a aba **Instalação** da página do VVBuilder
 nesta máquina, sem clonar o vvbuilder-community nem editar `.env` (precisa do VVPost 0.5.9 ou mais novo). A página abre
 nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrador não responde.
 
+- **As CLIs de agente são plugins** (VVPost 0.5.22-beta ou mais novo, VVBuilder 0.22.0): a imagem do worker vem sem
+  CLI. Instale em Extensões e Plugins a de cada CLI que você usa: **Claude Code para o VVBuilder**
+  (`vvpost-vvbuilder-claude-code`), **Codex** (`-codex`), **Gemini CLI** (`-gemini`), **OpenCode** (`-opencode`) e
+  **GitHub Copilot CLI** (`-copilot`). Cada uma traz o kit dela (`contributes.kits`): aparece já marcada em **CLIs de
+  agente**, na Instalação, e entra no worker na próxima subida; as formas de entrar dela ficam em Contas e regras. Uma
+  CLI de terceiro é um plugin igual, com o `kit.json` dela.
 - O VVPost acha o runtime pela API do Docker: Docker Desktop, Docker Engine, Rancher Desktop no modo dockerd (moby),
   Colima, OrbStack ou o `DOCKER_HOST`. Rancher Desktop no modo containerd, ou o app instalado e parado, aparece com o
   que fazer e **Verificar de novo**. Sem nenhum runtime, a aba mostra o Rancher Desktop (gratuito, inclusive para

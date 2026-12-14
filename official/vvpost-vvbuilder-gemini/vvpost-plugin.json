@@ -1,0 +1,20 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-vvbuilder-gemini",
+  "name": "Gemini CLI para o VVBuilder",
+  "version": "1.0.0",
+  "description": "A CLI Gemini CLI como agente do VVBuilder: com este plugin instalado, a instalação do VVBuilder no VVPost monta a CLI (@google/gemini-cli@0.65.0) no worker na próxima subida, e a aba Contas e regras oferece as formas de entrar dela: Login com Google (pessoal ou Gemini Code Assist), Chave da API do Gemini (AI Studio), Vertex AI (chave de API do Google Cloud), Vertex AI (conta de serviço).",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.22-beta"
+  },
+  "contributes": {
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    }
+  }
+}
