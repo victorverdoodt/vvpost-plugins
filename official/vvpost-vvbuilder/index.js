@@ -1511,11 +1511,20 @@ async function pergunta(ctx) {
  * O que as frentes escreveram para a central do VVPost (method "central.inbox", orquestrador central_caixa.py): o VVPost
  * pergunta de tempos em tempos com params.after (o maior id já visto) e acorda a central com cada item novo.
  */
+/** O repositório do workspace aberto no VVPost, cadastrado pela caixa da central: o vvbuilder_pedir sem --repo usa ele. */
+let repoAberto = null
+
 async function centralInbox(ctx) {
   const after = Math.max(0, Number((ctx.params || {}).after) || 0)
+  // O Git do workspace aberto se cadastra e manda os commits novos a cada leitura da caixa (a cada 30 s com a central
+  // ligada), sem depender do Explorador na tela: no teste de aceite, a frente só andou depois que a pessoa abriu o
+  // Explorador. O app faz o envio (sync), como na seção do Explorador.
+  const repo = await repositorio(ctx).catch(() => null)
+  if (repo && repo.nome) repoAberto = repo.nome
   const itens = await json(ctx, `/api/central/caixa?desde=${after}`)
   const novos = itens.filter((m) => m.id > after)
   return {
+    ...(precisaSync(repo) && { sync: repo.sync }),
     cursor: itens.reduce((n, m) => Math.max(n, m.id), after),
     items: novos.map((m) => ({
       id: String(m.id),
@@ -1553,11 +1562,11 @@ const METODOS = {
 }
 
 // vvpost vvbuilder <comando> e as ferramentas vvbuilder_* do MCP (contributes.commands), pelo conector vvbuilder.
-const COMANDOS = require('./comandos')({ json, send, status, ROTULO })
+const COMANDOS = require('./comandos')({ json, send, status, ROTULO, repoAberto: () => repoAberto })
 
 module.exports = {
   /** Para os testes: cada um começa sem leituras guardadas. */
-  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear() },
+  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); repoAberto = null },
   _validade: (fator) => { escala = fator },
   commands: COMANDOS,
   PEDEM_ALGUEM,

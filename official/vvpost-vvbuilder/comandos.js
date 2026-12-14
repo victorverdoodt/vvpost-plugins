@@ -23,7 +23,7 @@ const idDe = (args) => {
   return id
 }
 
-module.exports = function comandos({ json, send, status, ROTULO }) {
+module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
   const rotulo = (s) => ROTULO[s] || s
   const linhaDe = (j) => `#${j.id}  ${rotulo(j.status).padEnd(17)} ${j.title || ''}${j.repo ? `  (${j.repo})` : ''}`
   const resumo = (j) => ({ id: j.id, titulo: j.title || '', estado: j.status, rotulo: rotulo(j.status), repo: j.repo || null, passo: j.current_step || null, atualizado: j.updated_at || null })
@@ -185,11 +185,13 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
       async run(ctx) {
         const texto = String(ctx.args.texto || '').trim()
         if (!texto) throw erro('Escreva o pedido.')
-        let repo = ctx.args.repo
+        // Sem --repo, o repositório do workspace aberto no VVPost (a caixa da central o cadastra); nunca outro que o
+        // VVBuilder já conheça (no teste de aceite, a central abriu a frente no demo-api "por ser o único").
+        let repo = ctx.args.repo || (repoAberto && repoAberto())
         if (!repo) {
           const lista = await json(ctx, '/api/repos').catch(() => [])
           const nomes = (Array.isArray(lista) ? lista : lista.rows || []).map((r) => (typeof r === 'string' ? r : r.name)).filter(Boolean)
-          if (nomes.length !== 1) throw erro(nomes.length ? `Escolha o repositório com --repo: ${nomes.join(', ')}.` : 'O VVBuilder não tem repositório: abra o workspace no VVPost com o plugin para cadastrar o repositório.')
+          if (nomes.length !== 1) throw erro(nomes.length ? `Escolha o repositório com --repo: ${nomes.join(', ')}.` : 'O VVBuilder ainda não tem o repositório do workspace: com o workspace num Git, o VVPost aberto o cadastra em até 30 s (ou pelo Explorador); tente de novo.')
           repo = nomes[0]
         }
         const linha = texto.split('\n').map((l) => l.trim()).find(Boolean) || texto

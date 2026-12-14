@@ -133,6 +133,11 @@ abertas ao mesmo tempo, tentativas por execução e o disjuntor das frentes que 
 (`GET /api/central/travas`, `POST /api/central/rearmar`). Os tetos são configuráveis pela pessoa (`travas`), nunca pela
 central.
 
+Com a central ligada, o VVPost lê a caixa dela a cada 30 s. Em cada leitura, o plugin cadastra no orquestrador o Git do
+workspace aberto e pede ao app que mande os commits novos, sem depender do Explorador na tela. O `pedir` sem `--repo`
+usa esse repositório, nunca outro que o VVBuilder já conheça. Na mesma leitura chegam os avisos do orquestrador quando
+uma frente da central pausa, falha ou espera alguém.
+
 ## Assumir no terminal
 
 Uma execução que parou nos gates, falhou ou espera aprovação ganha **Assumir no terminal** (no chat e em Terminadas): o

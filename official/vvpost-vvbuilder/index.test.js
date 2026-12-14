@@ -1581,3 +1581,15 @@ test('chat.thread: a mensagem de outra frente aparece como o papel daquela execu
   const v = await plugin.pages.console.call(c)
   assert.deepEqual(v.messages.map((m) => m.from), ['#12 Coder', 'Central'])
 })
+
+test('central.inbox: cadastra o Git do workspace aberto, pede o envio dos commits e o vvbuilder_pedir sem --repo usa ele', async () => {
+  const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: 'a'.repeat(40), default_branch: 'main' }, '/api/central/caixa': [] }, 'central.inbox', { after: 0, repo })
+  const r = await plugin.pages.console.call(c)
+  assert.equal(c.pedidos.find((p) => p.url === '/api/repos/vvpost').body.name, 'loja')
+  assert.equal(r.sync.url, '/api/repos/loja/vvpost')
+  // O VVBuilder já conhecia outro repositório (o demo-api): o pedido vai para o do workspace, sem perguntar.
+  const p = { ...ctx({ '/api/repos': [{ name: 'demo-api' }, { name: 'loja' }], '/api/jobs': { id: 3 } }), args: { texto: 'API de reservas' }, origin: 'central' }
+  const out = await plugin.commands.pedir.run(p)
+  assert.equal(p.pedidos.find((x) => x.url === '/api/jobs').body.repo, 'loja')
+  assert.match(out.text, /#3 aberta em loja/)
+})
