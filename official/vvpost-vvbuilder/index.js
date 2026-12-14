@@ -324,7 +324,9 @@ async function repositorio(ctx, destino = destinoDe(ctx.params)) {
   const ref = estado.default_branch || principal
   // A principal que o VVBuilder fez (item de projeto juntado, repositório começado vazio) e que o workspace não tem.
   const trazer = estado.origem === 'vvbuilder' && estado.head && estado.head !== info.head
-  return { nome, principal: ref, info, destino, estado, trazer, ...(gh && { remotoGitHub: gh }), sync: { url, ref, ...(estado.head && { since: estado.head }), ...proj } }
+  // Com a principal do VVBuilder diferente do head local, o workspace pode estar atrás (falta trazer) ou à frente (trouxe e
+  // commitou por cima): o app confere na história local e só manda quando ela tem a principal (onlyNew, VVPost 0.5.24).
+  return { nome, principal: ref, info, destino, estado, trazer, ...(gh && { remotoGitHub: gh }), sync: { url, ref, ...(estado.head && { since: estado.head }), ...(trazer && { onlyNew: true }), ...proj } }
 }
 
 /** O nó de um Git do workspace no Explorador: se está em dia com o VVBuilder, a principal para trazer e os projetos. */
@@ -384,8 +386,11 @@ function noDoDestino(repo, projetos, opts) {
   }
 }
 
-/** Precisa mandar os commits novos: com outra branch aberta, o head local não diz nada da principal (o app confere). */
-const precisaSync = (r) => !!(r && r.sync && r.info && r.info.head && !r.trazer && (r.estado.head !== r.info.head || r.info.branch !== r.principal))
+/**
+ * Precisa mandar os commits novos: com outra branch aberta, o head local não diz nada da principal (o app confere). Com a
+ * principal do VVBuilder fora do head (trazer), o envio vai com onlyNew: o app não manda nada se o workspace não a tem.
+ */
+const precisaSync = (r) => !!(r && r.sync && r.info && r.info.head && (r.estado.head !== r.info.head || r.info.branch !== r.principal))
 
 /**
  * Os Gits do workspace no Explorador, um nó por repositório (os projetos que usam o Git da raiz ficam no nó dela). O
@@ -514,7 +519,7 @@ async function explorerDoVVBuilder(ctx) {
   )
   const out = { items }
   // O app manda um sync por vez: o primeiro Git que precisa (o aberto vem primeiro); os outros vão nas próximas leituras.
-  // Com a principal do VVBuilder ainda fora do workspace, o envio seria recusado: primeiro a pessoa a traz.
+  // Com a principal do VVBuilder ainda fora do workspace, o envio iria recusado: o onlyNew faz o app não mandar nada.
   const proximo = ws.grupos.map((g) => g.repo).find(precisaSync)
   if (proximo) out.sync = proximo.sync
   return out
@@ -720,7 +725,7 @@ function preparo(estado, erro) {
       id: 'agente',
       label: 'Agente com login',
       done: prontos.length > 0,
-      ...(prontos.length ? {} : { detail: 'Nenhuma CLI de agente pronta nos workers: entre uma vez no terminal do worker.', action: { label: 'Agentes e login', doc: 'agentes' } })
+      ...(prontos.length ? {} : { detail: 'Nenhuma CLI de agente pronta nos workers: instale o plugin da CLI (Extensões e Plugins) e entre na conta dela em Contas e regras, ou marque o login desta máquina na Instalação.', action: { label: 'Agentes e login', doc: 'agentes' } })
     }
   ]
 }

@@ -414,8 +414,9 @@ const doGitHub = (remote) => {
 async function trazerPrincipal(nome, d) {
   try {
     const r = await vvpost.repo.receive(`/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, { branch: 'vvbuilder/principal', ...(d ? opcoesDoGit(d) : {}) })
-    aviso(`A principal do VVBuilder está em ${r.branch} (${r.head.slice(0, 10)}). No painel Git, junte-a na sua principal (ou troque para ela num repositório sem commit).`, true)
-    mostrar('inicio')
+    // O aviso depois de redesenhar: o mostrar() limpa o aviso, e a pessoa ficava sem saber o próximo passo.
+    await mostrar('inicio')
+    aviso(`A principal do VVBuilder está em ${r.branch} (${r.head.slice(0, 10)}). No balão do VVBuilder, clique em Juntar na branch atual (ou junte pelo painel Git).`, true)
   } catch (e) { falha(e) }
 }
 
@@ -430,9 +431,12 @@ async function ligar(d) {
   await post('/api/repos/vvpost', { name: d.nome, default_branch: principal, ...(info.remote && { remote: info.remote }), ...(!info.head && { vazio: true }) })
   const url = `/api/repos/${encodeURIComponent(d.nome)}/vvpost`
   const estado = await get(url)
-  if (estado.origem === 'vvbuilder' && estado.head && estado.head !== info.head) return null
+  const doVVBuilder = estado.origem === 'vvbuilder' && estado.head && estado.head !== info.head
+  if (doVVBuilder && !info.head) return null
   if (info.head && estado.head !== info.head) {
-    await vvpost.repo.send(url, { ref: estado.default_branch || principal, ...(estado.head && { since: estado.head }), ...opcoesDoGit(d) })
+    // A principal que o VVBuilder juntou só fica para trás se o workspace a tem (onlyNew); sem ela, falta trazer.
+    const r = await vvpost.repo.send(url, { ref: estado.default_branch || principal, ...(estado.head && { since: estado.head }), ...(doVVBuilder && { onlyNew: true }), ...opcoesDoGit(d) })
+    if (doVVBuilder && (!r || r.missing)) return null
   }
   return estado
 }
@@ -526,7 +530,17 @@ async function inicio(main, projeto) {
     }
   } else if (d && info) {
     const head = info.head
-    const trazer = doVvpost && doVvpost.origem === 'vvbuilder' && doVvpost.head && doVvpost.head !== head
+    let trazer = doVvpost && doVvpost.origem === 'vvbuilder' && doVvpost.head && doVvpost.head !== head
+    if (trazer && head && !peloGitHub) {
+      // A principal do VVBuilder diferente do head: o workspace pode já tê-la (trouxe e commitou por cima). O app confere
+      // na história local e manda só o que veio depois (onlyNew); sem ela aqui, não manda nada e falta trazer.
+      const url = `/api/repos/${encodeURIComponent(nome)}/vvpost`
+      const r = await vvpost.repo.send(url, { ref: doVvpost.default_branch || info.defaultBranch || 'main', since: doVvpost.head, onlyNew: true, ...opcoesDoGit(d) }).catch(() => null)
+      if (r && !r.missing && r.head) {
+        Object.assign(doVvpost, await get(url).catch(() => ({ head: r.head })))
+        trazer = doVvpost.head !== head
+      }
+    }
     passos.push(passo(!!head, d.projeto === '/' ? 'Git do workspace' : `Git do projeto ${d.rotulo}`, el('div', { class: 'muted' }, head
       ? `${nome} · ${info.branch || 'HEAD solto'} ${head.slice(0, 10)}${info.changes ? ` · ${info.changes} alteração(ões) sem commit (não vão ao VVBuilder)` : ''}${gh && !peloGitHub ? ` · remoto ${gh}: o VVBuilder local recebe os commits daqui e devolve a entrega como branch; o push e o PR saem do painel Git com o seu login` : ''}`
       : `${nome} sem nenhum commit: o VVBuilder começa a principal, e você a traz abaixo.`)))
@@ -569,6 +583,9 @@ async function inicio(main, projeto) {
     if (!pedido) return aviso('Escreva o pedido.')
     if (!alvo.value && !nome) return aviso('Escolha um projeto com Git (ou inicie o Git do escolhido) antes de pedir.')
     const repo = alvo.value || nome
+    // Sem CLI de agente pronta, o VVBuilder cai no agente simulado, que só conhece o demo-api: a execução nascia para
+    // falhar no plano. O pedido espera a CLI (teste do zero, 14/12).
+    if (!prontos.length && repo !== 'demo-api') return aviso('Nenhuma CLI de agente pronta nos workers: instale o plugin de uma CLI em Extensões e Plugins e entre na conta dela em Contas e regras (ou marque o login desta máquina na Instalação). Depois peça de novo.')
     try {
       // No projeto do workspace: liga e manda os commits antes, para o Planner ler o que está commitado.
       if (!alvo.value && d && d.nome && !peloGitHub && !(await ligar(d))) return aviso('O VVBuilder tem commits novos na principal deste projeto: traga a principal antes de pedir.')
@@ -1761,7 +1778,13 @@ async function achados(main) {
 const ENTRAR = { 'claude-code': 'claude, e depois /login', codex: 'codex login --device-auth', gemini: 'gemini, e escolha Login with Google', 'acp-copilot': 'copilot login --device-code', opencode: 'opencode auth login, e escolha GitHub Copilot' }
 
 /** As CLIs com login nesta máquina: marcar grava no .env (vvpost.containers.login) e sobe de novo quando já roda. */
-function cartaoLogin(opcoes, rodando, travado) {
+function cartaoLogin(todas, rodando, travado, kits) {
+  // Com as CLIs como plugins (VVPost 0.5.22), só aparece a CLI cujo plugin está instalado: o login de uma CLI que não
+  // entra no worker não serve. A já escolhida fica, para dar para tirar.
+  const doKit = (id) => 'cli-' + (id === 'acp-copilot' ? 'copilot' : id)
+  const instaladas = kits ? new Set(kits.available.map((x) => x.id)) : null
+  const opcoes = instaladas ? todas.filter((o) => o.chosen || instaladas.has(doKit(o.id))) : todas
+  const fora = todas.length - opcoes.length
   const caixas = opcoes.map((o) => {
     const box = el('input', { type: 'checkbox', value: o.id, checked: o.chosen, disabled: !o.found || travado })
     return { o, box, linha: el('label', { class: 'row' }, box, el('span', {}, el('b', {}, o.label),
@@ -1778,7 +1801,9 @@ function cartaoLogin(opcoes, rodando, travado) {
   } }, rodando ? 'Salvar e subir de novo' : 'Salvar')
   return el('div', { class: 'card' }, el('b', {}, 'Agentes com o login desta máquina'),
     el('p', { class: 'muted' }, 'A pasta de login da CLI vai montada no sandbox de cada execução: o VVBuilder usa a sua assinatura sem chave de API e nunca lê o token. Sem login? Entre uma vez no terminal desta máquina e volte aqui.'),
-    caixas.map((c) => c.linha), el('div', { class: 'row' }, salvar))
+    caixas.length ? caixas.map((c) => c.linha) : el('p', {}, 'Nenhuma CLI de agente instalada: instale uma em Extensões e Plugins (Claude Code, Codex, Gemini CLI, OpenCode ou GitHub Copilot CLI "para o VVBuilder").'),
+    fora && caixas.length ? el('p', { class: 'muted' }, 'As outras CLIs aparecem aqui quando o plugin delas estiver instalado, em Extensões e Plugins.') : null,
+    caixas.length ? el('div', { class: 'row' }, salvar) : null)
 }
 
 /** As CLIs de agente (os kits cli-*, quase sempre de um plugin de CLI) à parte dos outros kits, na ordem que vieram. */
@@ -1912,13 +1937,11 @@ async function instalacao(main) {
 
   // 2b. Os agentes com o login desta máquina (VVPost 0.5.10 ou mais novo): a pasta de login de cada CLI vai montada no
   // sandbox, e o VVBuilder usa a sua assinatura sem chave de API. A página só vê se a pasta existe, nunca o caminho.
-  if (st.login && vvpost.containers.login) partes.push(cartaoLogin(st.login, rodando, ocupado || !!r.problem))
+  const kits = vvpost.containers.kits ? await vvpost.containers.kits.list().catch(() => null) : null
+  if (st.login && vvpost.containers.login) partes.push(cartaoLogin(st.login, rodando, ocupado || !!r.problem, kits))
 
   // 2c. Os kits do worker (VVPost 0.5.19 ou mais novo).
-  if (vvpost.containers.kits) {
-    const kits = await vvpost.containers.kits.list().catch(() => null)
-    if (kits) partes.push(cartaoKits(kits, rodando, ocupado || !!r.problem))
-  }
+  if (kits) partes.push(cartaoKits(kits, rodando, ocupado || !!r.problem))
 
   // 3. A operação em andamento ou a última
   if (op) {

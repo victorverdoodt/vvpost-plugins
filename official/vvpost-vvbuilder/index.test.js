@@ -91,7 +91,9 @@ test('explorer: a principal que o VVBuilder juntou vira "Trazer a principal", se
   const projetos = [{ id: 2, repo: 'loja', objetivo: 'Checkout com Pix', status: 'executando', feitos: 1, total: 4 }, { id: 3, repo: 'outro', objetivo: 'x', status: 'concluido', feitos: 1, total: 1 }]
   const c = ctx({ ...fila, '/api/projetos': projetos, '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: outro, origem: 'vvbuilder', default_branch: 'main' } }, 'explorer', { repo })
   const r = await plugin.pages.console.call(c)
-  assert.equal(r.sync, undefined)
+  // Regressão (teste do zero, 14/12): o workspace que já trouxe a principal e commitou por cima ficava preso em "traga",
+  // sem mandar os commits. O app manda só se a principal do VVBuilder está na história local (onlyNew); senão, nada.
+  assert.deepEqual(r.sync, { url: '/api/repos/loja/vvpost', ref: 'main', since: outro, onlyNew: true })
   const ws = r.items[0]
   assert.equal(ws.badge, 'trazer')
   assert.deepEqual(ws.items[0].action, { label: 'Trazer a principal', method: 'trazerPrincipal', params: { nome: 'loja' } })
@@ -1166,8 +1168,9 @@ test('console: Instalação separa as CLIs de agente (kits cli-*, dos plugins de
 test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   assert.deepEqual(m.contributes.pages[0].secrets, { seal: true })
-  // A partir da 0.24.0, as CLIs de agente vêm dos plugins de CLI (contributes.kits, VVPost 0.5.22-beta).
-  assert.equal(m.engines.vvpost, '>=0.5.22-beta')
+  // A partir da 0.24.0, as CLIs de agente vêm dos plugins de CLI (contributes.kits, VVPost 0.5.22-beta); a 0.26.0 manda
+  // os commits com onlyNew (VVPost 0.5.24-beta).
+  assert.equal(m.engines.vvpost, '>=0.5.24-beta')
 })
 
 test('instalação: os kits vão por cima da imagem do worker, e a aba só manda ids ao VVPost', () => {
