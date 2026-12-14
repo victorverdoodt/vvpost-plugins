@@ -758,7 +758,14 @@ test('comandos: cada item do manifesto tem o run, e o run só existe para o que 
   assert.deepEqual(Object.keys(plugin.commands).sort(), [...nomes].sort())
   for (const n of nomes) assert.equal(typeof plugin.commands[n].run, 'function', n)
   const acesso = Object.fromEntries(manifesto.contributes.commands.items.map((c) => [c.name, c.access]))
-  assert.deepEqual([acesso.aprovar, acesso.recusar, acesso.cancelar, acesso.jobs], ['destructive', 'destructive', 'destructive', 'read'])
+  assert.deepEqual([acesso.aprovar, acesso.recusar, acesso.cancelar, acesso.liberar, acesso.jobs], ['destructive', 'destructive', 'destructive', 'destructive', 'read'])
+})
+
+test('liberar: a conversa para de pedir aprovação e diz quantos pedidos abertos foram aprovados', async () => {
+  const c = cmd({ '/api/conversas/9/liberar': { liberada: true, aprovadas: 2 } }, { id: 9 })
+  const r = await plugin.commands.liberar.run(c)
+  assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/conversas/9/liberar', body: { por: 'vvpost-cli' } })
+  assert.match(r.text, /^Conversa #9: liberada, .* \(2 pedido\(s\) aberto\(s\) aprovado\(s\)\)\.$/)
 })
 
 test('jobs: o grupo vira os estados na query, e o texto tem uma linha por execução', async () => {
@@ -1387,6 +1394,15 @@ test('conversa: o pedido de ferramenta aberto vira mensagem e Aprovar, Sempre e 
   // Sem pedido aberto, os botões não aparecem.
   const sem = await plugin.pages.console.call(ctx({ '/api/conversas/9': { ...conversa, permissoes: [] } }, 'chat.thread', { id: 'conversa:9' }))
   assert.ok(!sem.actions.some((a) => a.id.startsWith('ferramenta-')))
+  // Liberar tudo: com a aprovação ligada, o botão pede confirmação e manda ao orquestrador; liberada, ele some.
+  assert.equal(v.actions[3].id, 'liberar-tudo')
+  assert.ok(v.actions[3].confirm)
+  assert.ok(sem.actions.some((a) => a.id === 'liberar-tudo'))
+  const c = ctx({ '/api/conversas/9/liberar': { liberada: true, aprovadas: 1 } }, 'chat.action', { id: 'conversa:9', action: 'liberar-tudo' })
+  assert.match((await plugin.pages.console.call(c)).message, /^Liberado: .*\(1 pedido\(s\) aberto\(s\) aprovado\(s\)\)\.$/)
+  assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/conversas/9/liberar', body: { por: 'vvpost' } })
+  const livre = await plugin.pages.console.call(ctx({ '/api/conversas/9': { ...conversa, permissoes: [], aprovar_ferramentas: false } }, 'chat.thread', { id: 'conversa:9' }))
+  assert.ok(!livre.actions.some((a) => a.id === 'liberar-tudo'))
 })
 
 test('console: Conversas em paralelo grava a regra do painel e recusa fora de 1 a 20', async () => {
