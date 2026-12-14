@@ -9,7 +9,7 @@
   "main": "index.js",
   "apiVersion": 1,
   "engines": {
-    "vvpost": ">=0.5.24-beta"
+    "vvpost": ">=0.5.26-beta"
   },
   "contributes": {
     "pages": [
@@ -171,6 +171,7 @@
           "name": "pedir",
           "description": "Abre uma execução no VVBuilder (ou uma conversa com o agente, com --conversar) num repositório que ele já conhece.",
           "access": "write",
+          "effect": "start",
           "args": [
             {
               "name": "texto",
@@ -251,6 +252,7 @@
           "name": "aprovar",
           "description": "Aprova uma execução que aguarda aprovação: a entrega segue.",
           "access": "destructive",
+          "effect": "approve",
           "args": [
             {
               "name": "id",
@@ -323,6 +325,7 @@
           "name": "liberar",
           "description": "Liberar tudo numa conversa aberta aprovando cada ferramenta: o agente passa a rodar tudo sem perguntar até o fim, e o que espera aprovação é aprovado.",
           "access": "destructive",
+          "effect": "reserved",
           "args": [
             {
               "name": "id",
@@ -334,9 +337,27 @@
           ]
         },
         {
+          "name": "travas",
+          "description": "Os tetos da central do VVPost no orquestrador (frentes ao mesmo tempo, por hora, tentativas por execução e o disjuntor): sem argumento mostra; com eles, grava. Só a pessoa, no terminal.",
+          "access": "person",
+          "args": [
+            { "name": "simultaneas", "type": "integer", "description": "Frentes da central abertas ao mesmo tempo (1 a 32)" },
+            { "name": "por-hora", "type": "integer", "description": "Frentes que a central abre numa hora (1 a 200)" },
+            { "name": "tentativas", "type": "integer", "description": "Vezes que a central põe a mesma execução de volta na fila (0 a 20)" },
+            { "name": "disjuntor", "type": "integer", "description": "Frentes seguidas da central com falha que abrem o disjuntor (1 a 50)" },
+            { "name": "padrao", "type": "boolean", "description": "Volta todos os tetos ao padrão" }
+          ]
+        },
+        {
+          "name": "rearmar",
+          "description": "Rearma o disjuntor da central do VVPost no orquestrador depois de frentes seguidas que falharam: só a pessoa, no terminal ou no painel.",
+          "access": "person"
+        },
+        {
           "name": "tentar-de-novo",
           "description": "Põe de volta na fila uma execução que falhou ou foi cancelada.",
           "access": "write",
+          "effect": "start",
           "args": [
             {
               "name": "id",
@@ -356,6 +377,7 @@
           "name": "cota",
           "description": "Põe, troca ou tira uma cota da esteira numa conta: até quanto ela usa na janela (60%, 30 usd, tokens ou passos) e o que fazer ao bater.",
           "access": "write",
+          "effect": "reserved",
           "args": [
             {
               "name": "conta",

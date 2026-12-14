@@ -836,6 +836,39 @@ test('pedir: usa o único repositório; com vários, pede --repo; --conversar ab
   assert.equal((await plugin.commands.pedir.run(v)).conversa, 2)
 })
 
+test('travas da central: o manifesto marca o efeito de cada comando e a chamada da central leva a origem ao orquestrador', async () => {
+  const manifesto = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
+  const efeito = Object.fromEntries(manifesto.contributes.commands.items.filter((c) => c.effect).map((c) => [c.name, c.effect]))
+  assert.deepEqual(efeito, { pedir: 'start', 'tentar-de-novo': 'start', aprovar: 'approve', liberar: 'reserved', cota: 'reserved' })
+  const central = (respostas, args) => Object.assign(cmd(respostas, args), { origin: 'central' })
+  const p = central({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 22 } }, { texto: 'API de salas' })
+  await plugin.commands.pedir.run(p)
+  assert.deepEqual(p.pedidos[1].body, { title: 'API de salas', issue: 'API de salas\n\nPedido pela central do VVPost.', repo: 'demo', origem: 'central' })
+  const v = central({ '/api/conversas': { id: 3 } }, { texto: 'oi', repo: 'demo', conversar: true })
+  await plugin.commands.pedir.run(v)
+  assert.equal(v.pedidos[0].body.por, 'central')
+  const a = central({ '/api/jobs/4/decision': {} }, { id: 4 })
+  await plugin.commands.aprovar.run(a)
+  assert.equal(a.pedidos[0].body.by, 'central')
+  const t = central({ '/api/jobs/5/retry': { ok: true } }, { id: 5 })
+  await plugin.commands['tentar-de-novo'].run(t)
+  assert.deepEqual(t.pedidos[0].body, { by: 'central' })
+  const pessoa = cmd({ '/api/jobs/5/retry': { ok: true } }, { id: 5 })
+  await plugin.commands['tentar-de-novo'].run(pessoa)
+  assert.deepEqual(pessoa.pedidos[0].body, { by: 'vvpost-cli' })
+  // Os tetos da central: só a pessoa (person), mostrar ou gravar.
+  assert.equal(manifesto.contributes.commands.items.find((c) => c.name === 'travas').access, 'person')
+  const estado = { tetos: { simultaneas: 2, por_hora: 12, tentativas: 3, disjuntor: 5 }, abertas: 1, na_hora: 1, falhas_seguidas: 0, disjuntor_aberto: false }
+  const g = cmd({ '/api/central/travas': estado }, { simultaneas: 2, disjuntor: 5 })
+  assert.match((await plugin.commands.travas.run(g)).text, /^Tetos da central: 2 frentes ao mesmo tempo/)
+  assert.deepEqual(g.pedidos[0], { method: 'PUT', url: '/api/central/travas', body: { by: 'vvpost-cli', simultaneas: 2, disjuntor: 5 } })
+  // O disjuntor da central só a pessoa rearma: o comando é "person", nunca vira ferramenta do MCP.
+  assert.equal(manifesto.contributes.commands.items.find((c) => c.name === 'rearmar').access, 'person')
+  const r = cmd({ '/api/central/rearmar': { ok: true, rearmada_em: 'x' } }, {})
+  await plugin.commands.rearmar.run(r)
+  assert.deepEqual(r.pedidos[0], { method: 'POST', url: '/api/central/rearmar', body: { by: 'vvpost-cli' } })
+})
+
 test('erro do orquestrador chega em texto claro ao comando', async () => {
   await assert.rejects(plugin.commands.cancelar.run(cmd({}, { id: 99 })), (err) => err.code === 'HTTP_404' && /não achou/.test(err.message))
 })
@@ -1200,8 +1233,8 @@ test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets'
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   assert.deepEqual(m.contributes.pages[0].secrets, { seal: true })
   // A partir da 0.24.0, as CLIs de agente vêm dos plugins de CLI (contributes.kits, VVPost 0.5.22-beta); a 0.27.0 manda
-  // os commits com onlyNew (VVPost 0.5.24-beta).
-  assert.equal(m.engines.vvpost, '>=0.5.24-beta')
+  // os commits com onlyNew (VVPost 0.5.24-beta); a 0.30.0 marca o effect dos comandos para as travas da central (0.5.26-beta).
+  assert.equal(m.engines.vvpost, '>=0.5.26-beta')
 })
 
 test('instalação: os kits vão por cima da imagem do worker, e a aba só manda ids ao VVPost', () => {
