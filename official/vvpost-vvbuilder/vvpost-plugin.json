@@ -198,7 +198,7 @@
             { "name": "objetivo", "type": "string", "description": "O que a frente entrega (a central precisa das quatro partes)" },
             { "name": "pronto", "type": "string", "description": "Como saber que terminou: o comando ou o cenário que passa" },
             { "name": "area", "type": "string", "description": "Pastas e arquivos que a frente pode mudar" },
-            { "name": "nao_tocar", "type": "string", "description": "O que fica de fora (arquivos, contrato, gates)" }
+            { "name": "nao-tocar", "type": "string", "description": "O que fica de fora (arquivos, contrato, gates)" }
           ]
         },
         {

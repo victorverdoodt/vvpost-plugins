@@ -26,7 +26,7 @@ const PARTES = [
   ['objetivo', 'Objetivo', /^\s*(?:#{1,4}\s*|[-*]\s+)?\**\s*objetivo\b/im],
   ['pronto', 'Pronto quando', /^\s*(?:#{1,4}\s*|[-*]\s+)?\**\s*(?:pronto|crit[ée]rio de pronto)\b/im],
   ['area', 'Área de arquivos', /^\s*(?:#{1,4}\s*|[-*]\s+)?\**\s*(?:[áa]rea|arquivos)\b/im],
-  ['nao_tocar', 'Não tocar', /^\s*(?:#{1,4}\s*|[-*]\s+)?\**\s*(?:n[ãa]o tocar|n[ãa]o mexer|fora do escopo)\b/im]
+  ['nao-tocar', 'Não tocar', /^\s*(?:#{1,4}\s*|[-*]\s+)?\**\s*(?:n[ãa]o tocar|n[ãa]o mexer|fora do escopo)\b/im]
 ]
 
 function brief(texto, args) {

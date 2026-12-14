@@ -853,7 +853,7 @@ test('pedir: usa o único repositório; com vários, pede --repo; --conversar ab
 test('brief da central (C10): sem as quatro partes falha antes; com elas nas seções do texto passa e mostra as irmãs', async () => {
   const central = (respostas, args) => Object.assign(cmd(respostas, args), { origin: 'central' })
   const falta = central({ '/api/repos': [{ name: 'demo' }] }, { texto: 'API de salas', objetivo: 'salas' })
-  await assert.rejects(plugin.commands.pedir.run(falta), (e) => e.code === 'BAD_PARAMS' && /precisa de pronto, area, nao_tocar/.test(e.message))
+  await assert.rejects(plugin.commands.pedir.run(falta), (e) => e.code === 'BAD_PARAMS' && /precisa de pronto, area, nao-tocar/.test(e.message))
   assert.equal(falta.pedidos.length, 1, 'não chega ao orquestrador')
   const texto = 'API de salas\nObjetivo: CRUD\n- Pronto quando: cenários passam\n**Área**: src/salas/\n## Não tocar\nsrc/agenda/'
   const r = await plugin.commands.pedir.run(central({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 30, irmas: [{ id: 12, titulo: 'Agenda', area: 'src/salas/x.ts' }], sobreposicoes: ['#12 Agenda também mexe em src/salas/x.ts'] } }, { texto }))
@@ -870,7 +870,7 @@ test('travas da central: o manifesto marca o efeito de cada comando e a chamada 
   const efeito = Object.fromEntries(manifesto.contributes.commands.items.filter((c) => c.effect).map((c) => [c.name, c.effect]))
   assert.deepEqual(efeito, { pedir: 'start', 'tentar-de-novo': 'start', aprovar: 'approve', liberar: 'reserved', cota: 'reserved' })
   const central = (respostas, args) => Object.assign(cmd(respostas, args), { origin: 'central' })
-  const quatro = { objetivo: 'CRUD de salas', pronto: 'cenários de salas passam', area: 'src/salas/', nao_tocar: 'contrato.obk' }
+  const quatro = { objetivo: 'CRUD de salas', pronto: 'cenários de salas passam', area: 'src/salas/', 'nao-tocar': 'contrato.obk' }
   const p = central({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 22 } }, { texto: 'API de salas', ...quatro })
   await plugin.commands.pedir.run(p)
   assert.deepEqual(p.pedidos[1].body, {
@@ -1627,7 +1627,7 @@ test('central.inbox: cadastra o Git do workspace aberto, pede o envio dos commit
   assert.equal(c.pedidos.find((p) => p.url === '/api/repos/vvpost').body.name, 'loja')
   assert.equal(r.sync.url, '/api/repos/loja/vvpost')
   // O VVBuilder já conhecia outro repositório (o demo-api): o pedido vai para o do workspace, sem perguntar.
-  const p = { ...ctx({ '/api/repos': [{ name: 'demo-api' }, { name: 'loja' }], '/api/jobs': { id: 3 } }), args: { texto: 'API de reservas', objetivo: 'reservas', pronto: 'cenários', area: 'src/', nao_tocar: 'gates' }, origin: 'central' }
+  const p = { ...ctx({ '/api/repos': [{ name: 'demo-api' }, { name: 'loja' }], '/api/jobs': { id: 3 } }), args: { texto: 'API de reservas', objetivo: 'reservas', pronto: 'cenários', area: 'src/', 'nao-tocar': 'gates' }, origin: 'central' }
   const out = await plugin.commands.pedir.run(p)
   assert.equal(p.pedidos.find((x) => x.url === '/api/jobs').body.repo, 'loja')
   assert.match(out.text, /#3 aberta em loja/)
