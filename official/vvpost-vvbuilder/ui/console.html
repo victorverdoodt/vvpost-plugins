@@ -41,6 +41,8 @@
   .passo > .marca { width:18px; flex:none; text-align:center; } .passo > div { flex:1; min-width:0; }
   textarea.codigo { font:12px/1.4 var(--mono); min-height:320px; }
   .barra { height:8px; border-radius:4px; background:var(--line); overflow:hidden; min-width:120px; } .barra > i { display:block; height:100%; background:var(--accent); } .barra.cheia > i { background:var(--warn); } .barra.bateu > i { background:var(--err); }
+  [hidden] { display:none !important; } .rotulo-barra { width:90px; white-space:nowrap; flex:none; }
+  nav.subabas { border-bottom:1px solid var(--line); margin-bottom:12px; } nav.subabas button { padding:6px 10px; }
   .regra { border:1px solid var(--line); border-radius:var(--radius-card); padding:8px 10px; margin-bottom:8px; background:var(--bg); } .regra .row label { color:var(--muted); font-size:12px; }
   .n { text-align:right; font-family:var(--mono); white-space:nowrap; } th.n { font-family:var(--font); }
   .rolar { overflow-x:auto; } .nota { font-size:12px; margin:6px 0 0; } .stat .sub { font-size:12px; margin-top:2px; }
@@ -1237,9 +1239,9 @@ function destinatarios(workers) {
 // ---- Chaves de IA no cofre (fim) ----------------------------------------------------------------------------------
 
 /** O cartão das chaves de IA: as que estão no cofre do VVBuilder e o formulário que cola uma do cofre do VVPost. */
-async function chavesCard() {
+async function chavesCard(lidos) {
   const temCofre = !!(window.vvpost && vvpost.secrets && contexto && contexto.secrets)
-  const [k, cofre, clientes] = await Promise.all([
+  const [k, cofre, clientes] = lidos ? [lidos.k, lidos.cofre, lidos.clientes] : await Promise.all([
     get('/api/agent-keys'),
     temCofre ? vvpost.secrets.list().catch((e) => ({ erro: e.message || String(e) })) : Promise.resolve(null),
     get('/api/clients').catch(() => [])
@@ -1288,10 +1290,7 @@ async function chavesCard() {
   const enviar = el('button', { class: 'act primary', onclick: async () => {
     try {
       const nome = nomeDaChave(variavel.value, escopo.value)
-      if (!segredo.value) throw new Error('Escolha o segredo do cofre do VVPost (um segredo do ambiente com valor). Crie em Segredos, no ambiente escolhido.')
-      if (!workers.length) throw new Error('Nenhum worker com chave pública: suba um worker e tente de novo (a chave vai cifrada para cada worker).')
-      const r = await vvpost.secrets.seal({ name: segredo.value, as: nome, recipients: workers })
-      await api('PUT', `/api/agent-keys/${encodeURIComponent(nome)}`, { sealed: r.sealed })
+      const r = await colarDoCofre(segredo.value, nome, workers)
       const cliente = escopo.value.startsWith('cliente:') ? escopo.value.slice(8) : null
       if (cliente && propria.checked !== soPropria.has(cliente)) await api('PUT', `/api/clients/${encodeURIComponent(cliente)}/limits`, { so_chave_propria: propria.checked })
       await mostrar('contas')
@@ -1311,10 +1310,265 @@ async function chavesCard() {
     el('div', { class: 'row' }, enviar, el('span', { class: 'muted' }, workers.length ? `vai para ${workers.length} worker(s): ${workers.map((w) => w.id).join(', ')}` : 'nenhum worker com chave pública ainda')))
 }
 
+// ---- Contas: resumo e assistente (início) -------------------------------------------------------------------------
+// As formas de entrar vêm do catálogo que os workers mandam (os manifestos das CLIs, que são plugins do worker): a tela
+// não conhece CLI nenhuma pelo nome. Uma conta é uma CLI + uma forma (login na máquina, chave pelo portão ou segredo no
+// ambiente da CLI) + os campos dela; o segredo nunca passa por aqui: vai do cofre do VVPost, cifrado, como VAR@conta.
+const FORMA_EM_PALAVRAS = { login: 'login na máquina', chave: 'chave pelo portão', direto: 'segredo no ambiente' }
+const COBRANCA_EM_PALAVRAS = { assinatura: 'assinatura', api: 'por uso', nuvem: 'nuvem', gratis: 'grátis', local: 'local' }
+const ID_CONTA = /^[a-z0-9][a-z0-9._-]{0,39}$/
+
+/** As contas por CLI, na ordem do catálogo: quantas prontas, quantas pedem algo e as máquinas no ar. */
+function resumoDasContas(contas, catalogo) {
+  const por = new Map()
+  for (const [id, c] of Object.entries(catalogo || {})) {
+    por.set(id, { cli: id, rotulo: c.rotulo || id, origem: c.origem || '', contas: [], prontas: 0, pendentes: 0, bateram: 0,
+      maquinas: (c.maquinas || []).filter((m) => m.online && m.instalada).map((m) => m.nome) })
+  }
+  for (const c of contas || []) {
+    const cli = c.cli || (c.clis || [])[0] || ''
+    if (!por.has(cli)) por.set(cli, { cli, rotulo: cli || 'Outras chaves', origem: '', contas: [], prontas: 0, pendentes: 0, bateram: 0, maquinas: [] })
+    const g = por.get(cli)
+    g.contas.push(c)
+    if (c.pronta) g.prontas++
+    if ((c.faltam || []).length) g.pendentes++
+    if (c.bateu) g.bateram++
+  }
+  return [...por.values()]
+}
+
+/** Os segredos que a forma pede para a conta, com o nome no cofre do VVBuilder (VAR@conta). */
+function segredosDaForma(m, id) {
+  return ((m && m.segredos) || []).map((s) => ({ ...s, nome: `${s.var}@${id}` }))
+}
+
+/** A conta do assistente no formato de /api/contas; erro em palavras quando falta algo. "editando" é o id que se edita. */
+function contaDoAssistente(f, catalogo, existentes, editando) {
+  const cli = (catalogo || {})[f.cli]
+  if (!cli) throw new Error('Escolha a CLI.')
+  const m = (cli.metodos || []).find((x) => x.id === f.metodo)
+  if (!m) throw new Error('Escolha a forma de entrar.')
+  const id = String(f.id || '').trim().toLowerCase()
+  if (!ID_CONTA.test(id)) throw new Error('O nome curto da conta: minúsculas, números, ".", "-" e "_" (até 40), como claude-pessoal.')
+  if (id !== editando && (existentes || []).some((c) => c.id === id)) throw new Error(`Já existe a conta ${id}: escolha outro nome.`)
+  const c = { id, cli: f.cli, metodo: m.id }
+  if (String(f.nome || '').trim()) c.nome = String(f.nome).trim()
+  const config = {}
+  for (const x of m.campos || []) {
+    const v = String((f.campos || {})[x.var] || '').trim()
+    if (v) config[x.var] = v
+    else if (!x.opcional) throw new Error(`Preencha ${x.rotulo || x.var}.`)
+  }
+  if (Object.keys(config).length) c.config = config
+  if (m.forma === 'login') {
+    if (!f.maquina) throw new Error('Escolha a máquina onde a CLI entra (a pasta de login fica nela).')
+    c.maquina = f.maquina
+    if (String(f.pasta || '').trim()) c.pasta = String(f.pasta).trim()
+  }
+  const et = lista(f.etiquetas)
+  if (et.length) c.etiquetas = et
+  return c
+}
+
+/** Troca as cotas de uma conta na lista inteira (o PUT troca a lista toda), sem mexer nas das outras. */
+function trocarCotas(todas, conta, novas) {
+  return [...(todas || []).filter((q) => q.conta !== conta), ...(novas || [])]
+}
+
+/** Quanto da cota já foi (0 a 100), com a medida do "ate". */
+function pctDaCota(q) {
+  const m = /^(\d+(?:\.\d+)?)/.exec(String(q.ate || ''))
+  return m && Number(m[1]) > 0 && q.usado !== null && q.usado !== undefined ? (100 * q.usado) / Number(m[1]) : 0
+}
+// ---- Contas: resumo e assistente (fim) ----------------------------------------------------------------------------
+
+/** Cola um segredo do cofre do VVPost no do VVBuilder, cifrado para cada worker com chave pública. */
+async function colarDoCofre(segredo, nome, workers) {
+  if (!segredo) throw new Error('Escolha o segredo do cofre do VVPost (um segredo do ambiente com valor). Crie em Segredos, no ambiente escolhido.')
+  if (!workers.length) throw new Error('Nenhum worker com chave pública: suba um worker e tente de novo (a chave vai cifrada para cada worker).')
+  const r = await vvpost.secrets.seal({ name: segredo, as: nome, recipients: workers })
+  await api('PUT', `/api/agent-keys/${encodeURIComponent(nome)}`, { sealed: r.sealed })
+  return r
+}
+
+/** Um comando para a pessoa rodar, com o botão de copiar. */
+function comando(texto) {
+  return el('span', { class: 'row', style: 'margin:0' }, el('code', {}, texto), el('button', { class: 'act', 'aria-label': 'Copiar o comando', onclick: async () => {
+    try { await navigator.clipboard.writeText(texto); aviso('Comando copiado.', true) } catch { aviso('Não deu para copiar: selecione o comando e copie.') }
+  } }, 'Copiar'))
+}
+
+let abaContas = 'contas'
+
 async function contasTela(main) {
-  const [d, s, chaves] = await Promise.all([get('/api/contas'), get('/api/settings'), chavesCard()])
+  const temCofre = !!(window.vvpost && vvpost.secrets && contexto && contexto.secrets)
+  const [d, s, k, cofre, clientes] = await Promise.all([get('/api/contas'), get('/api/settings'), get('/api/agent-keys'),
+    temCofre ? vvpost.secrets.list().catch((e) => ({ erro: e.message || String(e) })) : Promise.resolve(null),
+    get('/api/clients').catch(() => [])])
   const rot = s.roteador || {}
-  // Limites dos planos, somados por fornecedor (a janela mais cheia de cada um), com a volta.
+  const cat = d.catalogo || {}
+  const cadastradas = d.cadastradas || []
+  const workers = destinatarios(k.workers)
+  const segredosDoCofre = (cofre && cofre.secrets) || []
+  const escolhaDoCofre = (rotulo, sugestao) => el('select', { 'aria-label': rotulo },
+    segredosDoCofre.length ? [el('option', { value: '' }, 'escolha um segredo do cofre'),
+      ...segredosDoCofre.map((x) => el('option', { value: x.name, disabled: !x.configured, selected: x.configured && x.name === sugestao }, x.configured ? x.name : `${x.name} (sem valor)`))]
+      : el('option', { value: '' }, temCofre ? 'nenhum segredo no ambiente' : 'cofre do VVPost indisponível'))
+  const salvarContas = async (lista, cotas, msg) => {
+    await api('PUT', '/api/contas', { contas: lista, ...(cotas ? { cotas } : {}) })
+    await mostrar('contas'); if (msg) aviso(msg, true)
+  }
+
+  // ---- Assistente de nova conta (ou de edição): CLI → forma → nome, máquina, campos e segredos → cota.
+  const assistente = el('div', { class: 'card', hidden: true })
+  const abrirAssistente = (base) => {
+    const editando = base && base.id
+    const cliSel = el('select', { 'aria-label': 'CLI da conta' }, el('option', { value: '' }, 'escolha a CLI'),
+      Object.entries(cat).map(([id, c]) => el('option', { value: id, selected: base && base.cli === id }, c.rotulo || id)))
+    const corpo = el('div', {})
+    let metodo = base && base.metodo
+    const pintarCorpo = () => {
+      const cli = cat[cliSel.value]
+      if (!cli) return corpo.replaceChildren(el('p', { class: 'muted' }, Object.keys(cat).length ? 'Escolha a CLI para ver as formas de entrar dela.' : 'Nenhum worker mandou o catálogo ainda: suba um worker desta versão.'))
+      const metodos = cli.metodos || []
+      if (!metodos.some((x) => x.id === metodo)) metodo = (metodos[0] || {}).id
+      const formas = el('div', {}, metodos.map((x) => el('label', { class: 'regra', style: 'display:block;cursor:pointer' },
+        el('div', { class: 'row', style: 'margin:0' }, el('input', { type: 'radio', name: 'forma-conta', value: x.id, checked: x.id === metodo, onchange: () => { metodo = x.id; pintarCorpo() } }),
+          el('b', {}, x.rotulo), el('span', { class: 'pill' }, FORMA_EM_PALAVRAS[x.forma] || x.forma), el('span', { class: 'pill' }, COBRANCA_EM_PALAVRAS[x.cobranca] || x.cobranca)),
+        x.descricao ? el('div', { class: 'muted nota' }, x.descricao) : null)))
+      const m = metodos.find((x) => x.id === metodo)
+      const sugestao = editando || `${cliSel.value}-${(d.contas || []).filter((c) => (c.cli || '') === cliSel.value).length + 1}`
+      const id = el('input', { 'aria-label': 'Nome curto da conta', value: editando || sugestao, disabled: !!editando, style: 'width:180px' })
+      const nome = el('input', { 'aria-label': 'Nome para mostrar', value: (base && base.nome) || '', placeholder: 'Pessoal, Empresa...', style: 'width:180px' })
+      const etiquetas = el('input', { 'aria-label': 'Etiquetas', value: ((base && base.etiquetas) || []).join(', '), placeholder: 'pessoal, empresa', style: 'width:160px' })
+      const maquinas = (cli.maquinas || []).filter((x) => x.instalada)
+      const maquina = el('select', { 'aria-label': 'Máquina' }, maquinas.length ? maquinas.map((x) => el('option', { value: x.nome, selected: base && base.maquina === x.nome }, x.nome + (x.online ? '' : ' (fora do ar)')))
+        : el('option', { value: '' }, 'nenhuma máquina com esta CLI'))
+      const pasta = el('input', { 'aria-label': 'Pasta de login', value: (base && base.pasta) || '', placeholder: '.vvbuilder/contas/<nome>', style: 'width:220px' })
+      const campos = Object.fromEntries((m && m.campos || []).map((x) => [x.var, el('input', { 'aria-label': x.rotulo || x.var, value: ((base && base.config) || {})[x.var] || '', placeholder: x.exemplo || '', style: 'width:280px' })]))
+      const segs = segredosDaForma(m, '…')
+      const escolhas = Object.fromEntries(segs.map((x) => [x.var, escolhaDoCofre(`Segredo ${x.var}`, x.var)]))
+      const cotaAte = el('input', { 'aria-label': 'Cota inicial', placeholder: '60% ou 30 usd', style: 'width:120px' })
+      const cotaJanela = el('select', { 'aria-label': 'Janela da cota inicial' }, JANELAS_COTA.map((j) => el('option', { value: j }, j)))
+      const salvar = el('button', { class: 'act primary', onclick: async () => {
+        try {
+          const lida = { cli: cliSel.value, metodo, id: id.value, nome: nome.value, maquina: maquina.value, pasta: pasta.value, etiquetas: etiquetas.value,
+            campos: Object.fromEntries(Object.entries(campos).map(([v, n]) => [v, n.value])) }
+          const nova = contaDoAssistente(lida, cat, d.contas, editando)
+          const cotas = cotaAte.value.trim() ? [...(d.cotas || []), ...cotasDoFormulario([{ conta: nova.id, janela: cotaJanela.value, ate: cotaAte.value, ao_bater: 'pular' }])] : null
+          const coladas = []
+          await api('PUT', '/api/contas', { contas: [...cadastradas.filter((c) => c.id !== nova.id), nova], ...(cotas ? { cotas } : {}) })
+          for (const x of segredosDaForma(m, nova.id)) {
+            const de = escolhas[x.var].value
+            if (!de) continue
+            try { await colarDoCofre(de, x.nome, workers); coladas.push(x.nome) } catch (e) { if (e && e.code === 'CANCELLED') break; throw e }
+          }
+          await mostrar('contas')
+          aviso(`Conta ${nova.id} ${editando ? 'salva' : 'criada'}${coladas.length ? `, com ${coladas.join(', ')} do cofre` : ''}.` +
+            (m.forma === 'login' ? ' Falta entrar nela na máquina: o comando está no cartão da conta.' : ''), true)
+        } catch (e) { falha(e) }
+      } }, editando ? 'Salvar a conta' : 'Criar a conta')
+      // el() achata as listas e pula o null; replaceChildren não.
+      corpo.replaceChildren(el('div', {},
+        el('h3', {}, '2. Forma de entrar'), formas,
+        m && m.aviso ? el('p', { class: 'warn nota' }, m.aviso) : null,
+        el('h3', {}, '3. A conta'),
+        el('div', { class: 'row' }, el('label', {}, 'Nome curto ', id), el('label', {}, 'Mostrar como ', nome), el('label', {}, 'Etiquetas ', etiquetas)),
+        m && m.forma === 'login' ? el('div', {},
+          el('div', { class: 'row' }, el('label', {}, 'Máquina ', maquina), el('label', {}, 'Pasta ', pasta)),
+          el('p', { class: 'muted nota' }, cli.varias_contas ? 'Cada conta tem a pasta de login dela nesta máquina: dá para ter a pessoal e a da empresa lado a lado. Depois de criar, rode o comando de entrar que aparece no cartão.'
+            : 'Esta CLI guarda o login numa pasta só por máquina: uma conta de login por máquina.')) : null,
+        Object.entries(campos).map(([v, n]) => el('div', { class: 'row' }, el('label', {}, `${(m.campos.find((x) => x.var === v) || {}).rotulo || v} `, n))),
+        segs.length ? el('div', {}, el('p', { class: 'muted nota' }, m.forma === 'chave' ? 'O segredo vai cifrado para cada worker e passa pelo portão: o agente nunca vê.' : 'O segredo vai cifrado para cada worker e entra no ambiente da CLI só nos jobs desta conta.'),
+          segs.map((x) => el('div', { class: 'row' }, el('label', {}, `${x.rotulo || x.var}${x.opcional ? ' (opcional)' : ''} `, escolhas[x.var]))),
+          m.gerar ? el('p', { class: 'muted nota' }, 'Onde gerar: ', m.gerar) : null,
+          temCofre ? null : el('p', { class: 'warn nota' }, 'Sem o cofre do VVPost aqui: crie a conta e cole o segredo depois, na aba Chaves.')) : null,
+        editando ? null : el('div', {}, el('h3', {}, '4. Cota da esteira (opcional)'),
+          el('div', { class: 'row' }, el('label', {}, 'Até ', cotaAte), el('label', {}, 'na janela ', cotaJanela)),
+          el('p', { class: 'muted nota' }, '"60%" deixa 40% da janela do plano para você; "30 usd", "tokens" ou "passos" contam o que a esteira gastou.')),
+        el('div', { class: 'row' }, salvar, el('button', { class: 'act', onclick: () => { assistente.hidden = true } }, 'Cancelar'))))
+    }
+    cliSel.addEventListener('change', () => { metodo = null; pintarCorpo() })
+    pintarCorpo()
+    assistente.replaceChildren(el('b', {}, editando ? `Conta ${editando}` : 'Nova conta'), el('h3', {}, '1. CLI'), el('div', { class: 'row' }, cliSel), corpo)
+    assistente.hidden = false
+    assistente.scrollIntoView && assistente.scrollIntoView({ block: 'start' })
+  }
+
+  // ---- O cartão de uma conta: forma, estado, janelas do plano, cotas da esteira e o que falta.
+  const cartaoConta = (c) => {
+    const cadastrada = cadastradas.find((x) => x.id === c.id)
+    const estado = c.bateu ? el('span', { class: 'pill err' }, c.bateu.ao_bater === 'parar' ? 'bateu a cota: fora' : 'bateu a cota: no fim da fila')
+      : (c.faltam || []).length ? el('span', { class: 'pill warn' }, 'falta configurar') : c.pronta ? el('span', { class: 'pill ok' }, 'pronta') : el('span', { class: 'pill muted' }, 'nenhuma máquina no ar')
+    const planos = (c.limites || []).map((l) => el('div', { class: 'row', style: 'margin:2px 0' }, el('span', { class: 'muted rotulo-barra' }, `plano ${l.janela}`),
+      l.usado !== null && l.usado !== undefined ? barra(l.usado, l.bloqueado, `${Number(l.usado).toFixed(0)}% usado`) : el('span', {}, l.saldo !== null && l.saldo !== undefined ? `saldo ${l.saldo} ${l.moeda || ''}` : '–'),
+      el('span', { class: 'muted' }, l.usado !== null && l.usado !== undefined ? `${Number(l.usado).toFixed(0)}%` : ''), el('span', { class: 'muted' }, l.motivo || falta(l.reset))))
+    const proprias = (d.cotas || []).filter((q) => q.conta === c.id)
+    const cotas = (c.cotas || []).map((q) => el('div', { class: 'row', style: 'margin:2px 0' }, el('span', { class: 'muted rotulo-barra' }, `esteira ${q.janela}`), barra(pctDaCota(q), c.bateu),
+      el('span', { class: 'muted' }, `${q.usado === null || q.usado === undefined ? '–' : Number(q.usado).toFixed(q.ate.endsWith('usd') ? 2 : 0)} de ${q.ate}${q.conta === '*' ? ' (cota de todas)' : ''}`),
+      q.conta === c.id ? el('button', { class: 'act', 'aria-label': `Tirar a cota ${q.janela} de ${c.id}`, onclick: async () => {
+        try { await api('PUT', '/api/contas', { cotas: trocarCotas(d.cotas, c.id, proprias.filter((x) => x.janela !== q.janela)) }); await mostrar('contas'); aviso('Cota tirada.', true) } catch (e) { falha(e) }
+      } }, '×') : null))
+    const faltam = (c.faltam || []).map((f) => {
+      if (f.o_que === 'entrar') return el('li', {}, `Entrar na conta em ${c.maquina || 'na máquina'}: no terminal dela, `, comando(f.comando || c.entrar || ''))
+      if (f.o_que === 'segredo') {
+        const nomeNoCofre = `${f.var}@${c.id}`
+        const sel = escolhaDoCofre(`Segredo para ${nomeNoCofre}`, f.var)
+        return el('li', {}, `${f.texto}: `, temCofre ? el('span', { class: 'row', style: 'display:inline-flex;margin:0' }, sel, el('button', { class: 'act primary', onclick: async () => {
+          try { await colarDoCofre(sel.value, nomeNoCofre, workers); await mostrar('contas'); aviso(`${nomeNoCofre} colada do cofre, cifrada para os workers.`, true) } catch (e) { if (!(e && e.code === 'CANCELLED')) falha(e) }
+        } }, 'Cifrar e colar')) : el('span', { class: 'muted' }, `cole ${nomeNoCofre} na aba Chaves`))
+      }
+      return el('li', {}, `${f.texto}: `, el('a', { href: '#', onclick: (e) => { e.preventDefault(); abrirAssistente(cadastrada || c) } }, 'preencher'))
+    })
+    const ate = el('input', { 'aria-label': `Nova cota de ${c.id}`, placeholder: '60% ou 30 usd', style: 'width:110px' })
+    const janela = el('select', { 'aria-label': `Janela da nova cota de ${c.id}` }, JANELAS_COTA.map((j) => el('option', { value: j }, j)))
+    const bater = el('select', { 'aria-label': `Ao bater a cota de ${c.id}` }, [['pular', 'vai para o fim'], ['parar', 'fica de fora']].map(([v, t]) => el('option', { value: v }, t)))
+    const novaCota = el('div', { class: 'row', hidden: true }, el('span', { class: 'muted' }, 'Até'), ate, el('span', { class: 'muted' }, 'na janela'), janela, el('span', { class: 'muted' }, 'ao bater'), bater,
+      el('button', { class: 'act primary', onclick: async () => {
+        try {
+          const nova = cotasDoFormulario([{ conta: c.id, janela: janela.value, ate: ate.value, ao_bater: bater.value }])
+          await api('PUT', '/api/contas', { cotas: trocarCotas(d.cotas, c.id, [...proprias.filter((x) => x.janela !== janela.value), ...nova]) })
+          await mostrar('contas'); aviso(`Cota de ${c.id} salva.`, true)
+        } catch (e) { falha(e) }
+      } }, 'Salvar a cota'))
+    const configuravel = c.cli && cat[c.cli]
+    return el('div', { class: 'regra' },
+      el('div', { class: 'row topo' }, el('span', { class: 'row', style: 'margin:0' }, el('b', {}, c.nome || c.id), c.nome ? el('code', { class: 'muted' }, c.id) : null, estado,
+        c.forma ? el('span', { class: 'pill' }, FORMA_EM_PALAVRAS[c.forma] || c.forma) : el('span', { class: 'pill' }, c.tipo),
+        c.cobranca ? el('span', { class: 'pill' }, COBRANCA_EM_PALAVRAS[c.cobranca] || c.cobranca) : null,
+        (c.etiquetas || []).map((t) => el('span', { class: 'pill muted' }, t))),
+        el('span', { class: 'row', style: 'margin:0' },
+          el('button', { class: 'act', onclick: () => { novaCota.hidden = !novaCota.hidden } }, 'Cota'),
+          configuravel ? el('button', { class: 'act', onclick: () => abrirAssistente(cadastrada || { id: c.id, cli: c.cli }) }, cadastrada ? 'Editar' : 'Configurar') : null,
+          cadastrada ? el('button', { class: 'act perigo', 'aria-label': `Tirar a conta ${c.id}`, onclick: async () => {
+            try { await salvarContas(cadastradas.filter((x) => x.id !== c.id), proprias.length ? trocarCotas(d.cotas, c.id, []) : null, `Conta ${c.id} tirada${c.gerada ? ': volta a ser a que o worker mostra' : ''}.`) } catch (e) { falha(e) }
+          } }, 'Tirar') : null)),
+      el('div', { class: 'muted nota', style: 'margin:0 0 6px' }, [c.metodo_rotulo || (c.chave ? `chave ${c.chave}` : c.gerada ? 'o que o worker mostra' : ''),
+        (c.maquinas || []).length ? `em ${c.maquinas.join(', ')}` : c.maquina ? `máquina ${c.maquina}` : ''].filter(Boolean).join(' · ')),
+      c.aviso ? el('p', { class: 'warn nota' }, c.aviso) : null,
+      planos, cotas, !planos.length && !cotas.length ? el('p', { class: 'muted nota' }, 'Sem janela do plano informada e sem cota da esteira.') : null,
+      faltam.length ? el('ul', { class: 'nota' }, faltam) : null,
+      c.bateu ? el('p', { class: 'err nota' }, c.bateu.motivo) : null,
+      novaCota)
+  }
+
+  // ---- Aba Contas: o resumo por CLI e as contas de cada uma.
+  const grupos = resumoDasContas(d.contas, cat)
+  const resumo = el('div', { class: 'grid' }, grupos.filter((g) => g.contas.length || g.maquinas.length).map((g) => el('div', { class: 'card stat', style: 'margin:0' },
+    el('span', { class: 'muted' }, g.rotulo), g.contas.length ? [el('b', {}, `${g.prontas} de ${g.contas.length}`), el('div', { class: 'muted sub' }, g.contas.length === 1 ? 'conta pronta' : 'contas prontas')]
+      : [el('b', {}, '–'), el('a', { href: '#', class: 'sub', onclick: (e) => { e.preventDefault(); abrirAssistente({ cli: g.cli }) } }, 'criar a primeira conta')],
+    g.pendentes ? el('div', { class: 'warn sub' }, g.pendentes === 1 ? '1 falta configurar' : `${g.pendentes} faltam configurar`) : null, g.bateram ? el('div', { class: 'err sub' }, g.bateram === 1 ? '1 bateu a cota' : `${g.bateram} bateram a cota`) : null)))
+  const listaContas = grupos.filter((g) => g.contas.length).map((g) => el('div', {},
+    el('h3', {}, g.rotulo, el('span', { class: 'muted', style: 'font-weight:400' }, [g.origem, g.maquinas.length ? `no ar em ${g.maquinas.join(', ')}` : ''].filter(Boolean).map((t) => ` · ${t}`).join(''))),
+    g.contas.map(cartaoConta)))
+  const semCli = grupos.filter((g) => !g.contas.length && g.maquinas.length).map((g) => g.rotulo)
+  const abaContasEl = el('div', {},
+    el('div', { class: 'row topo' }, el('p', { class: 'muted', style: 'margin:0' }, 'Cada conta é uma CLI com uma forma de entrar: o login da assinatura numa máquina, uma chave que passa pelo portão ou um segredo no ambiente da CLI (gateway, Bedrock, Vertex...). As formas vêm das CLIs instaladas nos workers.'),
+      el('button', { class: 'act primary', onclick: () => abrirAssistente(null) }, 'Nova conta')),
+    assistente, resumo, listaContas.length ? listaContas : el('p', { class: 'muted' }, 'Nenhuma conta ainda: crie uma em Nova conta, ou entre numa CLI no worker.'),
+    semCli.length ? el('p', { class: 'muted nota' }, `Instaladas sem conta: ${semCli.join(', ')}.`) : null)
+
+  // ---- Aba Cotas: os limites dos planos e a lista de cotas da esteira.
   const porProvedor = {}
   for (const l of d.limites || []) (porProvedor[l.provedor] = porProvedor[l.provedor] || []).push(l)
   const limitesCard = el('div', { class: 'card' }, el('b', {}, 'Limites dos planos'),
@@ -1324,16 +1578,6 @@ async function contasTela(main) {
           el('td', {}, l.usado !== null && l.usado !== undefined ? barra(l.usado, l.bloqueado, `${Number(l.usado).toFixed(0)}% usado`) : l.saldo !== null && l.saldo !== undefined ? `saldo ${l.saldo} ${l.moeda || ''}` : '–'),
           el('td', { class: 'muted' }, l.motivo || falta(l.reset)))))))
       : el('p', { class: 'muted' }, 'Nenhum provedor informou limite ainda: os workers leem as janelas do Claude, do Codex, do OpenRouter e o saldo da DeepSeek no heartbeat.'))
-  const contasCard = el('div', { class: 'card' }, el('b', {}, 'Contas'),
-    el('p', { class: 'muted' }, 'Uma conta por CLI com login e uma por chave nos workers (a chave com o escopo de uma conta, em Chaves de IA, faz a conta usar a API).'),
-    el('table', {}, el('thead', {}, el('tr', {}, ['Conta', 'Tipo', 'Máquinas', 'Cotas'].map((h) => el('th', {}, h)))),
-      el('tbody', {}, (d.contas || []).map((c) => el('tr', {}, el('td', {}, c.nome || c.id), el('td', {}, c.tipo), el('td', { class: 'muted' }, (c.maquinas || []).join(', ') || '–'),
-        el('td', {}, (c.cotas || []).length ? (c.cotas || []).map((q) => {
-          const m = /^(\d+(?:\.\d+)?)/.exec(q.ate)
-          const pct = m && q.usado !== null && q.usado !== undefined ? (100 * q.usado) / Number(m[1]) : 0
-          return el('div', { class: 'row' }, barra(pct, c.bateu), el('span', { class: 'muted' }, `${q.usado === null || q.usado === undefined ? '–' : Number(q.usado).toFixed(q.ate.endsWith('usd') ? 2 : 0)} de ${q.ate} (${q.janela})`))
-        }) : el('span', { class: 'muted' }, 'sem cota'), c.bateu ? el('div', { class: 'err' }, c.bateu.motivo + (c.bateu.ao_bater === 'parar' ? ': fora' : ': no fim da fila')) : null))))))
-  // Cotas editáveis.
   const ids = (d.contas || []).map((c) => c.id)
   const linhaCota = (q = {}) => {
     const l = {
@@ -1348,7 +1592,7 @@ async function contasTela(main) {
   const cotas = (d.cotas || []).map(linhaCota)
   const caixaCotas = el('div', {}, cotas.map((l) => l.no))
   const cotasCard = el('div', { class: 'card' }, el('b', {}, 'Cotas da esteira'),
-    el('p', { class: 'muted' }, 'Quanto a esteira pode usar de cada conta, além do limite do plano. "60%" deixa 40% da janela para você; "30 usd", "tokens" ou "passos" contam o que a esteira gastou na janela.'),
+    el('p', { class: 'muted' }, 'Quanto a esteira pode usar de cada conta, além do limite do plano. "60%" deixa 40% da janela para você; "30 usd", "tokens" ou "passos" contam o que a esteira gastou na janela. "*" vale para todas.'),
     el('datalist', { id: 'contas-ids' }, ['*', ...ids].map((i) => el('option', { value: i }))), caixaCotas,
     el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => { const l = linhaCota(); cotas.push(l); caixaCotas.append(l.no) } }, 'Nova cota'),
       el('button', { class: 'act primary', onclick: async () => {
@@ -1357,7 +1601,8 @@ async function contasTela(main) {
           await mostrar('contas'); aviso('Cotas salvas.', true)
         } catch (e) { falha(e) }
       } }, 'Salvar as cotas')))
-  // Regras editáveis, em cartões; a ordem importa.
+
+  // ---- Aba Regras: a lista de regras de escolha de modelo, em cartões (a ordem importa), e Simular.
   const regras = []
   const caixaRegras = el('div', {})
   const campo = (rotulo, no) => el('label', {}, rotulo + ' ', no)
@@ -1366,7 +1611,7 @@ async function contasTela(main) {
     const l = { nome: el('input', { 'aria-label': 'Nome da regra', value: r.nome || '', placeholder: 'Nome', style: 'width:220px' }) }
     for (const [k, , ph] of QUANDO_CAMPOS) l[k] = el('input', { 'aria-label': k, value: (q[k] || []).join(', '), placeholder: ph, style: 'width:110px' })
     l.rodada = el('input', { 'aria-label': 'rodada', value: q.rodada ?? '', placeholder: '2', style: 'width:50px' })
-    l.usar = el('input', { 'aria-label': 'Usar', value: (r.usar || []).join(', '), placeholder: 'claude-code:claude-sonnet-5-5, grupo:fortes, dificuldade', style: 'width:100%' })
+    l.usar = el('input', { 'aria-label': 'Usar', value: (r.usar || []).join(', '), placeholder: 'claude-code:claude-sonnet-5-5@empresa, grupo:fortes, dificuldade', style: 'width:100%' })
     l.como = el('select', { 'aria-label': 'Como' }, COMO.map(([v, t]) => el('option', { value: v, selected: (r.como || 'ordem') === v }, t)))
     l.evitarCli = el('input', { type: 'checkbox', 'aria-label': 'Evitar a CLI do Coder', checked: (r.evitar || []).includes('mesma-cli-do-coder') })
     l.evitarConta = el('input', { type: 'checkbox', 'aria-label': 'Evitar a conta do Coder', checked: (r.evitar || []).includes('mesma-conta-do-coder') })
@@ -1390,10 +1635,9 @@ async function contasTela(main) {
   const ler = () => regrasDoFormulario(regras.map((l) => ({
     nome: l.nome.value, ...Object.fromEntries(QUANDO_CAMPOS.map(([k]) => [k, l[k].value])), rodada: l.rodada.value, usar: l.usar.value,
     como: l.como.value, evitarCli: l.evitarCli.checked, evitarConta: l.evitarConta.checked, nunca: l.nunca.value, senao: l.senao.value })))
-  const grupos = el('textarea', { 'aria-label': 'Grupos', class: 'codigo', style: 'min-height:60px', placeholder: '{"fortes": ["claude-code:claude-opus-5-5", "codex:gpt-5"]}' },
+  const gruposRegras = el('textarea', { 'aria-label': 'Grupos', class: 'codigo', style: 'min-height:60px', placeholder: '{"fortes": ["claude-code:claude-opus-5-5", "codex:gpt-5"]}' },
     rot.grupos && Object.keys(rot.grupos).length ? JSON.stringify(rot.grupos) : '')
-  const lerGrupos = () => { const t = grupos.value.trim(); if (!t) return {}; try { return JSON.parse(t) } catch { throw new Error('Grupos: JSON {"nome": ["cli:modelo", ...]}') } }
-  // Simular com a lista da tela.
+  const lerGrupos = () => { const t = gruposRegras.value.trim(); if (!t) return {}; try { return JSON.parse(t) } catch { throw new Error('Grupos: JSON {"nome": ["cli:modelo", ...]}') } }
   const simEtapa = el('select', { 'aria-label': 'Etapa a simular' }, ETAPAS.map(([v, t]) => el('option', { value: v, selected: v === 'code' }, t)))
   const simNivel = el('select', { 'aria-label': 'Nível a simular' }, ['simples', 'media', 'complexa', 'maxima'].map((v) => el('option', { value: v, selected: v === 'media' }, v)))
   const simRepo = el('input', { 'aria-label': 'Repositório a simular', placeholder: 'repositório (opcional)', style: 'width:180px' })
@@ -1410,10 +1654,10 @@ async function contasTela(main) {
     } catch (e) { falha(e) }
   } }, 'Simular')
   const regrasCard = el('div', { class: 'card' }, el('b', {}, 'Regras de escolha de modelo'),
-    el('p', { class: 'muted' }, 'A primeira regra que casa com o passo escolhe. Usar: cli:modelo (com o peso depois do espaço, como "codex:gpt-5 70"), grupo:<nome> ou dificuldade (os níveis do Automático). Uma regra só com Nunca tira candidatos de tudo o que vem abaixo dela. Sem regra que case, valem as etapas e os níveis.'),
+    el('p', { class: 'muted' }, 'A primeira regra que casa com o passo escolhe. Usar: cli:modelo (com "@conta" para uma conta e o peso depois do espaço, como "codex:gpt-5 70"), grupo:<nome> ou dificuldade (os níveis do Automático). Uma regra só com Nunca tira candidatos de tudo o que vem abaixo dela. Sem regra que case, valem as etapas e os níveis.'),
     caixaRegras,
     el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => { const l = linhaRegra(); regras.push(l); caixaRegras.append(l.no) } }, 'Nova regra')),
-    el('p', { class: 'muted' }, 'Grupos (nomes para listas de candidatos, usados como grupo:<nome>):'), grupos,
+    el('p', { class: 'muted' }, 'Grupos (nomes para listas de candidatos, usados como grupo:<nome>):'), gruposRegras,
     el('div', { class: 'row' }, el('b', {}, 'Simular'), simEtapa, simNivel, simRodada, simRepo, simular), resultado,
     el('div', { class: 'row' }, el('button', { class: 'act primary', onclick: async () => {
       try {
@@ -1421,8 +1665,19 @@ async function contasTela(main) {
         await mostrar('contas'); aviso('Regras salvas.', true)
       } catch (e) { falha(e) }
     } }, 'Salvar as regras')))
+
+  // ---- As abas da seção.
+  const pendentes = (d.contas || []).filter((c) => (c.faltam || []).length).length
+  const abas = [['contas', 'Contas', abaContasEl, pendentes], ['cotas', 'Cotas', el('div', {}, limitesCard, cotasCard)], ['regras', 'Regras', regrasCard],
+    ['chaves', 'Chaves (avançado)', await chavesCard({ k, cofre, clientes })]]
+  const paineis = abas.map(([id, , no]) => el('div', { hidden: id !== abaContas }, no))
+  const botoes = abas.map(([id, t, , n], i) => el('button', { role: 'tab', 'aria-selected': String(id === abaContas), onclick: () => {
+    abaContas = id
+    botoes.forEach((b, j) => b.setAttribute('aria-selected', String(j === i)))
+    paineis.forEach((p, j) => { p.hidden = j !== i })
+  } }, t, n ? el('span', { class: 'pill warn', style: 'margin-left:6px' }, String(n)) : null))
   pintar(main, s.default_agent === 'auto' ? null : el('div', { class: 'card warn' }, 'As regras valem nas execuções com o agente Automático; hoje o padrão é ', el('b', {}, s.default_agent || '?'), '.'),
-    limitesCard, contasCard, chaves, cotasCard, regrasCard)
+    el('nav', { class: 'subabas', role: 'tablist', 'aria-label': 'Contas e regras' }, botoes), paineis)
 }
 
 // ---- Achados -----------------------------------------------------------------------------------------------------

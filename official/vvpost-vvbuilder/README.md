@@ -210,6 +210,14 @@ execuções do repositório embaixo.
   `cli:modelo` com peso, `grupo:<nome>` ou `dificuldade`; como: em ordem, folga de cota, peso, rodízio ou o mais barato;
   evitar a CLI ou a conta do Coder; nunca), com ↑ ↓ para a ordem, os grupos e **Simular**, que mostra a regra e o
   modelo escolhidos com a lista da tela antes de salvar.
+- **Contas** (vvbuilder-community 0.21.0 ou mais novo): a aba Contas e regras se divide em **Contas**, **Cotas**,
+  **Regras** e **Chaves (avançado)**. Em Contas, um resumo por CLI (quantas contas prontas, quantas faltam configurar e
+  quantas bateram a cota) e um cartão por conta, agrupado pela CLI: a forma de entrar, a cobrança, as janelas do plano e
+  as cotas da esteira em barras, a cota nova ali mesmo, e o que falta (o comando de entrar na máquina, com Copiar, ou o
+  segredo, cifrado do cofre do VVPost como `VAR@conta` num clique). **Nova conta** é um assistente: a CLI, a forma de
+  entrar que ela aceita (as que o manifesto da CLI declara: assinatura, token longo, chave de API, gateway, Bedrock,
+  Vertex, Foundry, BYOK, provedores do OpenCode...), o nome, a máquina e a pasta de login, os campos da forma, os
+  segredos do cofre e uma cota inicial. As formas vêm dos workers: uma CLI nova trazida por kit aparece sozinha.
 - **Chaves de IA** (na aba Contas e regras; vvbuilder-community 0.19.0 e VVPost 0.5.16-beta ou mais novos): as chaves
   coladas no cofre do VVBuilder, com o escopo, os workers que têm e **Tirar**; e o formulário que cola uma chave do
   **cofre do VVPost**: a variável (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`...), o **escopo** (sem escopo, a do operador;
