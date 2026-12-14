@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-ferramenta-blender",
+  "name": "Ferramenta Blender",
+  "summary": "Blender 4.2 LTS sem tela no worker do VVBuilder, com o vv-blender: render de malhas em PNG (cor ou traço) e scripts Python do Blender.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-blender",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "commit": "669e1d277ef4a404d4e5529738f666c203a94805",
+      "path": "official/vvpost-ferramenta-blender",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.22-beta",
+      "artifactSha256": "7d39afb598e0e8c580d5b18b2c469dce0d0ef4e9957606927796f4fdc777804c",
+      "contributes": {}
+    }
+  ]
+}
