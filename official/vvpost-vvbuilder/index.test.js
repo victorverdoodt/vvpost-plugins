@@ -16,7 +16,7 @@ function ctx(respostas, method = 'aoVivo', params) {
     http: {
       async send(req) {
         urls.push(req.url)
-        pedidos.push({ method: req.method, url: req.url, body: req.body ? JSON.parse(req.body) : undefined })
+        pedidos.push({ method: req.method, url: req.url, body: req.body ? (/^[[{]/.test(req.body) ? JSON.parse(req.body) : req.body) : undefined })
         const path = req.url.split('?')[0]
         const status = path in respostas ? 200 : 404
         const body = JSON.stringify(typeof respostas[path] === 'function' ? respostas[path](req.url, req) : respostas[path] ?? {})
@@ -549,7 +549,8 @@ const semNada = { '/api/jobs/page': { rows: [] }, '/api/conversas': [] }
 test('regressão V3: chat.threads oferece o pedido novo no repositório do workspace; sem Git, não', async () => {
   const r = await plugin.pages.console.call(ctx(semNada, 'chat.threads', { repo }))
   assert.deepEqual(r.threads, [])
-  assert.deepEqual(r.create.actions.map((a) => a.id), ['executar', 'conversar'])
+  assert.deepEqual(r.create.actions.map((a) => a.id), ['executar', 'conversar', 'conversar-aprovando'])
+  assert.equal(r.create.attachments.max, 10)
   assert.match(r.create.detail, /loja/)
   const sem = await plugin.pages.console.call(ctx(semNada, 'chat.threads', {}))
   assert.equal(sem.create, undefined)
@@ -1333,4 +1334,54 @@ test('conversa: Rodar os gates e Gates e Revisor só em edição entre turnos, e
   const r = await plugin.pages.console.call(c)
   assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/conversas/9/verificar', body: { revisor: true, por: 'vvpost' } })
   assert.match(r.message, /gates e o Revisor/)
+})
+
+test('conversa: anexos do clipe sobem em base64 e vão na mensagem; executar com anexo pede Conversar', async () => {
+  const subidos = []
+  const anexo = (url, req) => {
+    subidos.push([decodeURIComponent(url.split('nome=')[1]), Buffer.from(req.body, 'base64').toString()])
+    return { sha256: String(subidos.length).repeat(64) }
+  }
+  const c = ctx({ '/api/conversas/anexos': anexo, '/api/conversas/9/mensagens': {} }, 'chat.send', { id: 'conversa:9', text: 'E este log?', attachments: [{ name: 'app log.txt', type: 'text/plain', size: 2, data: Buffer.from('oi').toString('base64') }, { name: 'tela.png', type: 'image/png', size: 3, data: Buffer.from('png').toString('base64') }] })
+  await plugin.pages.console.call(c)
+  assert.deepEqual(subidos, [['app log.txt', 'oi'], ['tela.png', 'png']])
+  assert.ok(c.pedidos[0].url.includes('base64=true'))
+  assert.deepEqual(c.pedidos.at(-1), { method: 'POST', url: '/api/conversas/9/mensagens', body: { texto: 'E este log?', por: 'vvpost', anexos: ['1'.repeat(64), '2'.repeat(64)] } })
+  // Sem anexo, a mensagem vai como antes.
+  const s = ctx({ '/api/conversas/9/mensagens': {} }, 'chat.send', { id: 'conversa:9', text: 'oi' })
+  await plugin.pages.console.call(s)
+  assert.deepEqual(s.pedidos, [{ method: 'POST', url: '/api/conversas/9/mensagens', body: { texto: 'oi', por: 'vvpost' } }])
+  // O pedido novo: Conversar leva os anexos; Conversar aprovando liga a aprovação; Executar com anexo é recusado.
+  const base = { '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: 'b'.repeat(40) }, '/api/conversas': { id: 9 }, '/api/conversas/anexos': { sha256: 'a'.repeat(64) } }
+  const um = [{ name: 'tela.png', type: 'image/png', size: 3, data: Buffer.from('png').toString('base64') }]
+  const nova = ctx(base, 'chat.create', { repo, text: 'O que há nesta tela?', action: 'conversar-aprovando', attachments: um })
+  const r = await plugin.pages.console.call(nova)
+  assert.deepEqual(nova.pedidos.find((p) => p.url === '/api/conversas').body, { repo: 'loja', titulo: 'O que há nesta tela?', mensagem: 'O que há nesta tela?', por: 'vvpost', anexos: ['a'.repeat(64)], aprovar_ferramentas: true })
+  assert.match(r.message, /pede aqui antes/)
+  await assert.rejects(plugin.pages.console.call(ctx(base, 'chat.create', { repo, text: 'Cubra', action: 'executar', attachments: um })), (e) => e.code === 'BAD_PARAMS' && /Conversar/.test(e.message))
+})
+
+test('conversa: o pedido de ferramenta aberto vira mensagem e Aprovar, Sempre e Negar; a caixa aceita anexos', async () => {
+  const conversa = { id: 9, titulo: 'Troque o 500', repo: 'loja', modo: 'edicao', status: 'running', turno_atual: 'turno-2', aprovar_ferramentas: true, mensagens: [
+    { id: 1, turno: 1, autor: 'pessoa', por: 'vvpost', texto: 'Olhe a tela', info: { anexos: [{ sha256: 'a'.repeat(64), nome: 'tela.png' }] } }
+  ], permissoes: [{ id: 4, passo: 'turno-2', ferramenta: 'Bash', entrada: 'npm test', criada: '2026-12-14T15:00:00Z' }] }
+  const v = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa }, 'chat.thread', { id: 'conversa:9' }))
+  assert.deepEqual(v.actions.slice(0, 3).map((a) => [a.id, a.label]), [['ferramenta-aprovar-4', 'Aprovar Bash'], ['ferramenta-sempre-4', 'Sempre Bash'], ['ferramenta-negar-4', 'Negar']])
+  assert.deepEqual(v.messages[0].attachments, [{ name: 'tela.png' }])
+  assert.equal(v.messages[1].kind, 'pede Bash')
+  assert.match(v.messages[1].text, /npm test/)
+  assert.equal(v.compose.attachments.max, 10)
+  for (const [acao, corpo, msg] of [
+    ['ferramenta-aprovar-4', { aprovar: true, sempre: false, por: 'vvpost' }, /segue/],
+    ['ferramenta-sempre-4', { aprovar: true, sempre: true, por: 'vvpost' }, /próximas/],
+    ['ferramenta-negar-4', { aprovar: false, sempre: false, por: 'vvpost', motivo: 'rode só o lint' }, /Negada/]
+  ]) {
+    const c = ctx({ '/api/conversas/9/permissoes/4': { estado: 'ok' } }, 'chat.action', { id: 'conversa:9', action: acao, ...(corpo.motivo && { text: corpo.motivo }) })
+    const r = await plugin.pages.console.call(c)
+    assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/conversas/9/permissoes/4', body: corpo })
+    assert.match(r.message, msg)
+  }
+  // Sem pedido aberto, os botões não aparecem.
+  const sem = await plugin.pages.console.call(ctx({ '/api/conversas/9': { ...conversa, permissoes: [] } }, 'chat.thread', { id: 'conversa:9' }))
+  assert.ok(!sem.actions.some((a) => a.id.startsWith('ferramenta-')))
 })

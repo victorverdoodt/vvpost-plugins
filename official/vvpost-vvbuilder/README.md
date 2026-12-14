@@ -56,6 +56,13 @@ de um erro 404.
 - Numa conversa em modo edição, **Rodar os gates** roda os gates do `vvbuilder.json` na pasta da conversa e **Gates e
   Revisor** roda também o Revisor sobre o que ela mudou (VVBuilder 0.23.0), sem virar execução. O resultado chega como
   uma mensagem **Verificação** no balão, que o agente lê no turno seguinte e que vai junto no **Virar execução**.
+- Anexos na conversa: o clipe da caixa (ou colar com Ctrl+V) manda imagem, vídeo, log ou texto junto da mensagem, até
+  10 por mensagem e 25 MB cada; o agente lê o arquivo na pasta da conversa, fora do Git (VVBuilder 0.25.1, VVPost com
+  anexos no balão). **Executar** não leva anexo: use **Conversar**.
+- **Conversar, aprovando cada ferramenta** abre a conversa em que o agente pede antes de mudar um arquivo ou rodar um
+  comando: o pedido aparece no balão com o comando ou o trecho, e **Aprovar**, **Sempre** (as próximas da mesma
+  ferramenta nesta conversa) ou **Negar** (com o motivo na caixa) respondem. Sem resposta em 30 minutos, o pedido
+  expira e conta como negado. Vale com o Claude Code e com as CLIs ACP; as outras recusam a conversa nesse modo.
 
 - As execuções que terminaram nas últimas 6 horas continuam no chat, com o resultado (entregue, falhou, gates falharam)
   no selo e na cor. A que foi entregue ou falhou depois que o VVPost abriu chega como as que esperam você: aviso do
