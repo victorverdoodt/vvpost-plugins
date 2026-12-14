@@ -965,6 +965,36 @@ const alvo = (id) => {
   return { tipo: m[1], id: Number(m[2]) }
 }
 
+// ---- CLI, modelo e esforço de uma frente (chat.thread em options; orquestrador override.py) -------------------------
+// O seletor do balão, como o do Claude Code: vale por cima das regras de modelo só nesta execução ou conversa, do próximo
+// passo em diante (o Revisor segue as regras). "Da regra" em tudo volta para as regras.
+const MODELOS = { 'claude-code': ['opus', 'sonnet', 'haiku'] }
+const ESFORCOS = { 'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'], codex: ['low', 'medium', 'high', 'xhigh'] }
+
+async function seletores(ctx, override) {
+  const estado = await json(ctx, '/api/state').catch(() => null)
+  const prontas = ((estado && estado.agents) || []).filter((a) => a.installed && a.configured && a.id !== 'auto' && a.id !== 'simulado')
+  if (!prontas.length) return undefined
+  const ov = override || {}
+  const regra = { value: '', label: 'Da regra' }
+  const modelos = prontas.flatMap((a) => [...new Set([...(MODELOS[a.id] || []), ...(a.models || []).slice(0, 40), ...(ov.agent === a.id && ov.model ? [ov.model] : [])])]
+    .map((m) => ({ value: m, label: m, when: { cli: a.id } })))
+  const esforcos = prontas.flatMap((a) => (ESFORCOS[a.id] || []).map((e) => ({ value: e, label: e, when: { cli: a.id } })))
+  return [
+    { id: 'cli', label: 'CLI', value: ov.agent || '', choices: [regra, ...prontas.map((a) => ({ value: a.id, label: a.label || a.id }))] },
+    { id: 'model', label: 'Modelo', value: ov.model || '', choices: [regra, ...modelos] },
+    { id: 'effort', label: 'Esforço', value: ov.esforco || '', choices: [regra, ...esforcos] }
+  ]
+}
+
+async function trocarModelo(ctx, id, escolha) {
+  const o = escolha || {}
+  const cli = o.cli || null
+  const ov = await send(ctx, 'POST', `/api/jobs/${id}/override`, { agent: cli, model: (cli && o.model) || null, esforco: (cli && o.effort) || null })
+  const r = ov && ov.override
+  return { message: r ? `Esta frente passa a usar ${[r.agent, r.model, r.esforco && 'esforço ' + r.esforco].filter(Boolean).join(', ')} do próximo passo em diante.` : 'Esta frente volta a seguir as regras de modelo.' }
+}
+
 async function chatThread(ctx) {
   try {
     return await conversaOuExecucao(ctx)
@@ -987,6 +1017,7 @@ async function chatThread(ctx) {
 
 async function conversaOuExecucao(ctx) {
   const a = alvo(ctx.params && ctx.params.id)
+  let opcoes
   if (a.tipo === 'conversa') {
     const c = await json(ctx, '/api/conversas/' + a.id)
     const aberta = ['conversa', 'running'].includes(c.status)
@@ -1010,7 +1041,8 @@ async function conversaOuExecucao(ctx) {
       route: 'conversa/' + c.id,
       messages: [...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...permissoes],
       actions: aberta ? [...decidir, ...liberar, ...verificar, { id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
-      ...(aberta && { compose: { placeholder: 'Escreva para o agente', attachments: ANEXOS } })
+      ...(aberta && { compose: { placeholder: 'Escreva para o agente', attachments: ANEXOS } }),
+      ...(aberta && (opcoes = await seletores(ctx, c.override)) && { options: opcoes })
     }
   }
   const [d, canal] = await Promise.all([json(ctx, '/api/jobs/' + a.id), json(ctx, `/api/jobs/${a.id}/canal`).catch(() => [])])
@@ -1074,6 +1106,7 @@ async function conversaOuExecucao(ctx) {
   if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
   const steps = etapas(j, d.tasks)
   const live = await agoraDoJob(ctx, j).catch(() => undefined)
+  if (ATIVO.includes(j.status) || ['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) opcoes = await seletores(ctx, (j.ticket || {}).override)
   return {
     title: `#${j.id} ${j.title || ''}`.trim(),
     detail: [ROTULO[j.status] || j.status, j.repo, j.current_step && 'passo ' + j.current_step].filter(Boolean).join(' · '),
@@ -1082,6 +1115,7 @@ async function conversaOuExecucao(ctx) {
     actions,
     ...(steps && { steps }),
     ...(live && { live }),
+    ...(opcoes && { options: opcoes }),
     ...(ATIVO.includes(j.status) && { compose: { placeholder: 'Escreva para os agentes desta execução. Chega aos próximos passos.', to: PARA } })
   }
 }
@@ -1110,6 +1144,8 @@ async function chatAction(ctx) {
   const a = alvo(p.id)
   const texto = String(p.text || '').trim()
   const acao = String(p.action || '')
+  // O seletor de CLI, modelo e esforço (options) manda a ação na hora em que a pessoa troca.
+  if (acao === 'options') return trocarModelo(ctx, a.id, p.options)
   if (a.tipo === 'conversa') {
     const ferramenta = /^ferramenta-(aprovar|sempre|negar)-(\d+)$/.exec(acao)
     if (ferramenta) {

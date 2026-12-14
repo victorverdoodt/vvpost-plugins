@@ -1451,3 +1451,42 @@ test('console: Conversas em paralelo grava a regra do painel e recusa fora de 1 
   await salvar.onclick()
   assert.deepEqual(feitos[2], ['falha', 'Conversas em paralelo: um número de 1 a 20.'])
 })
+
+test('chat.thread e chat.action: o seletor de CLI, modelo e esforço da frente grava o override no VVBuilder', async () => {
+  const estado = { agents: [
+    { id: 'claude-code', label: 'Claude Code', installed: true, configured: true },
+    { id: 'codex', label: 'Codex', installed: true, configured: true },
+    { id: 'gemini', installed: true, configured: false },
+    { id: 'auto', installed: true, configured: true }
+  ] }
+  const c = ctx({
+    '/api/state': estado,
+    '/api/jobs/5': { job: { id: 5, title: 'Paginação', status: 'running', repo: 'loja', ticket: { override: { agent: 'codex', esforco: 'high' } } } },
+    '/api/jobs/5/canal': []
+  }, 'chat.thread', { id: 'job:5' })
+  const v = await plugin.pages.console.call(c)
+  const [cli, modelo, esforco] = v.options
+  assert.deepEqual(cli.choices.map((x) => x.value), ['', 'claude-code', 'codex'], 'só as CLIs prontas, sem o Automático')
+  assert.equal(cli.value, 'codex')
+  assert.equal(modelo.value, '')
+  assert.ok(modelo.choices.some((x) => x.value === 'sonnet' && x.when.cli === 'claude-code'))
+  assert.equal(esforco.value, 'high')
+  assert.ok(!esforco.choices.some((x) => x.value === 'max' && x.when.cli === 'codex'), 'o Codex vai até xhigh')
+
+  const a = ctx({ '/api/jobs/5/override': { id: 5, override: { agent: 'claude-code', model: 'opus', esforco: 'max' } } }, 'chat.action',
+    { id: 'job:5', action: 'options', options: { cli: 'claude-code', model: 'opus', effort: 'max' } })
+  const r = await plugin.pages.console.call(a)
+  assert.deepEqual(a.pedidos[0], { method: 'POST', url: '/api/jobs/5/override', body: { agent: 'claude-code', model: 'opus', esforco: 'max' } })
+  assert.match(r.message, /opus/)
+
+  const volta = ctx({ '/api/jobs/7/override': { id: 7, override: null } }, 'chat.action', { id: 'conversa:7', action: 'options', options: { cli: '', model: 'opus', effort: 'low' } })
+  const r2 = await plugin.pages.console.call(volta)
+  assert.deepEqual(volta.pedidos[0].body, { agent: null, model: null, esforco: null }, 'Da regra na CLI volta tudo para as regras')
+  assert.equal(volta.pedidos[0].url, '/api/jobs/7/override')
+  assert.match(r2.message, /regras/)
+})
+
+test('chat.thread: sem CLI pronta nos workers (ou sem resposta do estado), a frente não mostra seletor', async () => {
+  const c = ctx({ '/api/jobs/5': { job: { id: 5, title: 'x', status: 'running', repo: 'loja' } }, '/api/jobs/5/canal': [] }, 'chat.thread', { id: 'job:5' })
+  assert.equal((await plugin.pages.console.call(c)).options, undefined)
+})
