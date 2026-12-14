@@ -1292,3 +1292,23 @@ test('console: o formulário do webhook de espera vira o corpo do PUT /api/webho
   assert.match(html, /api\('PUT', '\/api\/webhook-espera', ler\(\)\)/)
   assert.match(html, /post\('\/api\/webhook-espera\/teste'\)/)
 })
+
+test('console: orquestrador fora do contrato vira uma frase sobre versões, não o TypeError cru (QA de UI)', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('function textoDoErro('), html.indexOf('/** Mensagem no topo'))
+  const avisos = []
+  const textoDoErro = new Function('console', `${trecho}; return textoDoErro`)({ warn: (...a) => avisos.push(a) })
+  let cru
+  try { undefined.status } catch (e) { cru = e }
+  const texto = textoDoErro(cru)
+  assert.doesNotMatch(texto, /Cannot read|undefined/)
+  assert.match(texto, /versões compatíveis/)
+  assert.equal(avisos.length, 1, 'o detalhe vai para o console de depuração')
+  // Erro de rede e erro da API seguem com a mensagem deles.
+  assert.equal(textoDoErro(new TypeError('fetch failed')), 'fetch failed')
+  assert.equal(textoDoErro(new Error('GET /api/jobs: HTTP 500')), 'GET /api/jobs: HTTP 500')
+  // E o console usa o texto em todo aviso de erro, sem e.message direto.
+  assert.doesNotMatch(html, /aviso\(\(?e(rr)?\.message|aviso\(\(e && e\.message\)/)
+})
