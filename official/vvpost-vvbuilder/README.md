@@ -111,7 +111,7 @@ VVPost). `vvpost vvbuilder` lista os comandos e `vvpost vvbuilder <comando> --he
 | `mensagem <id> --texto [--para]` | Fala com os agentes de uma execução rodando | escrita |
 | `pedir-mudanca <id> --comentario` | O Fixer corrige e volta para a revisão | escrita |
 | `aprovar <id> [--nota]`, `recusar <id> [--nota]`, `cancelar <id>` | Decide a execução | destrutiva: o cliente do agente pede confirmação; no terminal, `--yes` ou a pergunta |
-| `tentar-de-novo <id>` | Põe de volta na fila | escrita |
+| `tentar-de-novo <id> [--nota] [--rodadas]` | Põe de volta na fila; a nota vira orientação do gerente e, nos gates, vale uma correção a mais (`--rodadas` até 10) | escrita |
 | `travas [--simultaneas] [--por-hora] [--tentativas] [--disjuntor] [--padrao]` | Mostra ou grava os tetos da central no orquestrador | só a pessoa, no terminal |
 | `rearmar` | Rearma o disjuntor da central do VVPost no orquestrador (frentes dela que falharam seguidas) | só a pessoa, no terminal |
 | `liberar <id>` | Liberar tudo numa conversa "aprovando cada ferramenta": o agente roda tudo sem perguntar até o fim (o botão **Liberar tudo** no balão faz o mesmo) | destrutiva |
