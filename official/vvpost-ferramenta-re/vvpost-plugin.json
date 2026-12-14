@@ -1,0 +1,29 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-ferramenta-re",
+  "name": "Ferramenta re (Ghidra e oráculo de projeto)",
+  "version": "0.1.0",
+  "description": "Engenharia reversa no worker do VVBuilder: o Ghidra 12.1 headless com o JDK 21 e o oráculo de projeto, um serviço por projeto com o Ghidra já analisado e o C gerado da recompilação, que os agentes consultam pelo MCP oraculo (ghidra e recomp) em vez de abrir o Ghidra no próprio sandbox. Não sabe de plataforma: os kits (PlayStation 1, por exemplo) a estendem com carregadores do Ghidra, emulador e as ferramentas deles.",
+  "author": "VVPost",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.31-beta"
+  },
+  "contributes": {
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    },
+    "extensionPoints": [
+      {
+        "id": "oraculo",
+        "description": "O que um kit acrescenta ao oráculo de projeto: a extensão Python da camada dele (depende [\"re\"]) chama vvre.ext_oraculo.estender com uma parte nova da seção oraculo, as rotas no serviço do projeto e as ferramentas e a nota do MCP oraculo (o emulador do kit de PS1). Valor: { \"parte\": \"<chave>\", \"rotas\": [\"<rota>\"] }."
+      },
+      {
+        "id": "ghidra",
+        "description": "Extensões e carregadores do Ghidra (o ghidra_psx_ldr do kit de PS1): a camada do kit que estende copia a extensão já compilada para /opt/ghidra/Ghidra/Extensions/<nome>, contra o Ghidra 12.1.4 desta ferramenta, com depende [\"re\"] no kit.json. Valor: { \"nome\": \"<extensão>\", \"descricao\": \"...\" }."
+      }
+    ]
+  }
+}
