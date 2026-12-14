@@ -166,8 +166,8 @@ A seção **VVBuilder**, relida a cada 30 s. Com a pilha parada ou reiniciando, 
 - **o repositório**: o workspace aberto já é o repositório do VVBuilder. O plugin cadastra e manda os commits da branch
   principal com o Git da sua máquina (sem GitHub), e de novo quando ela anda. Debaixo dele, a **principal** do
   VVBuilder (o que os projetos já juntaram), os projetos desse repositório e **Pedir ao VVBuilder**. Quando o VVBuilder
-  juntou algo que o workspace ainda não tem, o item diz **trazer a principal** e o envio espera até você trazê-la
-  (um clique: ela chega como `vvbuilder/principal` e o balão oferece **Juntar na branch atual**; num Git sem commit, como
+  juntou algo que o workspace ainda não tem, o item e o nó do repositório dizem **trazer a principal** e o envio espera até você trazê-la
+  (um clique em qualquer dos dois: ela chega como `vvbuilder/principal` e o balão oferece **Juntar na branch atual**; num Git sem commit, como
   o projeto novo do VVPost, juntar faz a sua branch começar nela, com os arquivos da pasta como mudança por cima). Com a
   principal já trazida e commits seus por cima, o envio segue sozinho: o VVPost (0.5.24 ou mais novo) confere na história
   local e só manda quando ela tem o que o VVBuilder juntou. Workspace fora do Git ou num Git sem
