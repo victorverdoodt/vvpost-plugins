@@ -97,6 +97,10 @@ test('explorer: a principal que o VVBuilder juntou vira "Trazer a principal", se
   const ws = r.items[0]
   assert.equal(ws.badge, 'trazer')
   assert.deepEqual(ws.items[0].action, { label: 'Trazer a principal', method: 'trazerPrincipal', params: { nome: 'loja' } })
+  // Regressão (teste do zero até a entrega, 14/12): o nó do repositório tem o selo "trazer" e só abria o Início, que já
+  // estava aberto: o clique nele parecia não fazer nada. Agora ele traz a principal, como o item de dentro.
+  assert.deepEqual(ws.action, ws.items[0].action)
+  assert.equal(ws.route, undefined)
   // Os projetos deste repositório ficam debaixo dele; o pedido novo também.
   assert.deepEqual(ws.items.map((i) => i.id), ['principal', 'projeto-2', 'pedir'])
   const t = await plugin.pages.console.call(ctx({}, 'trazerPrincipal', { nome: 'loja', repo: { name: 'outro', head: 'abc' } }))
