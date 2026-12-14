@@ -210,6 +210,12 @@ execuções do repositório embaixo.
   pede a sua confirmação, com a impressão da chave de cada worker, e cifra o valor para cada um (X25519 e ML-KEM-768,
   o mesmo envelope do painel): nem a página nem o orquestrador veem a chave. Com um cliente, **Só com esta chave** liga o
   `so_chave_propria` dele (os passos do cliente não usam a chave do operador).
+- **Aviso quando a execução espera você** (na aba Etapas; vvbuilder-community 0.20.0 ou mais novo): um webhook seu é
+  chamado na pergunta do Planner, na revisão, no ok de produção e no job parado que precisa de você, com o link para a
+  execução. Os modelos Discord ou Slack, ntfy (aviso no celular), Telegram e Outro preenchem a url e o corpo; o corpo usa
+  `{{titulo}}`, `{{texto}}`, `{{link}}`, `{{job}}` e `{{tipo}}`. A url e os cabeçalhos ficam cifrados no orquestrador (a
+  página só vê o servidor e os nomes dos cabeçalhos; vazios mantêm os gravados); o **endereço do painel** é o que o
+  celular alcança. **Mandar um teste**, **Apagar** (com confirmação) e os últimos disparos, com o erro de entrega.
 - **Esteira**: o `esteira.yaml` do orquestrador num editor, com **Simular** (mostra o que mudaria sem aplicar),
   **Aplicar** e **Descartar**.
 
