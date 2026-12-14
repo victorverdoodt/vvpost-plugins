@@ -1169,7 +1169,7 @@ test('console: Instalação separa as CLIs de agente (kits cli-*, dos plugins de
 test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   assert.deepEqual(m.contributes.pages[0].secrets, { seal: true })
-  // A partir da 0.24.0, as CLIs de agente vêm dos plugins de CLI (contributes.kits, VVPost 0.5.22-beta); a 0.26.0 manda
+  // A partir da 0.24.0, as CLIs de agente vêm dos plugins de CLI (contributes.kits, VVPost 0.5.22-beta); a 0.27.0 manda
   // os commits com onlyNew (VVPost 0.5.24-beta).
   assert.equal(m.engines.vvpost, '>=0.5.24-beta')
 })
