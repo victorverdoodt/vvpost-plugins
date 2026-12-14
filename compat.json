@@ -1,9 +1,9 @@
 {
   "compatibility": [
     {
-      "vvpost": "0.5.18-beta",
+      "vvpost": "0.5.21-beta",
       "channel": "release",
-      "checkedAt": "2026-12-13T04:25:29.076Z",
+      "checkedAt": "2026-12-14T04:28:05.788Z",
       "results": {
         "vvpost-driver-mongodb@1.0.1": "ok",
         "vvpost-driver-mysql@1.0.1": "ok",
@@ -18,14 +18,21 @@
         "vvpost-extractor-node@2.3.0": "ok",
         "vvpost-extractor-php@2.3.0": "ok",
         "vvpost-extractor-python@2.3.0": "ok",
-        "vvpost-extractor-ruby@2.3.0": "ok",
-        "vvpost-vvbuilder@0.19.2": "ok"
+        "vvpost-extractor-ruby@2.3.0": "ok"
+      },
+      "skipped": {
+        "vvpost-vvbuilder-claude-code@1.0.0": "requires VVPost >=0.5.22-beta",
+        "vvpost-vvbuilder-codex@1.0.0": "requires VVPost >=0.5.22-beta",
+        "vvpost-vvbuilder-copilot@1.0.0": "requires VVPost >=0.5.22-beta",
+        "vvpost-vvbuilder-gemini@1.0.0": "requires VVPost >=0.5.22-beta",
+        "vvpost-vvbuilder-opencode@1.0.0": "requires VVPost >=0.5.22-beta",
+        "vvpost-vvbuilder@0.24.0": "requires VVPost >=0.5.22-beta"
       }
     },
     {
-      "vvpost": "0.5.18-beta",
+      "vvpost": "0.5.22-beta",
       "channel": "next",
-      "checkedAt": "2026-12-13T04:25:36.342Z",
+      "checkedAt": "2026-12-14T04:28:08.750Z",
       "results": {
         "vvpost-driver-mongodb@1.0.1": "ok",
         "vvpost-driver-mysql@1.0.1": "ok",
@@ -41,7 +48,12 @@
         "vvpost-extractor-php@2.3.0": "ok",
         "vvpost-extractor-python@2.3.0": "ok",
         "vvpost-extractor-ruby@2.3.0": "ok",
-        "vvpost-vvbuilder@0.19.2": "ok"
+        "vvpost-vvbuilder-claude-code@1.0.0": "ok",
+        "vvpost-vvbuilder-codex@1.0.0": "ok",
+        "vvpost-vvbuilder-copilot@1.0.0": "ok",
+        "vvpost-vvbuilder-gemini@1.0.0": "ok",
+        "vvpost-vvbuilder-opencode@1.0.0": "ok",
+        "vvpost-vvbuilder@0.24.0": "ok"
       }
     }
   ]
