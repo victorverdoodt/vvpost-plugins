@@ -745,6 +745,10 @@ const quem = (de) => {
   const s = String(de || '')
   if (s === 'pessoa' || s === 'pessoa:vvpost') return 'Você'
   if (s.startsWith('pessoa:')) return 'Pessoa (' + s.slice(7) + ')'
+  // A cópia de outra frente (orquestrador canal.entre_frentes): "job:12:coder" é o Coder da execução #12.
+  const frente = /^job:(\d+):([a-z]+)$/.exec(s)
+  if (frente) return '#' + frente[1] + ' ' + (PAPEL[frente[2]] || frente[2])
+  if (s === 'central') return 'Central'
   return PAPEL[s.split(/[:-]/)[0]] || s || 'Agente'
 }
 const ehVoce = (de) => de === 'pessoa' || de === 'pessoa:vvpost'

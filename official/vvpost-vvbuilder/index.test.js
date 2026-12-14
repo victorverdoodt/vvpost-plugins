@@ -1569,3 +1569,15 @@ test('central.inbox e vvbuilder_caixa: o que as frentes escreveram para a centra
   assert.deepEqual(m.pedidos[0].body, { texto: 'Postgres', para: 'todos', por: 'central', responde_a: 4 })
   assert.match(out.text, /resposta à mensagem 4/)
 })
+
+test('chat.thread: a mensagem de outra frente aparece como o papel daquela execução, e a da central como Central', async () => {
+  const c = ctx({
+    '/api/jobs/5': { job: { id: 5, title: 'x', status: 'running', repo: 'loja' } },
+    '/api/jobs/5/canal': [
+      { id: 1, de: 'job:12:coder', para: 'todos', tipo: 'pergunta', texto: 'qual a tabela?', estado: 'aberta', criado_em: '2026-12-14T10:00:00Z' },
+      { id: 2, de: 'central', para: 'coder', tipo: 'resposta', texto: 'Postgres', responde_a: 1, criado_em: '2026-12-14T10:01:00Z' }
+    ]
+  }, 'chat.thread', { id: 'job:5' })
+  const v = await plugin.pages.console.call(c)
+  assert.deepEqual(v.messages.map((m) => m.from), ['#12 Coder', 'Central'])
+})
