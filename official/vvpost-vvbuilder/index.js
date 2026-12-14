@@ -1084,7 +1084,7 @@ async function chatAction(ctx) {
     if (ferramenta) {
       const aprovar = ferramenta[1] !== 'negar'
       await send(ctx, 'POST', `/api/conversas/${a.id}/permissoes/${ferramenta[2]}`, { aprovar, sempre: ferramenta[1] === 'sempre', por: 'vvpost', ...(texto && { motivo: texto }) })
-      return { message: ferramenta[1] === 'sempre' ? 'Aprovada, e as próximas desta ferramenta também.' : aprovar ? 'Aprovada: o agente segue.' : 'Negada: o agente procura outro caminho.' }
+      return { message: ferramenta[1] === 'sempre' ? 'Aprovada, e as próximas desta ferramenta também.' : aprovar ? 'Aprovada: o agente segue.' : 'Negada: o agente não tenta de outro jeito e pergunta o que você prefere.' }
     }
     if (acao === 'verificar' || acao === 'verificar-revisor') {
       const revisor = acao === 'verificar-revisor'
