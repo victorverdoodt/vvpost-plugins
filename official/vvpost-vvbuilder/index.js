@@ -402,11 +402,13 @@ function noDoDestino(repo, projetos, opts) {
   const head = repo.info.head
   const emDia = !!head && repo.estado.head === head
   const itens = []
+  // Num Git sem commit o app não faz o receive do Explorador: a página do VVBuilder traz (vvpost.repo.receive).
+  const trazerAcao = repo.trazer && head
+    ? { label: 'Trazer a principal', method: 'trazerPrincipal', params: { nome: repo.nome, ...(repo.destino && repo.destino.projeto !== '/' && { projeto: repo.destino.projeto }) } }
+    : null
   if (repo.trazer) {
     itens.push({ id: 'principal', label: 'Trazer a principal do VVBuilder', detail: `${repo.principal} ${String(repo.estado.head).slice(0, 10)}: o que o VVBuilder juntou; chega como vvbuilder/principal`,
-      tone: 'warning', badge: 'trazer',
-      // Num Git sem commit o app não faz o receive do Explorador: a página do VVBuilder traz (vvpost.repo.receive).
-      ...(head ? { action: { label: 'Trazer a principal', method: 'trazerPrincipal', params: { nome: repo.nome, ...(repo.destino && repo.destino.projeto !== '/' && { projeto: repo.destino.projeto }) } } } : { route: rota }) })
+      tone: 'warning', badge: 'trazer', ...(trazerAcao ? { action: trazerAcao } : { route: rota }) })
   }
   const doRepo = projetos.filter((p) => p.repo === repo.nome)
   for (const p of doRepo) {
@@ -430,7 +432,9 @@ function noDoDestino(repo, projetos, opts) {
     detail: (repo.info.changes > 0 ? `${detalhe} · ${repo.info.changes} alteração(ões) sem commit ficam aqui` : detalhe) + comRemoto,
     badge: repo.trazer ? 'trazer' : emDia ? '✓' : '↑',
     tone: repo.trazer ? 'warning' : emDia ? 'success' : 'warning',
-    route: rota,
+    // Com o selo "trazer", o clique no nó traz a principal (o aviso abre no balão com Juntar); só abrir o Início, que
+    // costuma já estar aberto, parecia não fazer nada (teste do zero até a entrega, 14/12). "Abrir em" segue no menu.
+    ...(trazerAcao ? { action: trazerAcao } : { route: rota }),
     items: itens
   }
 }
