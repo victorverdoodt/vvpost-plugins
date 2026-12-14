@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="plugins" src="https://img.shields.io/badge/plugins-25-7565f0?style=flat-square" />
+  <img alt="plugins" src="https://img.shields.io/badge/plugins-26-7565f0?style=flat-square" />
   <img alt="authors" src="https://img.shields.io/badge/authors-1-7565f0?style=flat-square" />
   <a href="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml"><img alt="index" src="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml/badge.svg" /></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square" /></a>
@@ -21,7 +21,7 @@
 
 ## Contents
 
-- [⭐ Official](#-official) (25)
+- [⭐ Official](#-official) (26)
 - [How it works](#how-it-works)
 - [Submit a plugin](#submit-a-plugin)
 
@@ -62,6 +62,8 @@ _Maintained by the VVPost team in [`official/`](official), built and signed by t
 - **[Ferramenta OpenSCAD](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-openscad)** by [@victorverdoodt](https://github.com/victorverdoodt): OpenSCAD sem tela no worker do VVBuilder, com o vv-scad: parâmetros, peças e âncoras em JSON, malha por peça, conferência e vista.  
   `v0.2.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta Plano de corte](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-plano-corte)** by [@victorverdoodt](https://github.com/victorverdoodt): Planos de corte em 1:1 sem tela no worker do VVBuilder, com o vv-corte: peças de JSON ou DXF, encaixe nas chapas, DXF e SVG em camadas e PDF em A4 com emendas, em JSON.  
+  `v0.1.0` · 🔒 ✍️ · Apache-2.0
+- **[Ferramenta re (Ghidra e oráculo de projeto)](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-re)** by [@victorverdoodt](https://github.com/victorverdoodt): Ghidra headless e o oráculo de projeto no worker do VVBuilder: o Ghidra já analisado e o C da recompilação para os agentes, pelo MCP oraculo. Os kits trazem a plataforma.  
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Gemini CLI para o VVBuilder](https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md)** by [@victorverdoodt](https://github.com/victorverdoodt): A CLI Gemini CLI como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.  
   `v1.0.0` · 🔒 ✍️ · Apache-2.0
