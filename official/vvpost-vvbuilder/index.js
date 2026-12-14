@@ -745,19 +745,19 @@ async function chatThreads(ctx) {
     id: 'job:' + j.id,
     title: `#${j.id} ${j.title || ''}`.trim(),
     detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '),
-    badge: ROTULO[j.status] || j.status,
+    badge: curto(j.status),
     tone: TOM[j.status] || 'muted',
     ...(nova && { waiting: true })
   })
   // O resultado que a pessoa ainda não viu vem primeiro, como o que espera por ela.
   for (const t of terminadas) if (t.nova) threads.push(resultado(t))
-  for (const j of esperando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '), badge: ROTULO[j.status] || j.status, tone: 'warning', waiting: true })
+  for (const j of esperando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '), badge: curto(j.status), tone: 'warning', waiting: true })
   // Rodando, mas com uma pergunta aberta para a pessoa no canal (um segredo que falta, por exemplo): também espera você.
   const rodam = rodando.rows || []
   const perguntas = await Promise.all(rodam.map((j) => (j.status === 'running' ? json(ctx, '/api/jobs/' + j.id + '/canal').catch(() => []) : [])))
   const pede = rodam.map((_, i) => (Array.isArray(perguntas[i]) ? perguntas[i] : []).some((m) => m.tipo === 'pergunta' && m.estado === 'aberta' && m.para === 'pessoa'))
   rodam.forEach((j, i) => {
-    if (pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: ['pergunta para você', j.repo, j.current_step].filter(Boolean).join(' · '), badge: 'pergunta para você', tone: 'warning', waiting: true })
+    if (pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: ['pergunta para você', j.repo, j.current_step].filter(Boolean).join(' · '), badge: 'responder', tone: 'warning', waiting: true })
   })
   rodam.forEach((j, i) => {
     if (!pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'running' })
