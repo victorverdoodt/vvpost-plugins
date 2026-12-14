@@ -686,8 +686,105 @@ function etapasDoFormulario(linhas) {
   return etapas
 }
 
+// ---- Webhook de espera (início) -----------------------------------------------------------------------------------
+// O aviso de fora do VVPost quando uma execução espera você (PUT /api/webhook-espera, VVBuilder 0.20 ou mais novo): um
+// webhook genérico, com modelos prontos que só preenchem o formulário. No corpo, {{titulo}}, {{texto}}, {{link}}, {{job}}
+// e {{tipo}} entram escapados para uma string JSON.
+const CAMPOS_WEBHOOK = ['titulo', 'texto', 'link', 'job', 'tipo']
+const MODELOS_WEBHOOK = {
+  discord: { nome: 'Discord ou Slack', url: 'https://discord.com/api/webhooks/…  ou  https://hooks.slack.com/services/…', corpo: '' },
+  ntfy: { nome: 'ntfy (celular)', url: 'https://ntfy.sh', corpo: '{"topic": "vvbuilder-troque-por-algo-dificil", "title": "{{titulo}}", "message": "{{texto}}", "click": "{{link}}"}' },
+  telegram: { nome: 'Telegram', url: 'https://api.telegram.org/bot<token do BotFather>/sendMessage', corpo: '{"chat_id": "<id do chat>", "text": "{{titulo}}\\n{{texto}}\\n{{link}}"}' },
+  outro: { nome: 'Outro', url: 'https://…', corpo: '' }
+}
+
+/** Os cabeçalhos escritos um por linha ("Nome: valor") como objeto. Erro com a linha que não serve. */
+function cabecalhosDoTexto(texto) {
+  const out = {}
+  for (const linha of String(texto || '').split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const i = linha.indexOf(':')
+    const nome = i > 0 ? linha.slice(0, i).trim() : ''
+    if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(nome)) throw new Error(`Cabeçalho "${linha}": escreva Nome: valor, um por linha.`)
+    out[nome] = linha.slice(i + 1).trim()
+  }
+  return out
+}
+
+/** O formulário para o corpo do PUT /api/webhook-espera. url e cabeçalhos vazios num webhook já gravado ficam de fora
+ * (o orquestrador mantém os de antes, que esta página não vê). Erro com o motivo. */
+function webhookDoFormulario({ url, metodo, cabecalhos, corpo, link, ligado, configurado }) {
+  const u = String(url || '').trim()
+  if (u && !/^https?:\/\/[^/\s]+/i.test(u)) throw new Error('A url do webhook precisa começar com http:// ou https://.')
+  if (!u && !configurado) throw new Error('Informe a url do webhook.')
+  const c = String(corpo || '').trim()
+  const desconhecidos = [...c.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]).filter((n) => !CAMPOS_WEBHOOK.includes(n))
+  if (desconhecidos.length) throw new Error(`No corpo, use só ${CAMPOS_WEBHOOK.map((n) => `{{${n}}}`).join(', ')} (achei {{${desconhecidos[0]}}}).`)
+  const l = String(link || '').trim()
+  if (l && !/^https?:\/\/[^/\s]+/i.test(l)) throw new Error('O endereço do painel precisa começar com http:// ou https://.')
+  const corpoPut = { metodo: metodo === 'PUT' ? 'PUT' : 'POST', corpo: c || null, link: l || null, ligado: !!ligado }
+  if (u) corpoPut.url = u
+  const h = cabecalhosDoTexto(cabecalhos)
+  if (Object.keys(h).length || !configurado) corpoPut.cabecalhos = h
+  return corpoPut
+}
+// ---- Webhook de espera (fim) --------------------------------------------------------------------------------------
+
+const TIPO_DISPARO = { pergunta: 'pergunta do Planner', revisao: 'revisão', producao: 'ok de produção', chamado: 'job parado', teste: 'teste' }
+
+/** O cartão do webhook de espera, na aba Etapas. */
+async function webhookCard() {
+  let w
+  try { w = await get('/api/webhook-espera') } catch (e) {
+    if (/HTTP 404/.test(e.message || '')) return el('div', { class: 'card' }, el('b', {}, 'Aviso quando a execução espera você'),
+      el('p', { class: 'muted' }, 'Atualize o VVBuilder para a 0.20 ou mais nova (aba Instalação) para mandar um webhook quando uma execução esperar você.'))
+    throw e
+  }
+  const modelo = el('select', { 'aria-label': 'Modelo do webhook' }, Object.entries(MODELOS_WEBHOOK).map(([v, m]) => el('option', { value: v, selected: v === (w.configurado ? 'outro' : 'discord') }, m.nome)))
+  const url = el('input', { 'aria-label': 'Url do webhook', style: 'width:100%',
+    placeholder: w.configurado ? `${w.destino} (vazio mantém a url gravada)` : MODELOS_WEBHOOK.discord.url })
+  const metodo = el('select', { 'aria-label': 'Método do webhook' }, ['POST', 'PUT'].map((v) => el('option', { value: v, selected: (w.metodo || 'POST') === v }, v)))
+  const cabecalhos = el('textarea', { 'aria-label': 'Cabeçalhos do webhook', class: 'codigo', style: 'min-height:48px', spellcheck: 'false',
+    placeholder: w.configurado && (w.cabecalhos || []).length ? `gravados: ${w.cabecalhos.join(', ')} (vazio mantém)` : 'Authorization: Bearer …  (um por linha, opcional)' })
+  const corpo = el('textarea', { 'aria-label': 'Corpo do webhook', class: 'codigo', style: 'min-height:60px', spellcheck: 'false',
+    placeholder: 'Vazio: JSON com evento, tipo, job, titulo, texto, link, content e text (Discord e Slack leem direto)' }, w.corpo || '')
+  const link = el('input', { 'aria-label': 'Endereço do painel no celular', style: 'width:100%', placeholder: 'http://192.168.0.5:8090 (o localhost não abre no celular)',
+    value: w.configurado && w.link && !/localhost|127\.0\.0\.1/.test(w.link) ? w.link : '' })
+  const ligado = el('input', { type: 'checkbox', 'aria-label': 'Webhook ligado', checked: w.configurado ? !!w.ligado : true })
+  modelo.addEventListener('change', () => {
+    const m = MODELOS_WEBHOOK[modelo.value]
+    url.placeholder = m.url
+    if (m.url.startsWith('https://ntfy.sh')) url.value = m.url
+    corpo.value = m.corpo
+  })
+  const ler = () => webhookDoFormulario({ url: url.value, metodo: metodo.value, cabecalhos: cabecalhos.value, corpo: corpo.value,
+    link: link.value, ligado: ligado.checked, configurado: w.configurado })
+  const salvar = el('button', { class: 'act primary', onclick: async () => {
+    try { await api('PUT', '/api/webhook-espera', ler()); await mostrar('etapas'); aviso('Webhook salvo: a próxima execução que esperar você dispara.', true) } catch (e) { falha(e) }
+  } }, 'Salvar o webhook')
+  const testar = el('button', { class: 'act', disabled: !w.configurado, onclick: async () => {
+    try { await post('/api/webhook-espera/teste'); aviso('Aviso de teste enviado: confira no destino.', true) } catch (e) { falha(e) }
+  } }, 'Mandar um teste')
+  let confirmarApagar = 0
+  const apagar = el('button', { class: 'act perigo', disabled: !w.configurado, onclick: async () => {
+    if (confirmarApagar < Date.now()) { confirmarApagar = Date.now() + 4000; apagar.textContent = 'Confirmar: apagar o webhook'; return }
+    try { await api('DELETE', '/api/webhook-espera'); await mostrar('etapas'); aviso('Webhook apagado.', true) } catch (e) { falha(e) }
+  } }, 'Apagar')
+  const disparos = (w.disparos || []).length
+    ? el('table', {}, el('thead', {}, el('tr', {}, ['Quando', 'Execução', 'Por quê', 'Entrega'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, w.disparos.map((d) => el('tr', {}, el('td', { class: 'muted' }, quando(d.created_at)), el('td', {}, d.job_id ? `#${d.job_id}` : '–'),
+          el('td', {}, TIPO_DISPARO[d.tipo] || d.tipo), el('td', { class: d.erro ? 'err' : d.enviado ? '' : 'muted' }, d.erro || (d.enviado ? 'entregue' : 'gravado sem mandar'))))))
+    : el('p', { class: 'muted' }, 'Nenhum disparo ainda.')
+  return el('div', { class: 'card' }, el('b', {}, 'Aviso quando a execução espera você'),
+    el('p', { class: 'muted' }, 'Um webhook seu é chamado quando uma execução espera você: pergunta do Planner, revisão, ok de produção ou o job parado que precisa de você. Serve ao Discord, ao Slack, ao ntfy (aviso no celular), ao Telegram ou a qualquer serviço com webhook. A url e os cabeçalhos ficam cifrados no VVBuilder; o texto nunca leva a pergunta nem o diff.'),
+    w.configurado ? el('p', {}, el('b', {}, w.ligado ? 'Ligado' : 'Desligado'), el('span', { class: 'muted' }, ` · ${w.metodo} ${w.destino}${(w.cabecalhos || []).length ? ` · cabeçalhos: ${w.cabecalhos.join(', ')}` : ''}`)) : null,
+    el('div', { class: 'row' }, el('label', {}, 'Modelo ', modelo), el('label', {}, 'Método ', metodo), el('label', {}, ligado, ' Ligado')),
+    el('label', {}, 'Url ', url), el('label', {}, 'Cabeçalhos ', cabecalhos),
+    el('label', {}, `Corpo (${CAMPOS_WEBHOOK.map((n) => `{{${n}}}`).join(' ')}) `, corpo), el('label', {}, 'Endereço do painel no link ', link),
+    el('div', { class: 'row' }, salvar, testar, apagar), disparos)
+}
+
 async function etapasTela(main) {
-  const [s, st] = await Promise.all([get('/api/settings'), get('/api/state').catch(() => ({ agents: [] }))])
+  const [s, st, webhook] = await Promise.all([get('/api/settings'), get('/api/state').catch(() => ({ agents: [] })), webhookCard()])
   const atuais = (s.roteador && s.roteador.etapas) || {}
   const prontas = (st.agents || []).filter((a) => a.installed && a.configured && a.id !== 'auto').map((a) => a.id)
   const linhas = ETAPAS.map(([id, nome]) => {
@@ -717,7 +814,7 @@ async function etapasTela(main) {
         el('tbody', {}, linhas.map((l) => el('tr', {}, el('td', {}, l.nome), el('td', {}, l.modo), el('td', {}, l.lista)))))),
     el('div', { class: 'card' }, el('div', { class: 'row' }, el('label', {}, 'Teto de gasto por execução (US$) '), teto,
       el('span', { class: 'muted' }, 'Vazio: sem teto. O que uma etapa delega a outra conta no teto da execução.'))),
-    el('div', { class: 'row' }, salvar))
+    el('div', { class: 'row' }, salvar), webhook)
 }
 
 // ---- Contas e regras ---------------------------------------------------------------------------------------------

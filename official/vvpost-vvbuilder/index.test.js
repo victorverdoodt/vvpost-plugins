@@ -1161,3 +1161,35 @@ test('explorer: a execução rodando lista os arquivos que o agente já mexeu', 
   const rodando = JSON.stringify(r).includes('vvpost/requisitos/req-01.md')
   assert.ok(rodando, 'o arquivo escrito aparece debaixo da execução rodando')
 })
+
+test('console: o formulário do webhook de espera vira o corpo do PUT /api/webhook-espera', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const ini = html.indexOf('// ---- Webhook de espera (início)')
+  const fim = html.indexOf('// ---- Webhook de espera (fim)')
+  assert.ok(ini > 0 && fim > ini)
+  const { cabecalhosDoTexto, webhookDoFormulario, MODELOS_WEBHOOK } = new Function(`${html.slice(ini, fim)}; return { cabecalhosDoTexto, webhookDoFormulario, MODELOS_WEBHOOK }`)()
+  assert.deepEqual(cabecalhosDoTexto('Authorization: Bearer a:b\n\n  Title: VVB  '), { Authorization: 'Bearer a:b', Title: 'VVB' })
+  assert.throws(() => cabecalhosDoTexto('sem dois pontos'), /Nome: valor/)
+  // Novo: a url é obrigatória, e os cabeçalhos vão mesmo vazios.
+  assert.deepEqual(webhookDoFormulario({ url: ' https://ntfy.sh ', metodo: 'POST', cabecalhos: '', corpo: MODELOS_WEBHOOK.ntfy.corpo, link: '', ligado: true, configurado: false }),
+    { url: 'https://ntfy.sh', metodo: 'POST', corpo: MODELOS_WEBHOOK.ntfy.corpo, link: null, ligado: true, cabecalhos: {} })
+  assert.throws(() => webhookDoFormulario({ url: '', configurado: false }), /Informe a url/)
+  assert.throws(() => webhookDoFormulario({ url: 'ntfy.sh/x', configurado: false }), /http/)
+  assert.throws(() => webhookDoFormulario({ url: 'https://x', corpo: '{"t": "{{pergunta}}"}' }), /\{\{pergunta\}\}/)
+  assert.throws(() => webhookDoFormulario({ url: 'https://x', link: 'pc:8090' }), /painel/)
+  // Gravado: url e cabeçalhos vazios ficam de fora (o orquestrador mantém os de antes).
+  const r = webhookDoFormulario({ url: '', metodo: 'PUT', cabecalhos: '', corpo: '', link: 'http://192.168.0.5:8090', ligado: false, configurado: true })
+  assert.deepEqual(r, { metodo: 'PUT', corpo: null, link: 'http://192.168.0.5:8090', ligado: false })
+  // Os modelos só usam os campos que o orquestrador conhece, e o do Telegram é JSON válido depois de preenchido.
+  for (const m of Object.values(MODELOS_WEBHOOK)) {
+    if (m.corpo) assert.doesNotThrow(() => webhookDoFormulario({ url: 'https://x', corpo: m.corpo }))
+  }
+  const telegram = MODELOS_WEBHOOK.telegram.corpo.replace(/\{\{\s*\w+\s*\}\}/g, 'x')
+  assert.equal(JSON.parse(telegram).text, 'x\nx\nx')
+  // O cartão entra na aba Etapas e chama as rotas do orquestrador.
+  assert.match(html, /webhookCard\(\)\]\)/)
+  assert.match(html, /api\('PUT', '\/api\/webhook-espera', ler\(\)\)/)
+  assert.match(html, /post\('\/api\/webhook-espera\/teste'\)/)
+})
