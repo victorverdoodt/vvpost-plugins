@@ -1523,17 +1523,43 @@ async function centralInbox(ctx) {
   if (repo && repo.nome) repoAberto = repo.nome
   const itens = await json(ctx, `/api/central/caixa?desde=${after}`)
   const novos = itens.filter((m) => m.id > after)
+  // A entrega aprovada entrou na principal do VVBuilder e o workspace ainda não a tem: o app traz como vvbuilder/principal
+  // (receive) e a central é avisada uma vez por head para juntar na branch atual. No segundo aceite, a central disse
+  // "pronta" com o código fora da pasta.
+  const entrega = entregaParaJuntar(repo)
   return {
     ...(precisaSync(repo) && { sync: repo.sync }),
+    ...(entrega && { receive: entrega.receive }),
     cursor: itens.reduce((n, m) => Math.max(n, m.id), after),
-    items: novos.map((m) => ({
+    items: [...(entrega ? [entrega.item] : []), ...novos.map((m) => ({
       id: String(m.id),
       from: `#${m.job_id} ${quem(m.de)}`.slice(0, 60),
       text: String(m.texto || ''),
       thread: 'job:' + m.job_id,
       ...(m.tipo === 'pergunta' && { question: true }),
       reply: `vvbuilder_mensagem { id: ${m.job_id}, responde: ${m.id}, texto }`
-    }))
+    }))]
+  }
+}
+
+/** Os heads da principal do VVBuilder já trazidos pela caixa da central: cada entrega é trazida e avisada uma vez. */
+const trazidos = new Set()
+
+function entregaParaJuntar(repo) {
+  if (!repo || !repo.trazer || !repo.estado || !repo.estado.head || !repo.info || !repo.info.head) return null
+  const head = String(repo.estado.head)
+  const chave = repo.nome + '@' + head
+  if (trazidos.has(chave)) return null
+  trazidos.add(chave)
+  const projeto = repo.destino && repo.destino.projeto && repo.destino.projeto !== '/' ? String(repo.destino.projeto) : null
+  return {
+    receive: { url: `/api/repos/${encodeURIComponent(repo.nome)}/vvpost/principal`, branch: PRINCIPAL, ...(projeto && { project: projeto }) },
+    item: {
+      id: 'principal:' + head.slice(0, 40),
+      from: 'VVBuilder',
+      text: `A principal do VVBuilder (${head.slice(0, 7)}) tem entrega que a pasta ainda não tem. Ela chegou como a branch ${PRINCIPAL}; junte na branch atual com project_git { op: "merge", branch: "${PRINCIPAL}" }.`,
+      reply: `project_git { op: "merge", branch: "${PRINCIPAL}" }`
+    }
   }
 }
 
@@ -1566,7 +1592,7 @@ const COMANDOS = require('./comandos')({ json, send, status, ROTULO, repoAberto:
 
 module.exports = {
   /** Para os testes: cada um começa sem leituras guardadas. */
-  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); repoAberto = null },
+  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); trazidos.clear(); repoAberto = null },
   _validade: (fator) => { escala = fator },
   commands: COMANDOS,
   PEDEM_ALGUEM,

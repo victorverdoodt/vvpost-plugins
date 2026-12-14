@@ -615,6 +615,16 @@ async function inicio(main, projeto) {
       el('td', {}, '#' + p.id), el('td', {}, String(p.objetivo || '').slice(0, 100)), el('td', {}, pill(p.status)), el('td', {}, `${p.feitos}/${p.total} itens`)))))) : null,
     (jobs.rows || []).length ? el('div', { class: 'card' }, el('b', {}, 'Últimas execuções deste repositório'), el('table', {}, el('tbody', {}, jobs.rows.map((j) => el('tr', { class: 'click', onclick: () => mostrar('execucoes', j.id) },
       el('td', {}, '#' + j.id), el('td', {}, j.title), el('td', {}, pill(j.status)), el('td', {}, quando(j.updated_at))))))) : null)
+  // O destino sem Git: o Git pode nascer fora desta página (a central, o painel Git, o vvpost git init). O Preparo confere
+  // de tempos em tempos e se redesenha quando o destino ganha Git, sem precisar trocar de aba.
+  if (d && !d.nome && podeRepo()) {
+    const alvoAgora = d.projeto
+    repetir(async () => {
+      if (aba !== 'inicio' || destinoEscolhido !== alvoAgora) return
+      const agora = (await lerDestinos()).lista || []
+      if ((agora.find((x) => x.projeto === alvoAgora) || {}).nome) { clearInterval(timer); await inicio(main) }
+    }, 4000)
+  }
 }
 
 // ---- Esteira -----------------------------------------------------------------------------------------------------
@@ -1943,7 +1953,7 @@ async function instalacao(main) {
       el('div', { class: 'row' }, acao('Subir de novo com as imagens novas', () => vvpost.containers.up(), true))))
   }
   partes.push(el('div', { class: 'card' }, el('b', {}, 'Orquestrador, worker e banco'),
-    el('p', { class: 'muted' }, `Projeto ${spec.project}` + (st.url ? ` · ${st.url}` : spec.port ? ` · porta ${spec.port} (ou a próxima livre)` : '')),
+    el('p', { class: 'muted' }, `Projeto ${st.project || spec.project}` + (st.url ? ` · ${st.url}` : spec.port ? ` · porta ${spec.port} (ou a próxima livre)` : '')),
     el('details', {}, el('summary', { class: 'muted' }, 'Imagens'), el('ul', {}, spec.images.map((i) => el('li', {}, el('code', {}, i))))),
     linhasServicos, botoes))
 
