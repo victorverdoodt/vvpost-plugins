@@ -11,6 +11,12 @@ const GRUPOS = {
 
 const erro = (message, code = 'BAD_PARAMS') => Object.assign(new Error(message), { code })
 
+/**
+ * Quem chamou, como o orquestrador entende: "central" quando foi a central do VVPost (ctx.origin), que lá tem tetos de
+ * frentes, de tentativas e um disjuntor que só a pessoa rearma (central.py do VVBuilder); "vvpost-cli" nos outros casos.
+ */
+const quem = (ctx) => (ctx && ctx.origin === 'central' ? 'central' : 'vvpost-cli')
+
 const idDe = (args) => {
   const id = Number(args.id)
   if (!Number.isInteger(id) || id <= 0) throw erro('Informe o número da execução (vvpost vvbuilder jobs lista as execuções).')
@@ -26,7 +32,7 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
   async function decidir(args, corpo, feito) {
     const id = idDe(args)
     const nota = String(args.nota || args.comentario || '').trim()
-    await send(this, 'POST', `/api/jobs/${id}/decision`, { by: 'vvpost-cli', note: nota, ...corpo })
+    await send(this, 'POST', `/api/jobs/${id}/decision`, { by: quem(this), note: nota, ...corpo })
     return { text: `#${id}: ${feito}`, id, ok: true }
   }
 
@@ -189,10 +195,16 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
         const linha = texto.split('\n').map((l) => l.trim()).find(Boolean) || texto
         const titulo = String(ctx.args.titulo || (linha.length > 80 ? linha.slice(0, 77).trimEnd() + '...' : linha)).padEnd(3, '.').slice(0, 200)
         if (ctx.args.conversar) {
-          const r = await send(ctx, 'POST', '/api/conversas', { repo, titulo, mensagem: texto, por: 'vvpost-cli' })
+          const r = await send(ctx, 'POST', '/api/conversas', { repo, titulo, mensagem: texto, por: quem(ctx) })
           return { text: `Conversa #${r && r.id} aberta em ${repo}: ${titulo}.`, conversa: r && r.id, repo }
         }
-        const r = await send(ctx, 'POST', '/api/jobs', { title: titulo, issue: `${texto}\n\nPedido pela CLI do VVPost.`.slice(0, 20000), repo })
+        const central = quem(ctx) === 'central'
+        const r = await send(ctx, 'POST', '/api/jobs', {
+          title: titulo,
+          issue: `${texto}\n\n${central ? 'Pedido pela central do VVPost.' : 'Pedido pela CLI do VVPost.'}`.slice(0, 20000),
+          repo,
+          ...(central && { origem: 'central' })
+        })
         return {
           text: `Execução #${r && r.id} aberta em ${repo}: ${titulo}.\nO VVBuilder trabalha sobre os commits que já recebeu; commits novos vão pelo VVPost aberto no workspace.`,
           id: r && r.id,
@@ -206,7 +218,7 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
         const id = idDe(ctx.args)
         const texto = String(ctx.args.texto || '').trim()
         if (!texto) throw erro('Escreva a resposta com --texto.')
-        await send(ctx, 'POST', `/api/jobs/${id}/answer`, { answer: texto, by: 'vvpost-cli' })
+        await send(ctx, 'POST', `/api/jobs/${id}/answer`, { answer: texto, by: quem(ctx) })
         return { text: `#${id}: resposta enviada ao Planner.`, id, ok: true }
       }
     },
@@ -217,7 +229,7 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
         const texto = String(ctx.args.texto || '').trim()
         if (!texto) throw erro('Escreva a mensagem com --texto.')
         const para = ctx.args.para || 'todos'
-        await send(ctx, 'POST', `/api/jobs/${id}/canal`, { texto, para, por: 'vvpost-cli' })
+        await send(ctx, 'POST', `/api/jobs/${id}/canal`, { texto, para, por: quem(ctx) })
         return { text: `#${id}: mensagem para ${para} no canal da execução.`, id, ok: true }
       }
     },
@@ -244,7 +256,7 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
     cancelar: {
       async run(ctx) {
         const id = idDe(ctx.args)
-        await send(ctx, 'POST', `/api/jobs/${id}/cancel`, { by: 'vvpost-cli' })
+        await send(ctx, 'POST', `/api/jobs/${id}/cancel`, { by: quem(ctx) })
         return { text: `#${id}: cancelada.`, id, ok: true }
       }
     },
@@ -252,16 +264,23 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
     liberar: {
       async run(ctx) {
         const id = idDe(ctx.args)
-        const r = await send(ctx, 'POST', `/api/conversas/${id}/liberar`, { por: 'vvpost-cli' })
+        const r = await send(ctx, 'POST', `/api/conversas/${id}/liberar`, { por: quem(ctx) })
         const n = (r && r.aprovadas) || 0
         return { text: `Conversa #${id}: liberada, o agente roda tudo sem perguntar até o fim${n ? ` (${n} pedido(s) aberto(s) aprovado(s))` : ''}.`, id, ok: true, aprovadas: n }
+      }
+    },
+
+    rearmar: {
+      async run(ctx) {
+        const r = await send(ctx, 'POST', '/api/central/rearmar', { by: 'vvpost-cli' })
+        return { text: 'Disjuntor da central rearmado: as falhas de antes deixam de contar.', ok: true, rearmada_em: (r && r.rearmada_em) || null }
       }
     },
 
     'tentar-de-novo': {
       async run(ctx) {
         const id = idDe(ctx.args)
-        await send(ctx, 'POST', `/api/jobs/${id}/retry`, {})
+        await send(ctx, 'POST', `/api/jobs/${id}/retry`, { by: quem(ctx) })
         return { text: `#${id}: de volta na fila.`, id, ok: true }
       }
     }

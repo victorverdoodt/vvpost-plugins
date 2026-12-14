@@ -112,6 +112,7 @@ VVPost). `vvpost vvbuilder` lista os comandos e `vvpost vvbuilder <comando> --he
 | `pedir-mudanca <id> --comentario` | O Fixer corrige e volta para a revisão | escrita |
 | `aprovar <id> [--nota]`, `recusar <id> [--nota]`, `cancelar <id>` | Decide a execução | destrutiva: o cliente do agente pede confirmação; no terminal, `--yes` ou a pergunta |
 | `tentar-de-novo <id>` | Põe de volta na fila | escrita |
+| `rearmar` | Rearma o disjuntor da central do VVPost no orquestrador (frentes dela que falharam seguidas) | só a pessoa, no terminal |
 | `liberar <id>` | Liberar tudo numa conversa "aprovando cada ferramenta": o agente roda tudo sem perguntar até o fim (o botão **Liberar tudo** no balão faz o mesmo) | destrutiva |
 | `contas` | As contas de modelo (login de CLI ou chave), as cotas da esteira com o uso de agora, as que bateram e os limites dos planos | leitura |
 | `cota <conta> --ate "60%" [--janela] [--bater pular\|parar] [--tirar]` | Põe, troca ou tira uma cota da esteira numa conta | escrita |
@@ -122,6 +123,13 @@ VVPost). `vvpost vvbuilder` lista os comandos e `vvpost vvbuilder <comando> --he
 O `pedir` pela CLI usa os commits que o VVBuilder já recebeu: os commits novos vão pelo VVPost aberto no workspace (o
 balão faz o envio antes de pedir). Pelo MCP, nenhum comando roda em ambiente protegido nem fora do `--allow-env` do
 servidor; no terminal, `--env` escolhe o ambiente do conector.
+
+Com a central do VVPost (VVPost 0.5.26-beta ou mais novo), cada comando declara o `effect`: `pedir` e `tentar-de-novo`
+abrem trabalho (`start`, contam nos tetos da central), `aprovar` deixa a entrega seguir (`approve`, para com a regra "não
+junte até eu ver" que a pessoa disse no chat) e `liberar` e `cota` ficam com a pessoa (`reserved`: a central nunca
+chama). O que a central chama chega ao orquestrador marcado `central`, e lá valem os tetos dele: frentes da central
+abertas ao mesmo tempo, tentativas por execução e o disjuntor das frentes que falham seguidas, que só uma pessoa rearma
+(`GET /api/central/travas`, `POST /api/central/rearmar`).
 
 ## Assumir no terminal
 
