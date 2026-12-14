@@ -1601,3 +1601,18 @@ test('central.inbox: cadastra o Git do workspace aberto, pede o envio dos commit
   assert.equal(p.pedidos.find((x) => x.url === '/api/jobs').body.repo, 'loja')
   assert.match(out.text, /#3 aberta em loja/)
 })
+
+test('central.inbox: a entrega na principal do VVBuilder vem como vvbuilder/principal e a central é avisada uma vez', async () => {
+  plugin._esquecer()
+  const estado = { head: 'c'.repeat(40), default_branch: 'main', origem: 'vvbuilder' }
+  const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': estado, '/api/central/caixa': [] }, 'central.inbox', { after: 0, repo })
+  const r = await plugin.pages.console.call(c)
+  assert.deepEqual(r.receive, { url: '/api/repos/loja/vvpost/principal', branch: 'vvbuilder/principal' })
+  assert.equal(r.items.length, 1)
+  assert.match(r.items[0].text, /project_git \{ op: "merge", branch: "vvbuilder\/principal" \}/)
+  assert.equal(r.items[0].id, 'principal:' + 'c'.repeat(40))
+  // A leitura seguinte, com o mesmo head: nada de novo, nem receive.
+  const de = await plugin.pages.console.call(ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': estado, '/api/central/caixa': [] }, 'central.inbox', { after: 0, repo }))
+  assert.equal(de.receive, undefined)
+  assert.equal(de.items.length, 0)
+})
