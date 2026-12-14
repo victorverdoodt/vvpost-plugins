@@ -249,6 +249,15 @@ module.exports = function comandos({ json, send, status, ROTULO }) {
       }
     },
 
+    liberar: {
+      async run(ctx) {
+        const id = idDe(ctx.args)
+        const r = await send(ctx, 'POST', `/api/conversas/${id}/liberar`, { por: 'vvpost-cli' })
+        const n = (r && r.aprovadas) || 0
+        return { text: `Conversa #${id}: liberada, o agente roda tudo sem perguntar até o fim${n ? ` (${n} pedido(s) aberto(s) aprovado(s))` : ''}.`, id, ok: true, aprovadas: n }
+      }
+    },
+
     'tentar-de-novo': {
       async run(ctx) {
         const id = idDe(ctx.args)
