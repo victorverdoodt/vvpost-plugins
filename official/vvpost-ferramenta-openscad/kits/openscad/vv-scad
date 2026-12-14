@@ -13,6 +13,8 @@ Comandos (todos escrevem JSON no stdout; erro sai com o código 1 e {"erro", "di
     vv-scad exportar <modelo.scad> --saida <pasta> [--var parte] [--partes a,b] [--formato stl|3mf|off] [-D k=v ...]
     vv-scad malha   <arquivo.stl> [...]
     vv-scad vista   <modelo.scad> --saida <x.png> [--tamanho 1600,1200] [--camera ...] [--ortho] [--var parte --partes a] [-D k=v ...]
+    vv-scad contorno <modelo.scad> --saida <x.svg> [--vista lado|lado-esquerdo|frente|traseira|topo|baixo|iso]
+                    [--rotacao rx,ry,rz] [--cotas comprimento,altura] [--var parte --partes a] [-D k=v ...]
 
 -D segue o OpenSCAD: texto entre aspas duplas (-D 'modelo="50A"'), número e vetor como estão.
 """
@@ -183,6 +185,133 @@ def cmd_vista(a):
     return {"modelo": a.modelo, "imagem": a.saida, "bytes": os.path.getsize(a.saida), "sha256": sha256(a.saida), "avisos": avisos}
 
 
+# A rotação que leva a vista ao plano XY (a projeção do OpenSCAD olha de cima): uma lista de rotate() aplicados em ordem.
+VISTAS = {
+    "lado": [[-90, 0, 0]],
+    "lado-esquerdo": [[0, 0, 180], [-90, 0, 0]],
+    "frente": [[0, 0, 90], [-90, 0, 0]],
+    "traseira": [[0, 0, -90], [-90, 0, 0]],
+    "topo": [],
+    "baixo": [[180, 0, 0]],
+    "iso": [[0, 0, -45], [-54.7356, 0, 0]],
+}
+NUM = re.compile(r"-?\d+(?:\.\d+)?(?:e-?\d+)?")
+
+
+def dependencias(arq, base):
+    """Os arquivos que o modelo leu (include, use, import), pelo -d do OpenSCAD, relativos à pasta atual."""
+    if not os.path.exists(arq):
+        return []
+    texto = open(arq, encoding="utf-8", errors="replace").read().replace("\\\n", " ")
+    _, _, lista = texto.partition(":")
+    out = []
+    for c in lista.split():
+        c = os.path.realpath(c)
+        r = os.path.relpath(c, base)
+        if not r.startswith("..") and r not in out:
+            out.append(r)
+    return sorted(out)
+
+
+def caixa(pontos):
+    xs, ys = pontos[0::2], pontos[1::2]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def fmt(v):
+    return f"{v:.3f}".rstrip("0").rstrip(".")
+
+
+def cotas_svg(x0, y0, x1, y1, nomes):
+    """Cotas do envelope: comprimento/largura embaixo, altura à direita, com o valor em mm."""
+    w, h = x1 - x0, y1 - y0
+    passo = max(w, h) * 0.06
+    fonte = max(w, h) * 0.024
+    partes, caixa_extra = [], [x0, y0, x1, y1]
+    seta = lambda xa, ya, xb, yb: f'<line x1="{fmt(xa)}" y1="{fmt(ya)}" x2="{fmt(xb)}" y2="{fmt(yb)}" vector-effect="non-scaling-stroke"/>'
+    for nome in nomes:
+        if nome in ("comprimento", "largura"):
+            y = y1 + passo
+            partes += [seta(x0, y1, x0, y + passo * 0.3), seta(x1, y1, x1, y + passo * 0.3), seta(x0, y, x1, y),
+                       seta(x0, y - passo * 0.15, x0 + passo * 0.3, y), seta(x0, y + passo * 0.15, x0 + passo * 0.3, y),
+                       seta(x1, y - passo * 0.15, x1 - passo * 0.3, y), seta(x1, y + passo * 0.15, x1 - passo * 0.3, y),
+                       f'<text x="{fmt((x0 + x1) / 2)}" y="{fmt(y - passo * 0.2)}" font-size="{fmt(fonte)}" text-anchor="middle">{round(w)}</text>']
+            caixa_extra[3] = max(caixa_extra[3], y + passo * 0.4)
+        elif nome == "altura":
+            x = x1 + passo
+            partes += [seta(x1, y0, x + passo * 0.3, y0), seta(x1, y1, x + passo * 0.3, y1), seta(x, y0, x, y1),
+                       seta(x - passo * 0.15, y0, x, y0 + passo * 0.3), seta(x + passo * 0.15, y0, x, y0 + passo * 0.3),
+                       seta(x - passo * 0.15, y1, x, y1 - passo * 0.3), seta(x + passo * 0.15, y1, x, y1 - passo * 0.3),
+                       f'<text x="{fmt(x + passo * 0.25)}" y="{fmt((y0 + y1) / 2 + fonte * 0.35)}" font-size="{fmt(fonte)}">{round(h)}</text>']
+            caixa_extra[2] = max(caixa_extra[2], x + passo * 0.25 + fonte * 2.2)
+        else:
+            raise Falha(f"cota desconhecida: {nome}", "use comprimento, largura ou altura")
+    return "".join(partes), caixa_extra
+
+
+def cmd_contorno(a):
+    """O contorno do modelo numa vista, em SVG vetorial (traço): a malha projetada no plano da vista."""
+    if a.rotacao:
+        try:
+            rot = [[float(v) for v in a.rotacao.split(",")]]
+        except ValueError:
+            raise Falha(f"rotação inválida: {a.rotacao}", "use --rotacao rx,ry,rz em graus")
+        if len(rot[0]) != 3:
+            raise Falha(f"rotação inválida: {a.rotacao}", "use --rotacao rx,ry,rz em graus")
+    elif a.vista in VISTAS:
+        rot = VISTAS[a.vista]
+    else:
+        raise Falha(f"vista desconhecida: {a.vista}", f"vistas: {', '.join(VISTAS)}; ou --rotacao rx,ry,rz")
+    extra = []
+    if a.partes:
+        partes = a.partes.split(",")
+        if len(partes) != 1:
+            raise Falha("o contorno desenha uma parte ou o modelo inteiro", "passe --partes com um nome só, ou nenhum")
+        extra = ["-D", f"{a.var}={literal(partes[0])}"]
+    with tempfile.TemporaryDirectory() as tmp:
+        stl, deps, plano, svg = (os.path.join(tmp, n) for n in ("m.stl", "m.d", "plano.scad", "plano.svg"))
+        _, avisos = openscad(["-o", stl, "-d", deps] + defs(a.D) + extra + [os.path.abspath(a.modelo)])
+        entradas = dependencias(deps, os.getcwd())
+        corpo = "import(" + json.dumps(stl) + ");"
+        for r in rot:
+            corpo = f"rotate([{', '.join(fmt(v) for v in r)}]) {corpo}"
+        with open(plano, "w") as f:
+            f.write(f"projection() {corpo}\n")
+        _, av = openscad(["-o", svg, plano])
+        avisos += av
+        texto = open(svg, encoding="utf-8").read()
+    caminhos = re.findall(r'<path[^>]*\sd="([^"]*)"', texto)
+    pontos = [float(n) for d in caminhos for n in NUM.findall(d)]
+    if len(pontos) < 4:
+        raise Falha("a vista não tem geometria", "confira a parte e os -D: a projeção saiu vazia")
+    x0, y0, x1, y1 = caixa(pontos)
+    nomes = [n for n in (a.cotas or "").split(",") if n]
+    cotas, (bx0, by0, bx1, by1) = cotas_svg(x0, y0, x1, y1, nomes)
+    margem = max(x1 - x0, y1 - y0) * 0.01
+    vb = [bx0 - margem, by0 - margem, bx1 - bx0 + 2 * margem, by1 - by0 + 2 * margem]
+    # vector-effect não herda: vai em cada traço, para a linha ter a mesma espessura em qualquer escala.
+    paths = "".join(f'<path d="{d.strip()}" vector-effect="non-scaling-stroke"/>' for d in caminhos)
+    saida = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" class="vv-figura" viewBox="{" ".join(fmt(v) for v in vb)}" '
+        f'preserveAspectRatio="xMidYMid meet">'
+        f'<g class="vv-contorno" fill="none" stroke="currentColor" stroke-width="1" '
+        f'stroke-linejoin="round">{paths}</g>'
+        + (f'<g class="vv-cotas" fill="currentColor" stroke="currentColor" stroke-width="0.6">{cotas}</g>' if cotas else "")
+        + "</svg>\n"
+    )
+    os.makedirs(os.path.dirname(os.path.abspath(a.saida)), exist_ok=True)
+    with open(a.saida, "w", encoding="utf-8") as f:
+        f.write(saida)
+    return {
+        "modelo": a.modelo,
+        "vista": a.vista if not a.rotacao else None,
+        "imagem": a.saida,
+        "tamanho_mm": [round(x1 - x0, 3), round(y1 - y0, 3)],
+        "entradas": entradas,
+        "avisos": avisos,
+    }
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="vv-scad", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -210,9 +339,17 @@ def main(argv=None):
     p.add_argument("--camera", help="como no OpenSCAD: tx,ty,tz,rx,ry,rz,dist ou eye_x,...,center_z")
     p.add_argument("--ortho", action="store_true")
     p.add_argument("--cores", default="Tomorrow")
+    p = sub.add_parser("contorno", help="SVG em traço do contorno do modelo numa vista")
+    modelo(p)
+    p.add_argument("--saida", required=True)
+    p.add_argument("--vista", default="lado", help=f"uma de: {', '.join(VISTAS)}")
+    p.add_argument("--rotacao", help="rx,ry,rz em graus, no lugar da vista")
+    p.add_argument("--cotas", help="comprimento, largura, altura: cotas do envelope em mm")
+    p.add_argument("--var", default="parte")
+    p.add_argument("--partes")
     a = ap.parse_args(argv)
     try:
-        out = {"params": cmd_params, "exportar": cmd_exportar, "malha": cmd_malha, "vista": cmd_vista}[a.cmd](a)
+        out = {"params": cmd_params, "exportar": cmd_exportar, "malha": cmd_malha, "vista": cmd_vista, "contorno": cmd_contorno}[a.cmd](a)
     except Falha as f:
         json.dump({"erro": f.erro, "dica": f.dica, "saida": f.saida}, sys.stdout, ensure_ascii=False, indent=2)
         print()

@@ -54,7 +54,23 @@ if (parte == "todas" || parte == "base") base();
 | `vv-scad exportar modelo.scad --saida out/stl [--var parte] [--partes a,b] [--formato stl\|3mf]` | Uma malha por parte, com o SHA-256 de cada uma |
 | `vv-scad malha out/stl/*.stl` | Confere cada malha: fechada, orientada, volume, área, envelope e corpos |
 | `vv-scad vista modelo.scad --saida vista.png [--partes a] [--ortho] [--camera ...]` | PNG do modelo ou de uma parte, sem tela |
+| `vv-scad contorno modelo.scad --saida vista.svg [--vista lado\|frente\|topo\|iso...] [--cotas comprimento,altura] [--partes a]` | O contorno do modelo numa vista, em traço e SVG vetorial, com as cotas do envelope e os arquivos que o modelo leu (`entradas`) |
 
 Todo comando escreve JSON no stdout. O erro sai com o código 1 e traz `erro` e `dica`, por exemplo a lista das partes
-que o modelo anuncia quando o pedido cita outra. A montagem da camada roda os quatro comandos num modelo de teste
+que o modelo anuncia quando o pedido cita outra. A montagem da camada roda os comandos num modelo de teste
 (`kits/openscad/teste/exemplo.scad`) e falha se algum não der o esperado.
+
+## Figura no documento (renderer `vista`)
+
+Com a ferramenta ligada, o design da documentação do VVPost (0.5.36-beta em diante) gera a figura do modelo no lugar de
+uma imagem pronta. No cabeçalho do documento:
+
+```yaml
+figuras: vvpost-ferramenta-openscad/vista
+modelo: montagem.scad
+```
+
+e, na capa ou na moldura, `{{> figura vista=lado estilo=traco cotas=comprimento,altura}}`. O renderer roda o
+`vv-scad contorno` na imagem da ferramenta e devolve o SVG; o VVPost refaz a figura só quando o `.scad` ou um arquivo que
+ele inclui muda. Vistas: `lado`, `lado-esquerdo`, `frente`, `traseira`, `topo`, `baixo` e `iso`; `parte=` desenha uma
+parte só. Por enquanto só o estilo `traco` (o contorno da projeção, com os furos que atravessam).

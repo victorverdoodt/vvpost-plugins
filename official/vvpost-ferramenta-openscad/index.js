@@ -47,7 +47,37 @@ async function vvScad(ctx, sub, params, extra) {
   return { json, files: r.files }
 }
 
+const VISTAS = ['lado', 'lado-esquerdo', 'frente', 'traseira', 'topo', 'baixo', 'iso']
+const COTAS = ['comprimento', 'largura', 'altura']
+
+/**
+ * A vista de um modelo para o {{> figura ...}} do design do documento (contributes.renderers): o VVPost manda os
+ * atributos da diretiva (vista, estilo, cotas, parte) e os campos do cabeçalho do documento (modelo: o .scad). Sai o
+ * contorno em traço, SVG vetorial, e os arquivos que o modelo leu (o VVPost refaz só quando um deles muda).
+ */
+async function vista(ctx) {
+  const attrs = (ctx.params && ctx.params.attrs) || {}
+  const fields = (ctx.params && ctx.params.fields) || {}
+  const file = String(attrs.modelo || fields.modelo || '')
+  if (!file) throw falha('o documento não diz o modelo: ponha modelo: <arquivo.scad> no cabeçalho, ou modelo=... na figura', 'INVALID')
+  const nome = String(attrs.vista || 'lado')
+  if (!VISTAS.includes(nome)) throw falha(`vista desconhecida: ${nome} (vistas: ${VISTAS.join(', ')})`, 'INVALID')
+  const estilo = String(attrs.estilo || 'traco')
+  if (estilo !== 'traco') throw falha(`estilo ${estilo}: por enquanto só traco`, 'INVALID')
+  const cotas = attrs.cotas ? String(attrs.cotas).split(',').filter(Boolean) : []
+  const fora = cotas.filter((c) => !COTAS.includes(c))
+  if (fora.length) throw falha(`cota desconhecida: ${fora.join(', ')} (use ${COTAS.join(', ')})`, 'INVALID')
+  const extra = ['--vista', nome, '--saida', '/out/vista.svg', ...(cotas.length ? ['--cotas', cotas.join(',')] : []), ...(attrs.parte ? ['--partes', String(attrs.parte)] : [])]
+  const { json, files } = await vvScad(ctx, 'contorno', { file }, extra)
+  const svg = files.find((f) => f.path === 'vista.svg')
+  if (!svg) throw falha('o vv-scad não gravou a vista', 'OPENSCAD')
+  return { svg: Buffer.from(svg.data, 'base64').toString('utf8'), inputs: json.entradas || [], avisos: json.avisos || [] }
+}
+
 module.exports = {
+  renderers: {
+    vista: { render: vista }
+  },
   pages: {
     editor: {
       async call(ctx) {
