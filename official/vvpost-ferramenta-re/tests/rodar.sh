@@ -10,4 +10,4 @@ if [ -z "${VVBUILDER_COMMUNITY:-}" ]; then
   VVBUILDER_COMMUNITY="$tmp/c"
 fi
 cd "$aqui"
-PYTHONPATH="$VVBUILDER_COMMUNITY/worker:$aqui/kits/re/python:$aqui/tests" python3 -m unittest discover -s tests -t tests
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$VVBUILDER_COMMUNITY/worker:$aqui/kits/re/python:$aqui/tests" python3 -m unittest discover -s tests -t tests
