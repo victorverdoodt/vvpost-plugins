@@ -1511,6 +1511,47 @@ function cartaoLogin(opcoes, rodando, travado) {
     caixas.map((c) => c.linha), el('div', { class: 'row' }, salvar))
 }
 
+/**
+ * Os kits do worker (VVPost 0.5.19 ou mais novo, vvpost.containers.kits): ferramental opcional (o de PS1, o de vídeo)
+ * montado por cima da imagem do worker, como plugins. A pasta é escolhida num diálogo do VVPost e a escolha pede
+ * confirmação lá; a página só manda os ids. Vale na próxima subida, que monta antes de subir.
+ */
+function cartaoKits(k, rodando, travado) {
+  const caixas = k.available.map((x) => {
+    const box = el('input', { type: 'checkbox', value: x.id, checked: x.chosen, disabled: travado })
+    return { x, box, linha: el('label', { class: 'row' }, box, el('span', {}, el('b', {}, x.name), x.version ? el('span', { class: 'muted' }, ' ' + x.version) : null,
+      x.description ? el('div', { class: 'muted' }, x.description) : null,
+      x.tools.length ? el('div', { class: 'muted' }, 'Ferramentas: ' + x.tools.join(', ')) : null)) }
+  })
+  const pasta = el('button', { class: 'act', disabled: travado, onclick: async () => {
+    try { await vvpost.containers.kits.source(); mostrar('instalacao') } catch (e) { aviso(e.message || String(e)) }
+  } }, k.source ? 'Trocar a pasta…' : 'Escolher a pasta dos kits…')
+  const esquecer = k.source ? el('button', { class: 'act', disabled: travado, onclick: async () => {
+    try { await vvpost.containers.kits.source({ clear: true }); if (rodando && k.built.length) await vvpost.containers.up(); mostrar('instalacao') } catch (e) { aviso(e.message || String(e)) }
+  } }, 'Esquecer a pasta') : null
+  const salvar = caixas.length ? el('button', { class: 'act primary', disabled: travado, onclick: async () => {
+    const ids = caixas.filter((c) => c.box.checked).map((c) => c.x.id)
+    try {
+      const r = await vvpost.containers.kits.choose(ids)
+      // Cancelou a confirmação no VVPost: a escolha não mudou.
+      if (ids.length && r.chosen.join(',') !== [...ids].sort().join(',')) return mostrar('instalacao')
+      const mudou = r.chosen.join(',') !== k.built.join(',')
+      if (rodando && mudou) await vvpost.containers.up()
+      aviso(!mudou ? 'Nada mudou nos kits.' : rodando ? 'Kits escolhidos. Subindo de novo: o VVPost monta a imagem do worker antes.' : 'Kits escolhidos. Montados quando subir.', true)
+      mostrar('instalacao')
+    } catch (e) { aviso(e.message || String(e)) }
+  } }, rodando ? 'Salvar e subir de novo' : 'Salvar') : null
+  const pendente = k.chosen.join(',') !== k.built.join(',')
+  return el('div', { class: 'card' }, el('b', {}, 'Kits do worker'),
+    el('p', { class: 'muted' }, 'Ferramental de um tipo de trabalho que a imagem do worker não traz (emulador e desmontadores de PS1, render e narração de vídeo), montado por cima dela nesta máquina. Um kit é uma pasta kits/<id> com kit.json e Dockerfile. A primeira montagem pode demorar (o kit de PS1 compila o emulador); depois, só o que mudou é refeito.'),
+    el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Pasta:'), k.source ? el('code', {}, k.source) : el('span', { class: 'muted' }, 'nenhuma'), pasta, esquecer),
+    caixas.length ? caixas.map((c) => c.linha) : k.source ? null : el('p', { class: 'muted' }, 'Sem kits, o worker sobe com a imagem como veio.'),
+    k.built.length ? el('p', { class: 'ok' }, 'Montados no worker: ' + k.built.join(', ')) : null,
+    pendente && (k.chosen.length || k.built.length) ? el('p', { class: 'warn' }, rodando ? 'A escolha vale quando subir de novo.' : 'A escolha vale quando subir.') : null,
+    (k.problems || []).length ? el('ul', {}, k.problems.map((p) => el('li', { class: 'warn' }, p))) : null,
+    salvar ? el('div', { class: 'row' }, salvar) : null)
+}
+
 // O VVPost sobe o orquestrador, o worker e o banco no Docker desta máquina (vvpost.containers, VVPost 0.5.9 ou mais
 // novo): acha o runtime, gera o .env, baixa as imagens da versão que o plugin fixa e cria o conector vvbuilder.
 const temInstalacao = () => !!(window.vvpost && vvpost.containers && contexto && contexto.containers)
@@ -1590,6 +1631,12 @@ async function instalacao(main) {
   // 2b. Os agentes com o login desta máquina (VVPost 0.5.10 ou mais novo): a pasta de login de cada CLI vai montada no
   // sandbox, e o VVBuilder usa a sua assinatura sem chave de API. A página só vê se a pasta existe, nunca o caminho.
   if (st.login && vvpost.containers.login) partes.push(cartaoLogin(st.login, rodando, ocupado || !!r.problem))
+
+  // 2c. Os kits do worker (VVPost 0.5.19 ou mais novo).
+  if (vvpost.containers.kits) {
+    const kits = await vvpost.containers.kits.list().catch(() => null)
+    if (kits) partes.push(cartaoKits(kits, rodando, ocupado || !!r.problem))
+  }
 
   // 3. A operação em andamento ou a última
   if (op) {

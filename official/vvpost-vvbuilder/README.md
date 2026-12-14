@@ -25,6 +25,13 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
   Copilot e o OpenCode, com o que já tem login na sua pasta de usuário. Marque os que o VVBuilder deve usar e **Salvar
   e subir de novo**: a pasta de login vai montada no sandbox e o VVBuilder usa a sua assinatura sem chave de API. A
   página nunca vê o caminho da sua pasta; sem login, a linha mostra o comando para entrar uma vez no terminal.
+- **Kits do worker** (VVPost 0.5.19-beta ou mais novo; o plugin pede esse VVPost desde a 0.22.0): o ferramental de um
+  tipo de trabalho que a imagem do worker não traz (o kit de PS1, o de vídeo), montado por cima dela nesta máquina, como
+  plugins. **Escolher a pasta dos kits…** abre o diálogo do VVPost (uma pasta com `kits/<id>/kit.json` e `Dockerfile`,
+  como a `kits/` do VVBuilder); marque os kits e **Salvar e subir de novo**. O VVPost pede a confirmação, constrói a
+  imagem com os kits antes de subir (a primeira do kit de PS1 compila o emulador e demora; depois só o que mudou é
+  refeito) e sobe o worker e os sandboxes com ela. Desmarcar tudo volta à imagem como veio. Pelo terminal:
+  `vvpost vvbuilder containers kits --source <pasta> --use ps1,video`.
 
 O Compose é o `setup/compose.yml`, gerado por `scripts/compose_vvpost.py` do vvbuilder-community na versão fixada.
 
