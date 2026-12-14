@@ -200,6 +200,28 @@ async function send(ctx, method, url, body) {
   }
 }
 
+// Anexos da conversa pelo clipe do balão (VVPost com compose.attachments): o que o canal do VVBuilder aceita
+// (orquestrador canal.py), até 10 por mensagem. O app manda cada um em base64 e o orquestrador decodifica com base64=true.
+const ANEXOS = {
+  accept: 'image/png,image/jpeg,image/gif,video/mp4,video/webm,.txt,.log,.md,.json,.csv,.yaml,.yml,.xml,.sql,.har',
+  max: 10,
+  maxBytes: 25 * 1024 * 1024
+}
+
+/** Sobe os anexos da mensagem e devolve os sha256, na ordem. */
+async function subirAnexos(ctx, anexos) {
+  const shas = []
+  for (const a of Array.isArray(anexos) ? anexos : []) {
+    if (!a || !a.name || typeof a.data !== 'string') continue
+    esquecerLeituras()
+    const url = '/api/conversas/anexos?base64=true&nome=' + encodeURIComponent(a.name)
+    const r = await ctx.http.send({ method: 'POST', url, headers: [{ name: 'content-type', value: 'text/plain' }], body: a.data })
+    if (r.status >= 400) throw erroHttp('POST', url, r)
+    shas.push(r.json().sha256)
+  }
+  return shas
+}
+
 /** "dono/repo" do remoto do workspace no GitHub (https ou git@), ou null. */
 function doGitHub(remote) {
   const m = /^(?:https:\/\/(?:www\.)?github\.com\/|(?:ssh:\/\/)?(?:git@)?github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(String(remote || ''))
@@ -778,7 +800,8 @@ async function chatThreads(ctx) {
   const create = nome && {
     placeholder: 'O que você quer? Ex.: cubra o endpoint de login com cenários e faça passar.',
     detail: `${destino.projeto !== '/' ? `No projeto ${destino.rotulo} (repositório ${nome})` : `No repositório ${nome}`}. Executar abre uma execução na esteira; Conversar fala com o agente antes. Outro projeto: no Preparo do VVBuilder.`,
-    actions: [{ id: 'executar', label: 'Executar', primary: true }, { id: 'conversar', label: 'Conversar' }]
+    actions: [{ id: 'executar', label: 'Executar', primary: true }, { id: 'conversar', label: 'Conversar' }, { id: 'conversar-aprovando', label: 'Conversar, aprovando cada ferramenta' }],
+    attachments: ANEXOS
   }
   // Sem repositório e sem nada na lista, o balão ficaria vazio e mudo: um passo de preparo diz o que falta. Com conversas,
   // o passo não entra (um passo pendente esconde a lista); a página da execução conta onde a entrega ficou.
@@ -946,13 +969,19 @@ async function conversaOuExecucao(ctx) {
     const verificar = c.status === 'conversa' && c.modo === 'edicao'
       ? [{ id: 'verificar', label: 'Rodar os gates' }, ...(c.diff_stat ? [{ id: 'verificar-revisor', label: 'Gates e Revisor' }] : [])]
       : []
+    // Aprovar cada ferramenta (orquestrador conversa_permissoes.py): o pedido aberto do agente vira mensagem e botões.
+    const pedido = aberta && (c.permissoes || [])[0]
+    const permissoes = (c.permissoes || []).map((x) => ({ id: 'ferramenta-' + x.id, from: 'Agente', kind: 'pede ' + x.ferramenta, text: `Quer usar ${x.ferramenta}:\n\n\`\`\`\n${x.entrada || ''}\n\`\`\``, at: x.criada, open: true }))
+    const decidir = pedido
+      ? [{ id: 'ferramenta-aprovar-' + pedido.id, label: 'Aprovar ' + pedido.ferramenta, primary: true }, { id: 'ferramenta-sempre-' + pedido.id, label: 'Sempre ' + pedido.ferramenta }, { id: 'ferramenta-negar-' + pedido.id, label: 'Negar' }]
+      : []
     return {
       title: c.titulo || 'Conversa #' + c.id,
       detail: [c.repo, c.modo, c.status === 'running' ? (verificando ? 'verificando: gates' : 'o agente está respondendo') : null].filter(Boolean).join(' · '),
       route: 'conversa/' + c.id,
-      messages: (c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }) })),
-      actions: aberta ? [...verificar, { id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
-      ...(aberta && { compose: { placeholder: 'Escreva para o agente' } })
+      messages: [...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...permissoes],
+      actions: aberta ? [...decidir, ...verificar, { id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
+      ...(aberta && { compose: { placeholder: 'Escreva para o agente', attachments: ANEXOS } })
     }
   }
   const [d, canal] = await Promise.all([json(ctx, '/api/jobs/' + a.id), json(ctx, `/api/jobs/${a.id}/canal`).catch(() => [])])
@@ -1032,7 +1061,8 @@ async function chatSend(ctx) {
   const texto = String(p.text || '').trim()
   if (!texto) throw Object.assign(new Error('mensagem vazia'), { code: 'BAD_PARAMS' })
   if (a.tipo === 'conversa') {
-    await send(ctx, 'POST', `/api/conversas/${a.id}/mensagens`, { texto, por: 'vvpost' })
+    const anexos = await subirAnexos(ctx, p.attachments)
+    await send(ctx, 'POST', `/api/conversas/${a.id}/mensagens`, { texto, por: 'vvpost', ...(anexos.length && { anexos }) })
     return { ok: true }
   }
   if (p.replyTo === 'pergunta-planner') {
@@ -1050,6 +1080,12 @@ async function chatAction(ctx) {
   const texto = String(p.text || '').trim()
   const acao = String(p.action || '')
   if (a.tipo === 'conversa') {
+    const ferramenta = /^ferramenta-(aprovar|sempre|negar)-(\d+)$/.exec(acao)
+    if (ferramenta) {
+      const aprovar = ferramenta[1] !== 'negar'
+      await send(ctx, 'POST', `/api/conversas/${a.id}/permissoes/${ferramenta[2]}`, { aprovar, sempre: ferramenta[1] === 'sempre', por: 'vvpost', ...(texto && { motivo: texto }) })
+      return { message: ferramenta[1] === 'sempre' ? 'Aprovada, e as próximas desta ferramenta também.' : aprovar ? 'Aprovada: o agente segue.' : 'Negada: o agente procura outro caminho.' }
+    }
     if (acao === 'verificar' || acao === 'verificar-revisor') {
       const revisor = acao === 'verificar-revisor'
       await send(ctx, 'POST', `/api/conversas/${a.id}/verificar`, { revisor, por: 'vvpost' })
@@ -1213,9 +1249,13 @@ async function chatCreate(ctx) {
   if (!repo) throw Object.assign(new Error(SEM_GIT), { code: 'NO_REPO' })
   const titulo = tituloDoPedido(texto, p.target).padEnd(3, '.').slice(0, 200)
   let out
-  if (p.action === 'conversar') {
-    const r = await send(ctx, 'POST', '/api/conversas', { repo: repo.nome, titulo, mensagem: texto, por: 'vvpost' })
-    out = { message: `Conversa aberta: ${titulo}. O agente responde aqui.`, ...(r && r.id && { chat: 'conversa:' + r.id }) }
+  const conversar = p.action === 'conversar' || p.action === 'conversar-aprovando'
+  if (!conversar && (p.attachments || []).length) throw Object.assign(new Error('Anexos vão numa conversa: use Conversar.'), { code: 'BAD_PARAMS' })
+  if (conversar) {
+    const anexos = await subirAnexos(ctx, p.attachments)
+    const aprovando = p.action === 'conversar-aprovando'
+    const r = await send(ctx, 'POST', '/api/conversas', { repo: repo.nome, titulo, mensagem: texto, por: 'vvpost', ...(anexos.length && { anexos }), ...(aprovando && { aprovar_ferramentas: true }) })
+    out = { message: `Conversa aberta: ${titulo}. ${aprovando ? 'O agente pede aqui antes de mudar um arquivo ou rodar um comando.' : 'O agente responde aqui.'}`, ...(r && r.id && { chat: 'conversa:' + r.id }) }
   } else {
     const origem = p.target && ALVO[p.target.kind] ? `\n\nPedido pelo VVPost (clique direito em ${titulo}).` : '\n\nPedido pelo VVPost.'
     const r = await send(ctx, 'POST', '/api/jobs', { title: titulo, issue: (texto + notaDoProjeto(repo.destino) + origem).slice(0, 20000), repo: repo.nome })
