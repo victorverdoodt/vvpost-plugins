@@ -1,0 +1,32 @@
+{
+  "id": "externo",
+  "descricao": "Escoamento externo incompressível e permanente em volta de um corpo (asa, aeromodelo, drone, carenagem, projétil): túnel virtual com fronteira livre em todos os lados, snappyHexMesh sobre o STL, simpleFoam com k-omega SST, forças e coeficientes, y+ e cortes do campo. Alfa e deriva mudam a direção do vento, não o corpo, e a mesma malha serve à polar inteira.",
+  "params": {
+    "velocidade": { "padrao": 12, "descricao": "velocidade do vento ao longe, m/s" },
+    "alfa": { "padrao": 0, "descricao": "ângulo de ataque em graus (o vento sobe no plano x-z)" },
+    "deriva": { "padrao": 0, "descricao": "ângulo de deriva em graus (o vento vem de lado, +y)" },
+    "escala": { "padrao": 0.001, "descricao": "do STL para metros (0.001 quando o STL está em mm)" },
+    "girar": { "padrao": "0,0,0", "descricao": "rotação do STL em graus em torno de x, y e z, nessa ordem, para pôr o nariz para -x e o topo para +z" },
+    "areaRef": { "padrao": "auto", "descricao": "área de referência dos coeficientes em m² (a da asa); auto usa a área frontal do envelope" },
+    "compRef": { "padrao": "auto", "descricao": "comprimento de referência em m (a corda média); auto usa o comprimento do envelope em x" },
+    "cg": { "padrao": "auto", "descricao": "centro dos momentos x,y,z nas unidades do STL, depois do girar; auto usa o centro do envelope" },
+    "nu": { "padrao": 1.5e-5, "descricao": "viscosidade cinemática, m²/s (ar a 20 °C)" },
+    "rho": { "padrao": 1.204, "descricao": "massa específica para as forças, kg/m³" },
+    "turbulencia": { "padrao": 0.01, "descricao": "intensidade de turbulência ao longe (0.01 = 1%)" },
+    "frente": { "padrao": 2, "descricao": "domínio à frente do corpo, em comprimentos do corpo" },
+    "tras": { "padrao": 4, "descricao": "domínio atrás do corpo, em comprimentos do corpo" },
+    "lados": { "padrao": 2, "descricao": "domínio dos lados, em cima e embaixo, em comprimentos do corpo" },
+    "celulasCorpo": { "padrao": 10, "descricao": "células da malha de fundo ao longo do maior lado do corpo" },
+    "nivelSuperficie": { "padrao": "4 5", "descricao": "níveis de refino na superfície (mínimo e máximo)" },
+    "nivelPerto": { "padrao": 2, "descricao": "nível de refino na caixa em volta do corpo" },
+    "nivelEsteira": { "padrao": 1, "descricao": "nível de refino na esteira, atrás do corpo" },
+    "iteracoes": { "padrao": 600, "descricao": "iterações do simpleFoam (para antes se os resíduos caírem)" },
+    "mediaDe": { "padrao": 0.6, "descricao": "fração das iterações a partir da qual os campos médios são somados" }
+  },
+  "superficie": "corpo",
+  "passos": {
+    "malha": ["blockMesh", "surfaceFeatureExtract", "@snappyHexMesh -overwrite", "@checkMesh -constant"],
+    "solver": ["@simpleFoam"]
+  },
+  "cortes": ["xz", "xy", "esteira"]
+}

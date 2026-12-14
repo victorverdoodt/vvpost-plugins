@@ -1,0 +1,8 @@
+FoamFile { version 2.0; format ascii; class volScalarField; object omega; }
+
+dimensions [0 0 -1 0 0 0 0]; internalField uniform {{omega}};
+boundaryField {
+  #includeEtc "caseDicts/setConstraintTypes"
+  livre { type inletOutlet; inletValue uniform {{omega}}; value uniform {{omega}}; }
+  corpo { type omegaWallFunction; value uniform {{omega}}; }
+}

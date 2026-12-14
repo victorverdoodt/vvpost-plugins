@@ -1,0 +1,86 @@
+solid caixa
+ facet normal 0 0 0
+  outer loop
+   vertex 0 -10 -5
+   vertex 0 -10 5
+   vertex 0 10 5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 -10 -5
+   vertex 0 10 5
+   vertex 0 10 -5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 40 -10 -5
+   vertex 40 10 -5
+   vertex 40 10 5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 40 -10 -5
+   vertex 40 10 5
+   vertex 40 -10 5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 -10 -5
+   vertex 40 -10 -5
+   vertex 40 -10 5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 -10 -5
+   vertex 40 -10 5
+   vertex 0 -10 5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 10 -5
+   vertex 0 10 5
+   vertex 40 10 5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 10 -5
+   vertex 40 10 5
+   vertex 40 10 -5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 -10 -5
+   vertex 0 10 -5
+   vertex 40 10 -5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 -10 -5
+   vertex 40 10 -5
+   vertex 40 -10 -5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 -10 5
+   vertex 40 -10 5
+   vertex 40 10 5
+  endloop
+ endfacet
+ facet normal 0 0 0
+  outer loop
+   vertex 0 -10 5
+   vertex 40 10 5
+   vertex 0 10 5
+  endloop
+ endfacet
+endsolid caixa

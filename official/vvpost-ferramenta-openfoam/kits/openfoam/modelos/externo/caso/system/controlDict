@@ -1,0 +1,27 @@
+FoamFile { version 2.0; format ascii; class dictionary; object controlDict; }
+
+application simpleFoam; startFrom latestTime; startTime 0; stopAt endTime; endTime {{iteracoes}}; deltaT 1;
+writeControl timeStep; writeInterval {{iteracoes}}; purgeWrite 1; writeFormat binary; writePrecision 8;
+runTimeModifiable false;
+
+functions {
+  forces { type forces; libs (forces); writeControl timeStep; writeInterval 1;
+    patches (corpo); rho rhoInf; rhoInf {{rho}}; CofR {{cofr}}; }
+  coefs { type forceCoeffs; libs (forces); writeControl timeStep; writeInterval 1;
+    patches (corpo); rho rhoInf; rhoInf {{rho}}; CofR {{cofr}};
+    liftDir {{liftDir}}; dragDir {{dragDir}}; pitchAxis {{pitchAxis}};
+    magUInf {{velocidade}}; lRef {{lRef}}; Aref {{aRef}}; }
+  media { type fieldAverage; libs (fieldFunctionObjects); timeStart {{inicioMedia}}; writeControl writeTime;
+    fields ( U { mean on; prime2Mean off; base time; } p { mean on; prime2Mean off; base time; } ); }
+  yPlus { type yPlus; libs (fieldFunctionObjects); writeControl writeTime; }
+  cortes { type surfaces; libs (sampling); writeControl onEnd; surfaceFormat vtk;
+    formatOptions { vtk { format ascii; legacy true; } }
+    fields (U p); interpolationScheme cellPoint;
+    surfaces {
+      xz { type cuttingPlane; point {{centro}}; normal (0 1 0); interpolate true; }
+      xy { type cuttingPlane; point {{centro}}; normal (0 0 1); interpolate true; }
+      esteira { type cuttingPlane; point {{pontoEsteira}}; normal (1 0 0); interpolate true; }
+      casca { type patch; patches (corpo); interpolate false; }
+    }
+  }
+}

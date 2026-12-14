@@ -1,0 +1,746 @@
+#!/usr/bin/env python3
+"""vv-foam: o OpenFOAM sem tela, com saída em JSON para o agente e para os kits.
+
+Um caso nasce de um modelo (uma pasta com modelo.json e caso/, com {{nome}} no lugar dos valores) e de um STL. O vv-foam
+lê o envelope do STL, calcula o domínio, a malha de fundo, as regiões de refino, a direção do vento e as referências dos
+coeficientes, e preenche o modelo. Os modelos ficam em VV_FOAM_MODELOS (padrão /opt/vv-foam/modelos), um por pasta: o
+"externo" vem com a ferramenta, e os kits acrescentam os deles na mesma pasta (ponto de extensão "modelos").
+
+Comandos (todos escrevem JSON no stdout; erro sai com o código 1 e {"erro", "dica"}):
+
+    vv-foam versao
+    vv-foam modelos
+    vv-foam novo       <caso> --stl corpo.stl [--modelo externo] [-p nome=valor ...]
+    vv-foam rodar      <caso> [--np N] [--ate malha|solver]
+    vv-foam resultados <caso> [--media 0.2]
+    vv-foam imagem     <caso> --saida x.png [--corte xz|xy|esteira] [--campo U|p|UMean|pMean]
+    vv-foam polar      <pasta> --stl corpo.stl --alfas -4,0,4,8 [--modelo externo] [-p nome=valor ...] [--np N]
+
+Eixos do modelo externo: o vento vem de -x para +x com alfa e deriva zero, z para cima; o corpo fica com o nariz para -x
+(use -p girar=... para acertar o STL). Coeficientes: Cd na direção do vento, Cl para cima, Cm de arfagem (nariz para
+cima positivo) em torno do cg.
+"""
+import argparse
+import glob
+import json
+import math
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+MODELOS = os.environ.get("VV_FOAM_MODELOS", "/opt/vv-foam/modelos")
+BASHRC = os.environ.get("VV_FOAM_BASHRC", "")
+CHAVE = re.compile(r"\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}")
+
+
+class Falha(Exception):
+    def __init__(self, erro, dica=None, **extra):
+        super().__init__(erro)
+        self.erro, self.dica, self.extra = erro, dica, extra
+
+
+def saida(obj):
+    json.dump(obj, sys.stdout, ensure_ascii=False, indent=1)
+    sys.stdout.write("\n")
+
+
+# --------------------------------------------------------------------------------------------- OpenFOAM no shell
+def bashrc():
+    if BASHRC:
+        return BASHRC
+    achados = sorted(glob.glob("/usr/lib/openfoam/openfoam*/etc/bashrc")) + sorted(glob.glob("/opt/openfoam*/etc/bashrc"))
+    if not achados:
+        raise Falha("OpenFOAM não encontrado", "a camada openfoam monta em /usr/lib/openfoam; ou defina VV_FOAM_BASHRC")
+    return achados[-1]
+
+
+def ambiente():
+    env = dict(os.environ)
+    if os.geteuid() == 0:
+        env.update(OMPI_ALLOW_RUN_AS_ROOT="1", OMPI_ALLOW_RUN_AS_ROOT_CONFIRM="1")
+    env.setdefault("OMPI_MCA_rmaps_base_oversubscribe", "1")
+    env.setdefault("OMPI_MCA_hwloc_base_use_hwthreads_as_cpus", "1")
+    return env
+
+
+def foam(comando, caso, log=None):
+    """Roda um comando do OpenFOAM no caso, com o ambiente carregado. Devolve (código, segundos)."""
+    script = f'source "{bashrc()}" >/dev/null 2>&1; cd "{caso}" && {comando}'
+    inicio = time.time()
+    with open(log, "w") if log else open(os.devnull, "w") as f:
+        p = subprocess.run(["bash", "-c", script], stdout=f, stderr=subprocess.STDOUT, env=ambiente())
+    return p.returncode, round(time.time() - inicio, 1)
+
+
+def versao_openfoam():
+    script = f'source "{bashrc()}" >/dev/null 2>&1; echo "$WM_PROJECT_VERSION"'
+    p = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=ambiente())
+    return p.stdout.strip()
+
+
+# --------------------------------------------------------------------------------------------- STL
+def ler_stl(caminho):
+    with open(caminho, "rb") as f:
+        dados = f.read()
+    if len(dados) >= 84:
+        n = struct.unpack_from("<I", dados, 80)[0]
+        if 84 + 50 * n == len(dados):
+            tris = []
+            for i in range(n):
+                v = struct.unpack_from("<12f", dados, 84 + 50 * i)
+                tris.append((v[3:6], v[6:9], v[9:12]))
+            return tris
+    texto = dados.decode("utf-8", "replace")
+    pts = [tuple(float(x) for x in m.groups()) for m in
+           re.finditer(r"vertex\s+(\S+)\s+(\S+)\s+(\S+)", texto)]
+    if not pts or len(pts) % 3:
+        raise Falha(f"STL ilegível: {caminho}", "exporte o STL de novo (binário ou ASCII), com triângulos completos")
+    return [tuple(pts[i:i + 3]) for i in range(0, len(pts), 3)]
+
+
+def rotacao(graus):
+    ax, ay, az = (math.radians(g) for g in graus)
+    cx, sx, cy, sy, cz, sz = math.cos(ax), math.sin(ax), math.cos(ay), math.sin(ay), math.cos(az), math.sin(az)
+    rx = ((1, 0, 0), (0, cx, -sx), (0, sx, cx))
+    ry = ((cy, 0, sy), (0, 1, 0), (-sy, 0, cy))
+    rz = ((cz, -sz, 0), (sz, cz, 0), (0, 0, 1))
+
+    def mul(a, b):
+        return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
+    return mul(rz, mul(ry, rx))
+
+
+def aplicar(m, p):
+    return tuple(sum(m[i][j] * p[j] for j in range(3)) for i in range(3))
+
+
+def escrever_stl(caminho, tris, nome="corpo"):
+    with open(caminho, "wb") as f:
+        f.write(nome.encode().ljust(80, b"\0"))
+        f.write(struct.pack("<I", len(tris)))
+        for a, b, c in tris:
+            u = [b[i] - a[i] for i in range(3)]
+            v = [c[i] - a[i] for i in range(3)]
+            n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            m = math.sqrt(sum(x * x for x in n)) or 1.0
+            f.write(struct.pack("<12fH", *(x / m for x in n), *a, *b, *c, 0))
+
+
+def arestas_abertas(tris):
+    conta = {}
+    for t in tris:
+        for i in range(3):
+            a, b = t[i], t[(i + 1) % 3]
+            k = (min(a, b), max(a, b))
+            conta[k] = conta.get(k, 0) + 1
+    return sum(1 for v in conta.values() if v != 2)
+
+
+# --------------------------------------------------------------------------------------------- modelos
+def modelos():
+    out = {}
+    for pasta in sorted(glob.glob(os.path.join(MODELOS, "*"))):
+        mj = os.path.join(pasta, "modelo.json")
+        if not os.path.isfile(mj) or not os.path.isdir(os.path.join(pasta, "caso")):
+            continue
+        try:
+            with open(mj, encoding="utf-8") as f:
+                m = json.load(f)
+        except ValueError:
+            continue
+        if m.get("id") == os.path.basename(pasta):
+            m["pasta"] = pasta
+            out[m["id"]] = m
+    return out
+
+
+def modelo(id_):
+    todos = modelos()
+    if id_ not in todos:
+        raise Falha(f"modelo '{id_}' não existe", f"modelos: {', '.join(sorted(todos)) or 'nenhum'} (em {MODELOS})")
+    return todos[id_]
+
+
+def numero(texto, nome):
+    try:
+        return float(texto)
+    except (TypeError, ValueError):
+        raise Falha(f"-p {nome}={texto}: esperava um número", None)
+
+
+def vetor(texto, nome):
+    partes = str(texto).replace(" ", "").split(",")
+    if len(partes) != 3:
+        raise Falha(f"-p {nome}={texto}: esperava x,y,z", None)
+    return tuple(numero(p, nome) for p in partes)
+
+
+def fmt(v):
+    if isinstance(v, (tuple, list)):
+        return "(" + " ".join(fmt(x) for x in v) + ")"
+    if isinstance(v, float):
+        return repr(round(v, 9))
+    return str(v)
+
+
+def unit(v):
+    m = math.sqrt(sum(x * x for x in v))
+    return tuple(x / m for x in v)
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def calcular(m, params, tris, np_):
+    """Os valores do modelo: os parâmetros (padrão + -p) e os derivados do STL."""
+    p = {k: v.get("padrao") for k, v in m.get("params", {}).items()}
+    for k, v in params.items():
+        if k not in p:
+            raise Falha(f"parâmetro '{k}' não existe no modelo {m['id']}", f"parâmetros: {', '.join(sorted(p))}")
+        p[k] = v
+    escala = numero(p.get("escala", 1), "escala")
+    giro = rotacao(vetor(p.get("girar", "0,0,0"), "girar"))
+    tris = [tuple(tuple(x * escala for x in aplicar(giro, v)) for v in t) for t in tris]
+    xs = [v[0] for t in tris for v in t]
+    ys = [v[1] for t in tris for v in t]
+    zs = [v[2] for t in tris for v in t]
+    lo, hi = (min(xs), min(ys), min(zs)), (max(xs), max(ys), max(zs))
+    tam = tuple(hi[i] - lo[i] for i in range(3))
+    L = max(tam)
+    if L <= 0:
+        raise Falha("o STL não tem volume", "confira o arquivo e a escala")
+    centro = tuple((lo[i] + hi[i]) / 2 for i in range(3))
+    frente, tras, lados = (numero(p.get(k, d), k) for k, d in (("frente", 2), ("tras", 4), ("lados", 2)))
+    x0, x1 = lo[0] - frente * L, hi[0] + tras * L
+    y0, y1 = lo[1] - lados * L, hi[1] + lados * L
+    z0, z1 = lo[2] - lados * L, hi[2] + lados * L
+    h = L / numero(p.get("celulasCorpo", 10), "celulasCorpo")
+    nx, ny, nz = (max(4, round((b - a) / h)) for a, b in ((x0, x1), (y0, y1), (z0, z1)))
+    folga = 0.15 * L
+    perto = (tuple(lo[i] - folga for i in range(3)), tuple(hi[i] + folga for i in range(3)))
+    esteira = ((lo[0], lo[1] - folga, lo[2] - folga), (hi[0] + 1.5 * L, hi[1] + folga, hi[2] + folga))
+    # um ponto do ar: perto do canto do domínio, longe do corpo, fora de face e de aresta de célula
+    dentro = (x0 + 0.37 * h, y0 + 0.41 * h, z0 + 0.43 * h)
+    a, b, V = (numero(p.get(k, 0), k) for k in ("alfa", "deriva", "velocidade"))
+    ra, rb = math.radians(a), math.radians(b)
+    drag = unit((math.cos(ra) * math.cos(rb), math.sin(rb), math.sin(ra) * math.cos(rb)))
+    lift = unit(cross(drag, (0, 1, 0)))
+    U = tuple(V * c for c in drag)
+    I = numero(p.get("turbulencia", 0.01), "turbulencia")
+    k = 1.5 * (V * I) ** 2
+    omega = math.sqrt(k) / (0.09 ** 0.25 * 0.07 * L)
+    avisos = []
+    aref = p.get("areaRef", "auto")
+    if aref == "auto":
+        aref = tam[1] * tam[2]
+        avisos.append("areaRef=auto: os coeficientes usam a área frontal do envelope; para uma asa, passe -p areaRef=<área da asa em m²>")
+    lref = p.get("compRef", "auto")
+    lref = tam[0] if lref == "auto" else lref
+    cg = p.get("cg", "auto")
+    cofr = centro if cg == "auto" else tuple(x * escala for x in aplicar(giro, vetor(cg, "cg")))
+    niveis = str(p.get("nivelSuperficie", "4 5")).replace(",", " ").split()
+    iters = int(numero(p.get("iteracoes", 600), "iteracoes"))
+    valores = dict(p)
+    valores.update(
+        x0=x0, x1=x1, y0=y0, y1=y1, z0=z0, z1=z1, nx=nx, ny=ny, nz=nz,
+        pertoMin=perto[0], pertoMax=perto[1], esteiraMin=esteira[0], esteiraMax=esteira[1],
+        dentro=dentro, centro=centro, pontoEsteira=(hi[0] + 0.25 * L, centro[1], centro[2]),
+        U=U, liftDir=lift, dragDir=drag, pitchAxis=(0, 1, 0), k=k, omega=omega,
+        aRef=numero(aref, "areaRef"), lRef=numero(lref, "compRef"), cofr=cofr,
+        nivelSuperficie=" ".join(niveis), nivelAresta=niveis[-1], np=np_,
+        iteracoes=iters, inicioMedia=int(iters * numero(p.get("mediaDe", 0.6), "mediaDe")),
+    )
+    celulas = nx * ny * nz
+    info = {
+        "envelope_m": {"min": lo, "max": hi, "tamanho": tam},
+        "dominio_m": {"min": (x0, y0, z0), "max": (x1, y1, z1)},
+        "celulas_fundo": celulas, "celula_fundo_m": h,
+        "celula_superficie_m": h / 2 ** int(niveis[-1]),
+        "reynolds": V * valores["lRef"] / numero(p.get("nu", 1.5e-5), "nu"),
+        "referencias": {"areaRef_m2": valores["aRef"], "compRef_m": valores["lRef"], "cg_m": cofr},
+        "vento": {"U": U, "dragDir": drag, "liftDir": lift},
+    }
+    if celulas > 2_000_000:
+        avisos.append(f"malha de fundo com {celulas} células: suba celulasCorpo só se precisar; diminua frente/tras/lados")
+    return valores, tris, info, avisos
+
+
+def preencher(texto, valores, arquivo):
+    def troca(mt):
+        nome = mt.group(1)
+        if nome not in valores:
+            raise Falha(f"{arquivo}: {{{{{nome}}}}} sem valor", "o modelo cita um nome que não é parâmetro nem derivado")
+        return fmt(valores[nome])
+    return CHAVE.sub(troca, texto)
+
+
+def ler_params(lista):
+    out = {}
+    for item in lista or []:
+        if "=" not in item:
+            raise Falha(f"-p sem '=': {item}", "use -p nome=valor")
+        k, v = item.split("=", 1)
+        out[k.strip()] = v.strip()
+    return out
+
+
+def novo(caso, stl, id_modelo, params, np_=1):
+    m = modelo(id_modelo)
+    if not os.path.isfile(stl):
+        raise Falha(f"STL não encontrado: {stl}", "exporte a malha antes (vv-scad exportar, por exemplo)")
+    tris = ler_stl(stl)
+    abertas = arestas_abertas(tris)
+    valores, tris_m, info, avisos = calcular(m, params, tris, np_)
+    if abertas:
+        avisos.append(f"o STL tem {abertas} arestas abertas: o snappyHexMesh pode vazar para dentro do corpo; feche a malha (vv-scad malha mostra)")
+    if os.path.exists(caso) and os.listdir(caso):
+        raise Falha(f"a pasta do caso já existe e não está vazia: {caso}", "escolha outra pasta ou apague esta")
+    base = os.path.join(m["pasta"], "caso")
+    for raiz, _, arquivos in os.walk(base):
+        for nome in arquivos:
+            origem = os.path.join(raiz, nome)
+            rel = os.path.relpath(origem, base)
+            destino = os.path.join(caso, rel)
+            os.makedirs(os.path.dirname(destino), exist_ok=True)
+            with open(origem, encoding="utf-8") as f:
+                texto = f.read()
+            with open(destino, "w", encoding="utf-8") as f:
+                f.write(preencher(texto, valores, rel))
+    os.makedirs(os.path.join(caso, "constant", "triSurface"), exist_ok=True)
+    escrever_stl(os.path.join(caso, "constant", "triSurface", m.get("superficie", "corpo") + ".stl"), tris_m)
+    registro = {"modelo": m["id"], "stl": os.path.abspath(stl), "params": {k: valores[k] for k in m.get("params", {})},
+                "passos": m.get("passos", {}), "info": info}
+    with open(os.path.join(caso, "vv-foam.json"), "w", encoding="utf-8") as f:
+        json.dump(registro, f, ensure_ascii=False, indent=1)
+    return {"caso": os.path.abspath(caso), "modelo": m["id"], "triangulos": len(tris), **info, "avisos": avisos}
+
+
+# --------------------------------------------------------------------------------------------- rodar
+def registro(caso):
+    try:
+        with open(os.path.join(caso, "vv-foam.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        raise Falha(f"{caso} não é um caso do vv-foam", "crie com vv-foam novo <caso> --stl corpo.stl")
+
+
+def cauda(log, n=25):
+    try:
+        with open(log, encoding="utf-8", errors="replace") as f:
+            return f.read().splitlines()[-n:]
+    except OSError:
+        return []
+
+
+def tem_malha(caso, superficie="corpo"):
+    try:
+        with open(os.path.join(caso, "constant", "polyMesh", "boundary"), encoding="utf-8", errors="replace") as f:
+            return re.search(r"\b" + re.escape(superficie) + r"\b", f.read()) is not None
+    except OSError:
+        return False
+
+
+def zero(caso):
+    destino = os.path.join(caso, "0")
+    shutil.rmtree(destino, ignore_errors=True)
+    shutil.copytree(os.path.join(caso, "0.orig"), destino)
+
+
+def limpar_processadores(caso):
+    for d in glob.glob(os.path.join(caso, "processor*")):
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def passo(caso, comando, np_, feitos):
+    paralelo = comando.startswith("@") and np_ > 1
+    cmd = comando.lstrip("@")
+    nome = cmd.split()[0]
+    log = os.path.join(caso, f"log.{nome}")
+    linha = f"mpirun -np {np_} {cmd} -parallel" if paralelo else cmd
+    codigo, seg = foam(linha, caso, log)
+    feitos.append({"passo": nome, "comando": linha, "codigo": codigo, "segundos": seg, "log": log})
+    if codigo != 0:
+        raise Falha(f"{nome} saiu com {codigo}", dica_de(nome), passos=feitos, log=cauda(log))
+
+
+def dica_de(nome):
+    return {
+        "snappyHexMesh": "veja log.snappyHexMesh: STL aberto, locationInMesh dentro do corpo ou malha grande demais (baixe nivelSuperficie)",
+        "simpleFoam": "divergiu ou faltou campo: veja log.simpleFoam; baixe a velocidade inicial, refine menos ou confira checkMesh",
+        "checkMesh": "a malha tem células ruins: veja log.checkMesh",
+        "blockMesh": "domínio inválido: confira escala e o STL",
+    }.get(nome, f"veja o log.{nome} do caso")
+
+
+def rodar(caso, np_=1, ate="solver"):
+    reg = registro(caso)
+    sup = MODELO_SUPERFICIE(reg)
+    passos = reg.get("passos") or {}
+    feitos = []
+    dec = os.path.join(caso, "system", "decomposeParDict")
+    if os.path.isfile(dec):
+        with open(dec, encoding="utf-8") as f:
+            texto = re.sub(r"numberOfSubdomains\s+\d+", f"numberOfSubdomains {np_}", f.read())
+        with open(dec, "w", encoding="utf-8") as f:
+            f.write(texto)
+    if not tem_malha(caso, sup):
+        zero(caso)
+        limpar_processadores(caso)
+        serie = passos.get("malha", [])
+        decomposto = False
+        for c in serie:
+            if c.startswith("@") and np_ > 1 and not decomposto:
+                passo(caso, "decomposePar -force", np_, feitos)
+                decomposto = True
+            passo(caso, c, np_, feitos)
+        if decomposto:
+            passo(caso, "reconstructParMesh -constant", np_, feitos)
+            limpar_processadores(caso)
+    if ate == "malha":
+        return {"caso": os.path.abspath(caso), "passos": feitos, "malha": malha_info(caso)}
+    zero(caso)
+    for d in glob.glob(os.path.join(caso, "[1-9]*")):
+        if re.fullmatch(r"[0-9.e+-]+", os.path.basename(d)):
+            shutil.rmtree(d, ignore_errors=True)
+    shutil.rmtree(os.path.join(caso, "postProcessing"), ignore_errors=True)
+    limpar_processadores(caso)
+    serie = passos.get("solver", [])
+    if np_ > 1 and any(c.startswith("@") for c in serie):
+        passo(caso, "decomposePar -force", np_, feitos)
+        for c in serie:
+            passo(caso, c, np_, feitos)
+        passo(caso, "reconstructPar -latestTime", np_, feitos)
+        limpar_processadores(caso)
+    else:
+        for c in serie:
+            passo(caso, c, np_, feitos)
+    open(os.path.join(caso, "caso.foam"), "w").close()
+    return {"caso": os.path.abspath(caso), "passos": feitos, **resultados(caso)}
+
+
+def MODELO_SUPERFICIE(reg):
+    try:
+        return modelo(reg["modelo"]).get("superficie", "corpo")
+    except Falha:
+        return "corpo"
+
+
+# --------------------------------------------------------------------------------------------- resultados
+def malha_info(caso):
+    out = {}
+    log = os.path.join(caso, "log.checkMesh")
+    if os.path.isfile(log):
+        with open(log, encoding="utf-8", errors="replace") as f:
+            t = f.read()
+        m = re.search(r"^\s*cells:\s+(\d+)", t, re.M)
+        out["celulas"] = int(m.group(1)) if m else None
+        falhas = re.search(r"Failed (\d+) mesh checks", t)
+        out["ok"] = "Mesh OK" in t
+        out["falhas"] = int(falhas.group(1)) if falhas else 0
+        out["avisos"] = sorted(set(re.findall(r"\*\*\*(.+)", t)))[:10]
+    return out
+
+
+def tabela(arquivo):
+    cab, linhas = None, []
+    with open(arquivo, encoding="utf-8", errors="replace") as f:
+        for linha in f:
+            if linha.startswith("#"):
+                c = linha[1:].split()
+                if c and c[0] == "Time":
+                    cab = c
+                continue
+            vals = linha.replace("(", " ").replace(")", " ").split()
+            if vals:
+                try:
+                    linhas.append([float(v) for v in vals])
+                except ValueError:
+                    pass
+    return cab, linhas
+
+
+def media_final(cab, linhas, fracao):
+    if not linhas:
+        return {}, {}
+    n = max(1, int(len(linhas) * fracao))
+    ult = linhas[-n:]
+    medias, variacao = {}, {}
+    for i, nome in enumerate(cab or []):
+        if i == 0 or i >= len(ult[0]):
+            continue
+        col = [l[i] for l in ult]
+        medias[nome] = sum(col) / len(col)
+        variacao[nome] = max(col) - min(col)
+    return medias, variacao
+
+
+def residuos(caso):
+    log = os.path.join(caso, "log.simpleFoam")
+    if not os.path.isfile(log):
+        return {}, None, None
+    with open(log, encoding="utf-8", errors="replace") as f:
+        t = f.read()
+    res = {}
+    for campo, valor in re.findall(r"Solving for (\w+), Initial residual = ([0-9.eE+-]+)", t):
+        res[campo] = float(valor)
+    conv = re.search(r"SIMPLE solution converged in (\d+) iterations", t)
+    tempos = re.findall(r"^Time = (\S+)", t, re.M)
+    return res, (int(conv.group(1)) if conv else None), (tempos[-1] if tempos else None)
+
+
+def resultados(caso, fracao=0.2):
+    reg = registro(caso)
+    out = {"modelo": reg.get("modelo"), "params": reg.get("params"), "malha": malha_info(caso)}
+    coefs = sorted(glob.glob(os.path.join(caso, "postProcessing", "coefs", "*", "coefficient*.dat")))
+    if coefs:
+        cab, linhas = tabela(coefs[-1])
+        medias, variacao = media_final(cab, linhas, fracao)
+        chaves = [k for k in ("Cd", "Cl", "Cs", "CmPitch", "CmRoll", "CmYaw") if k in medias]
+        out["coeficientes"] = {k: medias[k] for k in chaves}
+        if "Cd" in medias and "Cl" in medias and medias["Cd"]:
+            out["coeficientes"]["Cl_Cd"] = medias["Cl"] / medias["Cd"]
+        out["oscilacao"] = {k: variacao[k] for k in chaves}  # máximo - mínimo no trecho da média
+        out["iteracoes"] = len(linhas)
+    forcas = sorted(glob.glob(os.path.join(caso, "postProcessing", "forces", "*", "force*.dat")))
+    if forcas:
+        cab, linhas = tabela(forcas[-1])
+        if linhas:
+            ult = linhas[-1]
+            out["forca_N"] = {"total": ult[1:4], "pressao": ult[4:7], "viscosa": ult[7:10]}
+    yp = sorted(glob.glob(os.path.join(caso, "postProcessing", "yPlus", "*", "yPlus*.dat")))
+    if yp:
+        with open(yp[-1], encoding="utf-8", errors="replace") as f:
+            ultimas = [l.split() for l in f if l.strip() and not l.startswith("#")]
+        if ultimas and len(ultimas[-1]) >= 5:
+            out["yPlus"] = {"min": float(ultimas[-1][-3]), "max": float(ultimas[-1][-2]), "media": float(ultimas[-1][-1])}
+    res, conv, ultimo = residuos(caso)
+    out["residuos"] = res
+    out["convergiu_em"] = conv
+    osc = out.get("oscilacao", {})
+    co = out.get("coeficientes", {})
+    # estável: Cd e Cl variam no fim menos de 2% do valor (ou de 0,002, perto de zero)
+    estavel = bool(osc) and all(osc[k] <= max(0.02 * abs(co[k]), 0.002) for k in ("Cd", "Cl") if k in osc)
+    out["convergencia"] = "residuos" if conv else ("coeficientes estáveis" if estavel else "não convergiu")
+    avisos = []
+    if not coefs:
+        avisos.append("sem postProcessing/coefs: o solver não rodou ou o modelo não grava coeficientes")
+    elif not conv and not estavel:
+        avisos.append("Cd ou Cl ainda variam mais de 2% no fim: rode com mais iterações (-p iteracoes=...)")
+    if "yPlus" in out and out["yPlus"]["media"] > 300:
+        avisos.append("y+ médio acima de 300: a função de parede perde validade; refine a superfície")
+    if out["malha"] and not out["malha"].get("ok", True):
+        avisos.append("checkMesh achou problemas na malha: veja malha.avisos")
+    out["avisos"] = avisos
+    out["cortes"] = sorted({os.path.splitext(os.path.basename(c))[0]
+                            for c in glob.glob(os.path.join(caso, "postProcessing", "cortes", "*", "*.vtk"))})
+    return out
+
+
+# --------------------------------------------------------------------------------------------- imagem
+def ler_vtk(arquivo):
+    """VTK legado ASCII de POLYDATA (o que o surfaces do OpenFOAM grava com legacy true)."""
+    with open(arquivo, encoding="utf-8", errors="replace") as f:
+        tok = f.read().split()
+    i, pts, polis, campos = 0, [], [], {}
+    secao = None
+    while i < len(tok):
+        t = tok[i].upper()
+        if t == "POINTS":
+            n = int(tok[i + 1]); i += 3
+            v = [float(x) for x in tok[i:i + 3 * n]]
+            pts = [tuple(v[j:j + 3]) for j in range(0, len(v), 3)]
+            i += 3 * n
+        elif t == "POLYGONS":
+            n = int(tok[i + 1]); i += 3
+            for _ in range(n):
+                k = int(tok[i]); polis.append([int(x) for x in tok[i + 1:i + 1 + k]]); i += 1 + k
+        elif t in ("POINT_DATA", "CELL_DATA"):
+            secao = t; i += 2
+        elif t == "FIELD":
+            nf = int(tok[i + 2]); i += 3
+            for _ in range(nf):
+                nome, comp, n = tok[i], int(tok[i + 1]), int(tok[i + 2]); i += 4
+                v = [float(x) for x in tok[i:i + comp * n]]; i += comp * n
+                campos[(secao, nome)] = [v[j:j + comp] for j in range(0, len(v), comp)]
+        elif t in ("SCALARS", "VECTORS"):
+            nome = tok[i + 1]
+            comp = 3 if t == "VECTORS" else 1
+            i += 3 if t == "VECTORS" else 4
+            if i < len(tok) and tok[i].upper() == "LOOKUP_TABLE":
+                i += 2
+            n = len(pts) if secao == "POINT_DATA" else len(polis)
+            v = [float(x) for x in tok[i:i + comp * n]]; i += comp * n
+            campos[(secao, nome)] = [v[j:j + comp] for j in range(0, len(v), comp)]
+        else:
+            i += 1
+    return pts, polis, campos
+
+
+def imagem(caso, saida_png, corte="xz", campo="U", tamanho=(1600, 900)):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.tri import Triangulation
+
+    arquivos = sorted(glob.glob(os.path.join(caso, "postProcessing", "cortes", "*", f"{corte}.vtk")))
+    if not arquivos:
+        existentes = sorted({os.path.basename(c)[:-4] for c in glob.glob(os.path.join(caso, "postProcessing", "cortes", "*", "*.vtk"))})
+        raise Falha(f"corte '{corte}' não encontrado", f"cortes do caso: {', '.join(existentes) or 'nenhum (rode o solver)'}")
+    pts, polis, campos = ler_vtk(arquivos[-1])
+    escolhido = None
+    for secao in ("POINT_DATA", "CELL_DATA"):
+        if (secao, campo) in campos:
+            escolhido = secao
+            break
+    if not escolhido:
+        nomes = sorted({n for _, n in campos})
+        raise Falha(f"campo '{campo}' não está no corte", f"campos: {', '.join(nomes)}")
+    vals = [math.sqrt(sum(c * c for c in v)) if len(v) == 3 else v[0] for v in campos[(escolhido, campo)]]
+    eixos = {"xz": (0, 2), "xy": (0, 1), "esteira": (1, 2)}.get(corte)
+    if eixos is None:
+        eixos = (0, 1)
+    a, b = eixos
+    tris = []
+    for poli in polis:
+        for j in range(1, len(poli) - 1):
+            tris.append((poli[0], poli[j], poli[j + 1]))
+    if not tris:
+        raise Falha(f"corte '{corte}' vazio", "o plano não cruzou a malha")
+    tri = Triangulation([p[a] for p in pts], [p[b] for p in pts], tris)
+    fig = plt.figure(figsize=(tamanho[0] / 100, tamanho[1] / 100), dpi=100)
+    ax = fig.add_subplot(111)
+    if escolhido == "POINT_DATA":
+        g = ax.tripcolor(tri, vals, shading="gouraud", cmap="viridis" if campo.startswith("U") else "coolwarm")
+    else:
+        cel = []
+        for poli, v in zip(polis, vals):
+            cel += [v] * (len(poli) - 2)
+        g = ax.tripcolor(tri, facecolors=cel, cmap="viridis" if campo.startswith("U") else "coolwarm")
+    unidade = "m/s" if campo.startswith("U") else "m²/s² (p/ρ)"
+    fig.colorbar(g, ax=ax, label=f"{campo} [{unidade}]")
+    ax.set_aspect("equal")
+    ax.set_xlabel("xyz"[a] + " [m]")
+    ax.set_ylabel("xyz"[b] + " [m]")
+    reg = registro(caso)
+    pr = reg.get("params", {})
+    ax.set_title(f"{campo} no corte {corte}: V={pr.get('velocidade')} m/s, alfa={pr.get('alfa')}°")
+    env = reg.get("info", {}).get("envelope_m")
+    if env:
+        L = max(env["tamanho"])
+        ax.set_xlim(env["min"][a] - 0.6 * L, env["max"][a] + 1.5 * L if a == 0 else env["max"][a] + 0.6 * L)
+        ax.set_ylim(env["min"][b] - 0.6 * L, env["max"][b] + 0.6 * L)
+    fig.tight_layout()
+    os.makedirs(os.path.dirname(os.path.abspath(saida_png)), exist_ok=True)
+    fig.savefig(saida_png)
+    plt.close(fig)
+    return {"imagem": os.path.abspath(saida_png), "corte": corte, "campo": campo,
+            "min": min(vals), "max": max(vals), "pontos": len(pts)}
+
+
+# --------------------------------------------------------------------------------------------- polar
+def polar(pasta, stl, alfas, id_modelo, params, np_):
+    os.makedirs(pasta, exist_ok=True)
+    linhas, malha_de = [], None
+    for a in alfas:
+        p = dict(params, alfa=str(a))
+        caso = os.path.join(pasta, f"alfa_{a:g}".replace("-", "m"))
+        if not (os.path.isdir(caso) and os.path.isfile(os.path.join(caso, "vv-foam.json"))):
+            novo(caso, stl, id_modelo, p, np_)
+        if malha_de and not tem_malha(caso):
+            # o vento muda, a malha não: a polar inteira usa a malha do primeiro caso
+            shutil.copytree(os.path.join(malha_de, "constant", "polyMesh"), os.path.join(caso, "constant", "polyMesh"),
+                            dirs_exist_ok=True)
+            shutil.copy(os.path.join(malha_de, "log.checkMesh"), os.path.join(caso, "log.checkMesh"))
+        r = rodar(caso, np_)
+        malha_de = malha_de or caso
+        c = r.get("coeficientes", {})
+        linhas.append({"alfa": a, **c, "convergencia": r.get("convergencia"), "caso": os.path.abspath(caso)})
+    resumo = {"pasta": os.path.abspath(pasta), "modelo": id_modelo, "polar": linhas}
+    pontos = [l for l in linhas if "Cl" in l and "Cd" in l]
+    if len(pontos) >= 2:
+        n = len(pontos)
+        sx = sum(l["alfa"] for l in pontos); sy = sum(l["Cl"] for l in pontos)
+        sxx = sum(l["alfa"] ** 2 for l in pontos); sxy = sum(l["alfa"] * l["Cl"] for l in pontos)
+        den = n * sxx - sx * sx
+        if den:
+            cla = (n * sxy - sx * sy) / den
+            resumo["Cl_alfa_por_grau"] = cla
+            resumo["alfa_Cl0"] = -(sy - cla * sx) / n / cla if cla else None
+        melhor = max(pontos, key=lambda l: l["Cl"] / l["Cd"] if l["Cd"] else -1)
+        resumo["melhor_Cl_Cd"] = {"alfa": melhor["alfa"], "Cl_Cd": melhor["Cl"] / melhor["Cd"]}
+        try:
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+            fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.5), dpi=100)
+            a1.plot([l["alfa"] for l in pontos], [l["Cl"] for l in pontos], "o-", label="Cl")
+            a1.plot([l["alfa"] for l in pontos], [l["Cd"] for l in pontos], "s-", label="Cd")
+            a1.set_xlabel("alfa [°]"); a1.legend(); a1.grid(alpha=0.3)
+            a2.plot([l["Cd"] for l in pontos], [l["Cl"] for l in pontos], "o-")
+            a2.set_xlabel("Cd"); a2.set_ylabel("Cl"); a2.grid(alpha=0.3)
+            fig.tight_layout()
+            resumo["imagem"] = os.path.abspath(os.path.join(pasta, "polar.png"))
+            fig.savefig(resumo["imagem"])
+            plt.close(fig)
+        except ImportError:
+            pass
+    with open(os.path.join(pasta, "polar.json"), "w", encoding="utf-8") as f:
+        json.dump(resumo, f, ensure_ascii=False, indent=1)
+    return resumo
+
+
+# --------------------------------------------------------------------------------------------- CLI
+def principal(argv):
+    ap = argparse.ArgumentParser(prog="vv-foam", description="OpenFOAM sem tela, com JSON")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("versao")
+    sub.add_parser("modelos")
+    n = sub.add_parser("novo")
+    n.add_argument("caso"); n.add_argument("--stl", required=True); n.add_argument("--modelo", default="externo")
+    n.add_argument("-p", dest="params", action="append")
+    r = sub.add_parser("rodar")
+    r.add_argument("caso"); r.add_argument("--np", type=int, default=0); r.add_argument("--ate", choices=["malha", "solver"], default="solver")
+    s = sub.add_parser("resultados")
+    s.add_argument("caso"); s.add_argument("--media", type=float, default=0.2)
+    im = sub.add_parser("imagem")
+    im.add_argument("caso"); im.add_argument("--saida", required=True); im.add_argument("--corte", default="xz")
+    im.add_argument("--campo", default="U"); im.add_argument("--tamanho", default="1600,900")
+    po = sub.add_parser("polar")
+    po.add_argument("pasta"); po.add_argument("--stl", required=True); po.add_argument("--alfas", required=True)
+    po.add_argument("--modelo", default="externo"); po.add_argument("-p", dest="params", action="append")
+    po.add_argument("--np", type=int, default=0)
+    a = ap.parse_args(argv)
+    np_ = getattr(a, "np", 0) or os.cpu_count() or 1
+    if a.cmd == "versao":
+        return {"openfoam": versao_openfoam(), "bashrc": bashrc(), "modelos": sorted(modelos())}
+    if a.cmd == "modelos":
+        return {"pasta": MODELOS, "modelos": [{"id": m["id"], "descricao": m.get("descricao"), "params": m.get("params")}
+                                               for m in modelos().values()]}
+    if a.cmd == "novo":
+        return novo(a.caso, a.stl, a.modelo, ler_params(a.params))
+    if a.cmd == "rodar":
+        return rodar(a.caso, np_, a.ate)
+    if a.cmd == "resultados":
+        return resultados(a.caso, a.media)
+    if a.cmd == "imagem":
+        w, h = (int(x) for x in a.tamanho.split(","))
+        return imagem(a.caso, a.saida, a.corte, a.campo, (w, h))
+    if a.cmd == "polar":
+        try:
+            alfas = [float(x) for x in a.alfas.split(",") if x.strip()]
+        except ValueError:
+            raise Falha(f"--alfas inválido: {a.alfas}", "use números separados por vírgula: --alfas -4,0,4,8")
+        return polar(a.pasta, a.stl, alfas, a.modelo, ler_params(a.params), np_)
+
+
+if __name__ == "__main__":
+    try:
+        saida(principal(sys.argv[1:]))
+    except Falha as f:
+        saida({"erro": f.erro, "dica": f.dica, **f.extra})
+        sys.exit(1)
