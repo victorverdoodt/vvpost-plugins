@@ -121,6 +121,19 @@ const usd = (v) => (v === null || v === undefined ? '–' : '$' + Number(v).toFi
 const quando = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '–')
 const num = (v) => (v === null || v === undefined ? '–' : Number(v).toLocaleString('pt-BR'))
 
+/**
+ * O texto do erro para a pessoa. Um TypeError do próprio console ("Cannot read properties of undefined") quer dizer
+ * que o orquestrador respondeu sem um campo que esta versão do plugin lê: vira uma frase sobre versões, e o detalhe
+ * vai para o console de depuração. O resto segue com a mensagem do erro, que já vem em palavras.
+ */
+function textoDoErro(e) {
+  if (e instanceof TypeError && !/fetch failed|network|Failed to fetch/i.test(e.message || '')) {
+    console.warn('vvpost-vvbuilder: resposta fora do contrato', e)
+    return 'O VVBuilder respondeu num formato que esta versão do plugin não reconhece (faltou um campo na resposta). ' +
+      'Confira se o VVBuilder e o plugin estão em versões compatíveis: na aba Instalação, suba de novo com as imagens da versão do plugin.'
+  }
+  return (e && e.message) || String(e)
+}
 /** Mensagem no topo: erro (padrão) ou, com ok, o resultado de uma ação que deu certo. */
 function aviso(texto, ok) {
   const a = $('#aviso')
@@ -137,7 +150,7 @@ function falha(e) {
   }
   if (e && e.code === 'CONNECTOR_MISSING') {
     aviso('O workspace não tem o conector "vvbuilder". Abra o workspace vvpost do vvbuilder-community, ou importe o contrato (vvpost/openapi/vvbuilder.json) com o id vvbuilder e a baseUrl do orquestrador, como http://localhost:8090.')
-  } else aviso((e && e.message) || String(e))
+  } else aviso(textoDoErro(e))
 }
 
 async function api(method, url, body) {
@@ -925,7 +938,7 @@ async function benchFormulario() {
         casos: [...f.querySelectorAll('[data-caso]')].map((c) => ({ id: c.dataset.caso, marcado: c.checked })),
         repeticoes: f.repeticoes.value, paralelo: f.paralelo.value, teto: f.teto.value, plano: f.plano.value, nota: f.nota.value
       })
-    } catch (err) { return aviso(err.message) }
+    } catch (err) { return aviso(textoDoErro(err)) }
     f.querySelector('button[type=submit]').disabled = true
     try {
       const { id } = await post('/api/benchmarks', corpo)
@@ -1761,7 +1774,7 @@ function cartaoLogin(opcoes, rodando, travado) {
       if (rodando) await vvpost.containers.up()
       aviso(ids.length ? (rodando ? 'Login gravado. Subindo de novo para o worker ver as CLIs.' : 'Login gravado. Vale quando subir.') : 'Nenhuma CLI com o login desta máquina.', true)
       mostrar('instalacao')
-    } catch (e) { aviso(e.message || String(e)) }
+    } catch (e) { aviso(textoDoErro(e)) }
   } }, rodando ? 'Salvar e subir de novo' : 'Salvar')
   return el('div', { class: 'card' }, el('b', {}, 'Agentes com o login desta máquina'),
     el('p', { class: 'muted' }, 'A pasta de login da CLI vai montada no sandbox de cada execução: o VVBuilder usa a sua assinatura sem chave de API e nunca lê o token. Sem login? Entre uma vez no terminal desta máquina e volte aqui.'),
@@ -1781,10 +1794,10 @@ function cartaoKits(k, rodando, travado) {
       x.tools.length ? el('div', { class: 'muted' }, 'Ferramentas: ' + x.tools.join(', ')) : null)) }
   })
   const pasta = el('button', { class: 'act', disabled: travado, onclick: async () => {
-    try { await vvpost.containers.kits.source(); mostrar('instalacao') } catch (e) { aviso(e.message || String(e)) }
+    try { await vvpost.containers.kits.source(); mostrar('instalacao') } catch (e) { aviso(textoDoErro(e)) }
   } }, k.source ? 'Trocar a pasta…' : 'Escolher a pasta dos kits…')
   const esquecer = k.source ? el('button', { class: 'act', disabled: travado, onclick: async () => {
-    try { await vvpost.containers.kits.source({ clear: true }); if (rodando && k.built.length) await vvpost.containers.up(); mostrar('instalacao') } catch (e) { aviso(e.message || String(e)) }
+    try { await vvpost.containers.kits.source({ clear: true }); if (rodando && k.built.length) await vvpost.containers.up(); mostrar('instalacao') } catch (e) { aviso(textoDoErro(e)) }
   } }, 'Esquecer a pasta') : null
   const salvar = caixas.length ? el('button', { class: 'act primary', disabled: travado, onclick: async () => {
     const ids = caixas.filter((c) => c.box.checked).map((c) => c.x.id)
@@ -1796,7 +1809,7 @@ function cartaoKits(k, rodando, travado) {
       if (rodando && mudou) await vvpost.containers.up()
       aviso(!mudou ? 'Nada mudou nos kits.' : rodando ? 'Kits escolhidos. Subindo de novo: o VVPost monta a imagem do worker antes.' : 'Kits escolhidos. Montados quando subir.', true)
       mostrar('instalacao')
-    } catch (e) { aviso(e.message || String(e)) }
+    } catch (e) { aviso(textoDoErro(e)) }
   } }, rodando ? 'Salvar e subir de novo' : 'Salvar') : null
   const pendente = k.chosen.join(',') !== k.built.join(',')
   return el('div', { class: 'card' }, el('b', {}, 'Kits do worker'),
@@ -1858,7 +1871,7 @@ async function instalacao(main) {
   const botoes = el('div', { class: 'row' })
   const ocupado = !!(op && op.running)
   const acao = (rotulo, fn, primario) => el('button', { class: 'act' + (primario ? ' primary' : ''), disabled: ocupado || !!r.problem, onclick: async () => {
-    try { await fn(); mostrar('instalacao') } catch (e) { aviso(e.message || String(e)) }
+    try { await fn(); mostrar('instalacao') } catch (e) { aviso(textoDoErro(e)) }
   } }, rotulo)
   botoes.append(acao(rodando ? 'Subir de novo' : 'Subir', () => vvpost.containers.up(), !rodando))
   if (rodando) botoes.append(acao('Parar', () => vvpost.containers.stop()))
@@ -1901,7 +1914,7 @@ async function instalacao(main) {
     partes.push(el('div', { class: 'card' }, el('b', { class: op.error ? 'err' : op.running ? '' : 'ok' }, titulo),
       op.error ? el('p', { class: 'err' }, op.error) : null,
       op.code === 'stale-volumes' ? el('div', { class: 'row' }, el('button', { class: 'act', onclick: async () => {
-        try { await vvpost.containers.reset(); mostrar('instalacao') } catch (e) { aviso(e.message || String(e)) }
+        try { await vvpost.containers.reset(); mostrar('instalacao') } catch (e) { aviso(textoDoErro(e)) }
       } }, 'Apagar os dados antigos e começar do zero')) : null,
       el('pre', { class: 'events' }, op.lines.slice(-15).join('\n'))))
   }
@@ -1912,11 +1925,11 @@ async function instalacao(main) {
     partes.push(el('div', { class: 'card' }, el('b', {}, 'Conector vvbuilder'),
       el('p', { class: 'muted' }, 'A página fala com o orquestrador pelo conector vvbuilder do workspace aberto.'),
       el('div', { class: 'row' }, el('button', { class: 'act primary', disabled: !st.url || !rodando, onclick: async () => {
-        try { await vvpost.containers.connect(); aviso('Conector vvbuilder criado.', true); mostrar('execucoes') } catch (e) { aviso(e.message || String(e)) }
+        try { await vvpost.containers.connect(); aviso('Conector vvbuilder criado.', true); mostrar('execucoes') } catch (e) { aviso(textoDoErro(e)) }
       } }, 'Ligar o conector nesta máquina')),
       el('p', { class: 'muted' }, 'Já tem um VVBuilder rodando em outro lugar? Ponha o endereço dele:'),
       el('div', { class: 'row' }, url, el('button', { class: 'act', onclick: async () => {
-        try { await vvpost.containers.connect(url.value); aviso('Conector vvbuilder criado.', true); mostrar('execucoes') } catch (e) { aviso(e.message || String(e)) }
+        try { await vvpost.containers.connect(url.value); aviso('Conector vvbuilder criado.', true); mostrar('execucoes') } catch (e) { aviso(textoDoErro(e)) }
       } }, 'Usar este endereço'))))
   } else if (rodando) {
     partes.push(el('div', { class: 'card' }, el('b', {}, 'Próximo passo'),
