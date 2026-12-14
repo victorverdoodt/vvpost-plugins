@@ -53,6 +53,9 @@ de um erro 404.
   conversa com o agente antes; os dois mandam os commits que faltam e abrem a conversa nova no balão. Com o workspace
   fora de um repositório Git e sem conversas, o balão mostra o passo **Workspace num repositório Git** no lugar da
   caixa, porque o VVBuilder trabalha sobre o histórico commitado e devolve a branch para ele.
+- Numa conversa em modo edição, **Rodar os gates** roda os gates do `vvbuilder.json` na pasta da conversa e **Gates e
+  Revisor** roda também o Revisor sobre o que ela mudou (VVBuilder 0.23.0), sem virar execução. O resultado chega como
+  uma mensagem **Verificação** no balão, que o agente lê no turno seguinte e que vai junto no **Virar execução**.
 
 - As execuções que terminaram nas últimas 6 horas continuam no chat, com o resultado (entregue, falhou, gates falharam)
   no selo e na cor. A que foi entregue ou falhou depois que o VVPost abriu chega como as que esperam você: aviso do

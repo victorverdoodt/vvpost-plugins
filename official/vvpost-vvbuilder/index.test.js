@@ -1312,3 +1312,25 @@ test('console: orquestrador fora do contrato vira uma frase sobre versões, não
   // E o console usa o texto em todo aviso de erro, sem e.message direto.
   assert.doesNotMatch(html, /aviso\(\(?e(rr)?\.message|aviso\(\(e && e\.message\)/)
 })
+
+test('conversa: Rodar os gates e Gates e Revisor só em edição entre turnos, e a mensagem da verificação', async () => {
+  const conversa = (extra = {}) => ({ id: 9, titulo: 'Troque o 500', repo: 'loja', modo: 'edicao', status: 'conversa', diff_stat: ' src/app.js | 2 +-', mensagens: [
+    { id: 1, turno: 1, autor: 'pessoa', por: 'vvpost', texto: 'Troque o 500' },
+    { id: 2, turno: 2, autor: 'verificacao', texto: 'Gates falharam:\n- tests: falhou', info: { ok: false } }
+  ], ...extra })
+  const ids = (v) => v.actions.map((a) => a.id)
+  const v = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa() }, 'chat.thread', { id: 'conversa:9' }))
+  assert.deepEqual(ids(v), ['verificar', 'verificar-revisor', 'virar-job', 'encerrar'])
+  assert.deepEqual([v.messages[1].from, v.messages[1].kind], ['Verificação', 'gates falharam'])
+  const semMudanca = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa({ diff_stat: '' }) }, 'chat.thread', { id: 'conversa:9' }))
+  assert.deepEqual(ids(semMudanca), ['verificar', 'virar-job', 'encerrar'])
+  const leitura = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa({ modo: 'leitura' }) }, 'chat.thread', { id: 'conversa:9' }))
+  assert.deepEqual(ids(leitura), ['virar-job', 'encerrar'])
+  const rodando = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa({ status: 'running', turno_atual: 'verificar-3' }) }, 'chat.thread', { id: 'conversa:9' }))
+  assert.deepEqual(ids(rodando), ['virar-job', 'encerrar'])
+  assert.match(rodando.detail, /verificando: gates/)
+  const c = ctx({ '/api/conversas/9/verificar': { ok: true, turno: 3 } }, 'chat.action', { id: 'conversa:9', action: 'verificar-revisor' })
+  const r = await plugin.pages.console.call(c)
+  assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/conversas/9/verificar', body: { revisor: true, por: 'vvpost' } })
+  assert.match(r.message, /gates e o Revisor/)
+})

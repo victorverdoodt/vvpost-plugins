@@ -935,12 +935,18 @@ async function conversaOuExecucao(ctx) {
   if (a.tipo === 'conversa') {
     const c = await json(ctx, '/api/conversas/' + a.id)
     const aberta = ['conversa', 'running'].includes(c.status)
+    const verificando = c.status === 'running' && /^verificar-/.test(c.turno_atual || '')
+    // Verificar (orquestrador conversa_verificar.py): os gates, e o Revisor se pedido, na pasta da conversa, sem virar
+    // execução. Só a conversa em modo edição muda a pasta, e só entre um turno e outro.
+    const verificar = c.status === 'conversa' && c.modo === 'edicao'
+      ? [{ id: 'verificar', label: 'Rodar os gates' }, ...(c.diff_stat ? [{ id: 'verificar-revisor', label: 'Gates e Revisor' }] : [])]
+      : []
     return {
       title: c.titulo || 'Conversa #' + c.id,
-      detail: [c.repo, c.modo, c.status === 'running' ? 'o agente está respondendo' : null].filter(Boolean).join(' · '),
+      detail: [c.repo, c.modo, c.status === 'running' ? (verificando ? 'verificando: gates' : 'o agente está respondendo') : null].filter(Boolean).join(' · '),
       route: 'conversa/' + c.id,
-      messages: (c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor }) })),
-      actions: aberta ? [{ id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
+      messages: (c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }) })),
+      actions: aberta ? [...verificar, { id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
       ...(aberta && { compose: { placeholder: 'Escreva para o agente' } })
     }
   }
@@ -1039,6 +1045,11 @@ async function chatAction(ctx) {
   const texto = String(p.text || '').trim()
   const acao = String(p.action || '')
   if (a.tipo === 'conversa') {
+    if (acao === 'verificar' || acao === 'verificar-revisor') {
+      const revisor = acao === 'verificar-revisor'
+      await send(ctx, 'POST', `/api/conversas/${a.id}/verificar`, { revisor, por: 'vvpost' })
+      return { message: revisor ? 'Os gates e o Revisor estão rodando na pasta da conversa.' : 'Os gates estão rodando na pasta da conversa.' }
+    }
     if (acao === 'virar-job') {
       const r = await send(ctx, 'POST', `/api/conversas/${a.id}/virar-job`, {})
       return { message: r && r.id ? `A conversa virou a execução #${r.id}.` : 'A conversa virou uma execução.' }
