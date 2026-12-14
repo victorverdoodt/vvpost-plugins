@@ -1115,7 +1115,24 @@ test('console: Chaves de IA monta o nome com o escopo, agrupa por chave e cifra 
 test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   assert.deepEqual(m.contributes.pages[0].secrets, { seal: true })
-  assert.equal(m.engines.vvpost, '>=0.5.16-beta')
+  // A partir da 0.20.0, os kits do worker pedem o VVPost com vvpost.containers.kits (0.5.19-beta).
+  assert.equal(m.engines.vvpost, '>=0.5.19-beta')
+})
+
+test('instalação: os kits vão por cima da imagem do worker, e a aba só manda ids ao VVPost', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
+  const c = m.contributes.pages[0].containers
+  const compose = fs.readFileSync(path.join(__dirname, c.compose), 'utf8')
+  assert.ok(c.images.includes(c.kits.base))
+  assert.match(c.kits.base, /vvbuilder-worker:/)
+  assert.match(compose, new RegExp('^  worker:\\n    image: ' + c.kits.base.replace(/[.]/g, '\\.') + '$', 'm'))
+  // O sandbox de cada execução usa a mesma imagem do worker: o VVPost troca as duas pela montada.
+  assert.ok(compose.includes('VVBUILDER_SANDBOX_IMAGE: ' + c.kits.base))
+  const html = fs.readFileSync(path.join(__dirname, 'ui', 'console.html'), 'utf8')
+  assert.match(html, /vvpost\.containers\.kits\.choose\(ids\)/)
+  assert.match(html, /vvpost\.containers\.kits\.source\(\)/)
+  // A página nunca passa caminho: source() abre o diálogo do VVPost.
+  assert.doesNotMatch(html, /kits\.source\(\s*['"`]/)
 })
 
 test('chat.thread: o agora da execução rodando, com os arquivos escritos, e só as linhas novas a cada volta', async () => {
