@@ -23,6 +23,20 @@ const idDe = (args) => {
   return id
 }
 
+/**
+ * O último resultado dos gates do job, curto: no terceiro aceite, a central pediu uma rodada a mais porque o
+ * vvbuilder_job não mostrava que os gates já tinham passado com o commit dela.
+ */
+function gatesDe(r) {
+  const g = r && r.gates
+  if (!g || typeof g !== 'object' || !g.gates || typeof g.gates !== 'object') return null
+  const itens = Object.entries(g.gates).map(([nome, v]) => {
+    const linhas = String((v && v.output) || '').trim().split('\n').filter((l) => l.trim())
+    return { nome, ok: !!(v && v.ok), fim: (linhas[linhas.length - 1] || '').trim().slice(0, 200) }
+  })
+  return { ok: !!g.ok, itens }
+}
+
 module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
   const rotulo = (s) => ROTULO[s] || s
   const linhaDe = (j) => `#${j.id}  ${rotulo(j.status).padEnd(17)} ${j.title || ''}${j.repo ? `  (${j.repo})` : ''}`
@@ -81,7 +95,8 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
           ...(entrega.pr_url && { pr: entrega.pr_url }),
           ...(entrega.vvpost && entrega.vvpost.branch && { branchNoVVPost: entrega.vvpost.branch }),
           ...(pergunta && { pergunta: String(pergunta) }),
-          ...(r.erro || r.error ? { erro: String(r.erro || r.error).slice(0, 2000) } : {})
+          ...(r.erro || r.error ? { erro: String(r.erro || r.error).slice(0, 2000) } : {}),
+          ...(gatesDe(r) && { gates: gatesDe(r) })
         }
         if (ctx.args.eventos) {
           const canal = await json(ctx, `/api/jobs/${id}/canal`).catch(() => [])
@@ -95,6 +110,7 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
           ...(pergunta ? [`Pergunta do Planner: ${pergunta}`, `Responda com: vvpost vvbuilder responder ${j.id} --texto "..."`] : []),
           ...(j.status === 'awaiting_approval' ? [`Aprovar: vvpost vvbuilder aprovar ${j.id} · pedir mudança: vvpost vvbuilder pedir-mudanca ${j.id} --comentario "..."`] : []),
           ...(out.erro ? [`Erro: ${out.erro.split('\n')[0]}`] : []),
+          ...(out.gates ? [`Gates${out.gates.ok ? ' verdes' : ' com falha'}: ${out.gates.itens.map((g) => `${g.nome} ${g.ok ? '✓' : '✗'}${g.ok ? '' : ` (${g.fim})`}`).join(', ')}`] : []),
           ...(out.mensagens || []).map((m) => `  [${m.de} → ${m.para}] ${m.texto.split('\n')[0]}`)
         ]
         return { text: linhas.join('\n'), ...out }
