@@ -244,6 +244,9 @@ execuções do repositório embaixo.
   pede a sua confirmação, com a impressão da chave de cada worker, e cifra o valor para cada um (X25519 e ML-KEM-768,
   o mesmo envelope do painel): nem a página nem o orquestrador veem a chave. Com um cliente, **Só com esta chave** liga o
   `so_chave_propria` dele (os passos do cliente não usam a chave do operador).
+- **Conversas em paralelo** (na aba Etapas; vvbuilder-community 0.26.0 ou mais novo): quantos turnos de conversa com o
+  agente respondem ao mesmo tempo, somando as máquinas (de 1 a 20, padrão 3). Vale no próximo turno, sem reiniciar o
+  worker; as vagas extras de cada máquina ainda esperam folga de CPU e memória.
 - **Aviso quando a execução espera você** (na aba Etapas; vvbuilder-community 0.20.0 ou mais novo): um webhook seu é
   chamado na pergunta do Planner, na revisão, no ok de produção e no job parado que precisa de você, com o link para a
   execução. Os modelos Discord ou Slack, ntfy (aviso no celular), Telegram e Outro preenchem a url e o corpo; o corpo usa
