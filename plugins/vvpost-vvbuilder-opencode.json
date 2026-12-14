@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-vvbuilder-opencode",
+  "name": "OpenCode para o VVBuilder",
+  "summary": "A CLI OpenCode como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "commit": "bb5661534c0662e87c9fa904366f1aa06ecfa1ce",
+      "path": "official/vvpost-vvbuilder-opencode",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.22-beta",
+      "artifactSha256": "f926e7acc8f8d6d0e0d6adb757a39be8190c769fa6b9aa054cbe51504d732171",
+      "contributes": {}
+    }
+  ]
+}

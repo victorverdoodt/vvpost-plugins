@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-vvbuilder-gemini",
+  "name": "Gemini CLI para o VVBuilder",
+  "summary": "A CLI Gemini CLI como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "commit": "bb5661534c0662e87c9fa904366f1aa06ecfa1ce",
+      "path": "official/vvpost-vvbuilder-gemini",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.22-beta",
+      "artifactSha256": "043e841de14db1de5d0a3eb23c5193163dea8ebce72c35986697c88b8f3e9cb7",
+      "contributes": {}
+    }
+  ]
+}

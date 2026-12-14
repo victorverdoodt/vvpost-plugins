@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-vvbuilder-claude-code",
+  "name": "Claude Code para o VVBuilder",
+  "summary": "A CLI Claude Code como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "commit": "bb5661534c0662e87c9fa904366f1aa06ecfa1ce",
+      "path": "official/vvpost-vvbuilder-claude-code",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.22-beta",
+      "artifactSha256": "f0cc755ce2fddc4bb6413cd83e448c51f1d60d2a1fa5a6b8e6d1f9f43b551ebb",
+      "contributes": {}
+    }
+  ]
+}
