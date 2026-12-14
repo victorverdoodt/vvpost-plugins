@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-ferramenta-plano-corte",
+  "name": "Ferramenta Plano de corte",
+  "summary": "Planos de corte em 1:1 sem tela no worker do VVBuilder, com o vv-corte: peças de JSON ou DXF, encaixe nas chapas, DXF e SVG em camadas e PDF em A4 com emendas, em JSON.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-plano-corte",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "commit": "db26ce9ebb4664120b3b38641a8d10c0ec407443",
+      "path": "official/vvpost-ferramenta-plano-corte",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.31-beta",
+      "artifactSha256": "e27a9745bac025f05ed0ee96cbbe93cf7350e545c9bd6bfec2f8c343a1bd08a1",
+      "contributes": {}
+    }
+  ]
+}
