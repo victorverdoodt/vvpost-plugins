@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-vvbuilder",
   "name": "VVBuilder",
-  "version": "0.31.0",
+  "version": "0.32.0",
   "description": "Liga o VVBuilder community ao VVPost e o instala: sobe o orquestrador e o worker no Docker ou no Rancher Desktop desta máquina com um clique; o chat das execuções no balão do canto (aprovar, pedir mudança, responder ao Planner), o diff da execução no painel Git antes de aprovar, com notas na linha que voltam ao Fixer, a esteira e as branches entregues no Explorador, regras e índice do código nos Documentos, \"Pedir ao VVBuilder\" no botão direito, o estado na barra de status, os cenários dos gates no Histórico (com o job e o link para o chat), a história de cada endpoint no Catálogo, os comandos `vvpost vvbuilder` na CLI e as ferramentas `vvbuilder_*` no MCP do VVPost (execuções, aprovar, pedir, status, contas, cotas, regras e simular) e o console com execuções, esteira ao vivo, projetos, uso, achados e a CLI de cada etapa (pela dificuldade, fixa ou pela cota, com o teto por execução), e contas e regras de modelo (as contas de cada CLI com a forma de entrar, criadas num assistente com as formas que a CLI aceita, os limites dos planos e as cotas da esteira, a chave de IA de uma conta ou de um cliente colada do cofre do VVPost, cifrada para cada worker, e a lista de regras de escolha de modelo com Simular), pelo conector vvbuilder do workspace.",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community",
@@ -219,7 +219,7 @@
         },
         {
           "name": "mensagem",
-          "description": "Manda uma mensagem aos agentes de uma execução rodando, pelo canal dela.",
+          "description": "Manda uma mensagem aos agentes de uma execução, pelo canal dela; com responde, responde a uma mensagem do canal (a pergunta que a frente fez à central).",
           "access": "write",
           "args": [
             {
@@ -245,6 +245,23 @@
                 "fixer"
               ],
               "description": "Para quem (padrão: todos)"
+            },
+            {
+              "name": "responde",
+              "type": "integer",
+              "description": "Id da mensagem do canal que esta responde (vvbuilder_caixa)"
+            }
+          ]
+        },
+        {
+          "name": "caixa",
+          "description": "O que as frentes escreveram para a central pelo canal (perguntas de produto, de outro projeto, de configuração): as novas e as abertas, com a execução e o id da mensagem para responder.",
+          "access": "read",
+          "args": [
+            {
+              "name": "desde",
+              "type": "integer",
+              "description": "Só as mensagens com id maior que este (as abertas vêm sempre)"
             }
           ]
         },
