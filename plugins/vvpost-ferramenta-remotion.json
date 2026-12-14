@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-ferramenta-remotion",
+  "name": "Ferramenta Remotion",
+  "summary": "Remotion sem rede no worker do VVBuilder, com o Chromium da imagem e fontes livres só para o render.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-remotion",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "commit": "3adad8acc87dd0729f67b185e79b2ba625d8d0f0",
+      "path": "official/vvpost-ferramenta-remotion",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.22-beta",
+      "artifactSha256": "87c8a975bf2e831fd1713e2bbdd5cb47bb9a27b0b7168505028357f8c8fe751c",
+      "contributes": {}
+    }
+  ]
+}

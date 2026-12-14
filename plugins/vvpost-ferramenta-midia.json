@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-ferramenta-midia",
+  "name": "Ferramenta Mídia",
+  "summary": "ffmpeg, tesseract, faster-whisper e Piper sem rede no worker do VVBuilder; o MCP midia usa a camada quando ela está na imagem.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-midia",
+  "license": "Apache-2.0",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "commit": "3adad8acc87dd0729f67b185e79b2ba625d8d0f0",
+      "path": "official/vvpost-ferramenta-midia",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.22-beta",
+      "artifactSha256": "5c3f6327dcb4f0045b547a84fbf1a7d2bc730b4f6115c9c54bbcfb93235d7297",
+      "contributes": {}
+    }
+  ]
+}
