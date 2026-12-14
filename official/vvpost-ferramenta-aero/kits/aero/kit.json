@@ -1,0 +1,20 @@
+{
+  "id": "aero",
+  "nome": "Aero (AeroSandbox + NeuralFoil)",
+  "versao": "0.1.0",
+  "descricao": "AeroSandbox 4.2 e NeuralFoil 0.3 sem tela, com o vv-aero: polar de perfil, polar e estabilidade do avião (AeroBuildup e VLM), STL do avião para o CFD e ponto de operação de motor e hélice, tudo em JSON.",
+  "ferramentas": {
+    "vv-aero perfil": "polar de um perfil pelo NeuralFoil: vv-aero perfil naca2412 --re 2e5[,4e5] [--alfas -4:16:1] [--ncrit 9] [--saida pasta]; Cl_max, Cl_alfa, alfa de Cl zero, Cd_min, melhor Cl/Cd e a confiança",
+    "vv-aero perfis": "os perfis por nome (a base do UIUC que vem no AeroSandbox e os .dat dos kits): vv-aero perfis --busca clark",
+    "vv-aero novo": "o JSON do avião a partir de um modelo: vv-aero novo aviao.json [--modelo convencional] [-p envergadura=1.4 -p massa=1.1 ...]",
+    "vv-aero aviao": "polar do avião inteiro: vv-aero aviao aviao.json [--velocidade 12] [--alfas -4:16:1] [--metodo aerobuildup|vlm] [--saida pasta]; CL_max, CL_alfa, ponto neutro, margem estática, alfa de equilíbrio, L/D máximo, CD0 e as velocidades de estol, de melhor L/D e de equilíbrio",
+    "vv-aero estabilidade": "derivadas de estabilidade num ponto: vv-aero estabilidade aviao.json [--alfa trim|4] [--velocidade 12]",
+    "vv-aero stl": "STL fechado do avião para o vv-foam (ferramenta OpenFOAM), com areaRef, compRef e cg prontos: vv-aero stl aviao.json --saida aviao.stl",
+    "vv-aero propulsao": "motor + hélice pelo Ct e Cp: vv-aero propulsao propulsao.json --velocidades 0,5,10 [--acelerador 1 | --tracao 2.5]; rpm, tração, corrente, potências, eficiências e autonomia",
+    "vv-aero modelos": "os modelos de avião e os parâmetros de cada um (os kits acrescentam modelos em /opt/vv-aero/modelos e perfis em /opt/vv-aero/perfis)"
+  },
+  "notas": {
+    "eixos": "Os do AeroSandbox: x do nariz para a cauda, y para a direita, z para cima, em metros; são os mesmos do modelo externo do vv-foam, então o STL do vv-aero vai para o CFD sem girar. CL para cima, CD na direção do vento, Cm de arfagem (nariz para cima positivo) em torno do cg; derivadas por radiano.",
+    "fidelidade": "Baixa fidelidade, rápida (segundos): o AeroBuildup soma os perfis do NeuralFoil, a fuselagem e o estol, mas não modela o downwash da asa na empenagem (a margem estática sai otimista); o VLM tem o downwash, mas é linear, sem fuselagem e com CD só induzido. Confira a margem pelos dois e, quando importar, pelo CFD (vv-aero stl + vv-foam polar). Toda saída é JSON no stdout; erro sai com o código 1 e traz erro e dica."
+  }
+}

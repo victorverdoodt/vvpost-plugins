@@ -1,0 +1,13 @@
+{
+ "nota": "Exemplo da conferência da montagem: hélice de 10 pol. com Ct e Cp ilustrativos (não são de um fabricante), motor de 1000 Kv e bateria 3S.",
+ "helice": {
+  "diametro_pol": 10,
+  "tabela": [
+   [0.0, 0.110, 0.0480], [0.1, 0.106, 0.0475], [0.2, 0.099, 0.0465], [0.3, 0.088, 0.0445],
+   [0.4, 0.073, 0.0410], [0.5, 0.055, 0.0355], [0.6, 0.034, 0.0280], [0.7, 0.012, 0.0180], [0.8, -0.010, 0.0060]
+  ]
+ },
+ "motor": { "kv": 1000, "resistencia": 0.09, "i0": 0.6, "i_max": 30 },
+ "esc": { "resistencia": 0.005 },
+ "bateria": { "tensao": 11.1, "resistencia": 0.02, "capacidade_mah": 2200 }
+}
