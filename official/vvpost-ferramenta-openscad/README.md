@@ -31,7 +31,7 @@ subida a monta sobre a imagem do worker. Pelo terminal: `vvpost vvbuilder contai
 
 ## O que vem na camada
 
-- OpenSCAD (o do Debian trixie) e a tela virtual (`xvfb`) para o PNG;
+- OpenSCAD 2026.12.12 (snapshot fixado por hash, com o backend manifold: bem mais rápido que o CGAL do 2021.01 do Debian em modelo grande) e a tela virtual (`xvfb`) para o PNG;
 - `vv-scad`, com `trimesh` num ambiente Python próprio (`/opt/openscad`).
 
 ## A convenção do modelo
