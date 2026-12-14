@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="plugins" src="https://img.shields.io/badge/plugins-23-7565f0?style=flat-square" />
+  <img alt="plugins" src="https://img.shields.io/badge/plugins-24-7565f0?style=flat-square" />
   <img alt="authors" src="https://img.shields.io/badge/authors-1-7565f0?style=flat-square" />
   <a href="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml"><img alt="index" src="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml/badge.svg" /></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square" /></a>
@@ -21,7 +21,7 @@
 
 ## Contents
 
-- [⭐ Official](#-official) (23)
+- [⭐ Official](#-official) (24)
 - [How it works](#how-it-works)
 - [Submit a plugin](#submit-a-plugin)
 
@@ -53,6 +53,8 @@ _Maintained by the VVPost team in [`official/`](official), built and signed by t
   `v2.4.0` · 🔒 ✍️ · Apache-2.0
 - **[Extrator Ruby](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors)** by [@victorverdoodt](https://github.com/victorverdoodt): Lê o código Ruby para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites p  
   `v2.4.0` · 🔒 ✍️ · Apache-2.0
+- **[Ferramenta Aero (AeroSandbox + NeuralFoil)](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-aero)** by [@victorverdoodt](https://github.com/victorverdoodt): AeroSandbox e NeuralFoil sem tela no worker do VVBuilder, com o vv-aero: polar de perfil, polar e estabilidade do avião, STL para o CFD e motor + hélice, em JSON.  
+  `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta Blender](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-blender)** by [@victorverdoodt](https://github.com/victorverdoodt): Blender 4.2 LTS sem tela no worker do VVBuilder, com o vv-blender: render de malhas em PNG (cor ou traço) e scripts Python do Blender.  
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta OpenFOAM](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-openfoam)** by [@victorverdoodt](https://github.com/victorverdoodt): OpenFOAM sem tela no worker do VVBuilder, com o vv-foam: caso externo a partir de um STL, malha, coeficientes, polar em alfa e cortes em PNG, em JSON.  
