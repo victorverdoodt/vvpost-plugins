@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-openscad",
   "name": "Ferramenta OpenSCAD",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "OpenSCAD no VVPost: abre e cria os .scad do projeto num editor com a prévia 3D, os parâmetros e as peças, gerada pelo OpenSCAD fixado no Docker da máquina; e o vv-scad no worker do VVBuilder (parâmetros, peças e âncoras em JSON, uma malha por peça, conferência da malha e vista em PNG). Não sabe de domínio: os kits (prototipagem, gamedev) o usam pela regra deles.",
   "author": "VVPost",
   "main": "index.js",

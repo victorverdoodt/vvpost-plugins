@@ -2,10 +2,23 @@
 # na máquina da pessoa. Contexto do build: esta pasta (kits/openscad). Roda sem rede, com a pasta do código só leitura
 # em /work, o texto ainda não salvo em /in e a saída em /out; a raiz é só leitura, então HOME fica em /tmp.
 FROM debian:trixie-slim
+ARG OPENSCAD_VERSION=2026.12.12
+ARG OPENSCAD_SHA256=ad8e706fd17b695b421ca4a7d8f30cec0ebdf8e26fd5591bc5c98a44abf07675
 ARG TRIMESH_VERSION=4.6.8
+# O OpenSCAD é o snapshot fixado (AppImage extraída em /opt/openscad-app), com o backend manifold ligado pelo
+# /usr/local/bin/openscad: o 2021.01 do Debian usa o CGAL e leva minutos por peça num modelo grande (a Boiuna do
+# Prototipas passou de mais de 10 min para ~3 min nos testes de malha). O hash confere o arquivo baixado.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openscad xvfb xauth python3 python3-venv \
- && rm -rf /var/lib/apt/lists/* \
+ && apt-get install -y --no-install-recommends ca-certificates curl xvfb xauth python3 python3-venv \
+      libgl1 libegl1 libopengl0 libglu1-mesa libfontconfig1 libfreetype6 libglib2.0-0t64 libx11-6 libharfbuzz0b \
+      libcom-err2 libgpg-error0 \
+ && curl -fsSL -o /tmp/openscad.AppImage "https://files.openscad.org/snapshots/OpenSCAD-${OPENSCAD_VERSION}-x86_64.AppImage" \
+ && echo "${OPENSCAD_SHA256}  /tmp/openscad.AppImage" | sha256sum -c - \
+ && cd /tmp && chmod +x openscad.AppImage && ./openscad.AppImage --appimage-extract > /dev/null && cd / \
+ && mv /tmp/squashfs-root /opt/openscad-app && rm /tmp/openscad.AppImage && chmod -R a+rX /opt/openscad-app \
+ && printf '#!/bin/sh\nexec /opt/openscad-app/AppRun --backend=manifold "$@"\n' > /usr/local/bin/openscad \
+ && chmod +x /usr/local/bin/openscad && openscad --version \
+ && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/* \
  && python3 -m venv /opt/openscad \
  && /opt/openscad/bin/pip install --no-cache-dir "trimesh==${TRIMESH_VERSION}" numpy scipy networkx \
  && rm -rf /root/.cache && chmod -R a+rX /opt/openscad
