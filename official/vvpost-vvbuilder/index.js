@@ -975,12 +975,14 @@ async function conversaOuExecucao(ctx) {
     const decidir = pedido
       ? [{ id: 'ferramenta-aprovar-' + pedido.id, label: 'Aprovar ' + pedido.ferramenta, primary: true }, { id: 'ferramenta-sempre-' + pedido.id, label: 'Sempre ' + pedido.ferramenta }, { id: 'ferramenta-negar-' + pedido.id, label: 'Negar' }]
       : []
+    // Liberar tudo (orquestrador POST /api/conversas/{id}/liberar): a conversa para de pedir aprovação até o fim.
+    const liberar = aberta && c.aprovar_ferramentas ? [{ id: 'liberar-tudo', label: 'Liberar tudo', confirm: 'Clique de novo: o agente roda tudo sem perguntar até o fim da conversa' }] : []
     return {
       title: c.titulo || 'Conversa #' + c.id,
       detail: [c.repo, c.modo, c.status === 'running' ? (verificando ? 'verificando: gates' : 'o agente está respondendo') : null].filter(Boolean).join(' · '),
       route: 'conversa/' + c.id,
       messages: [...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...permissoes],
-      actions: aberta ? [...decidir, ...verificar, { id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
+      actions: aberta ? [...decidir, ...liberar, ...verificar, { id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
       ...(aberta && { compose: { placeholder: 'Escreva para o agente', attachments: ANEXOS } })
     }
   }
@@ -1085,6 +1087,11 @@ async function chatAction(ctx) {
       const aprovar = ferramenta[1] !== 'negar'
       await send(ctx, 'POST', `/api/conversas/${a.id}/permissoes/${ferramenta[2]}`, { aprovar, sempre: ferramenta[1] === 'sempre', por: 'vvpost', ...(texto && { motivo: texto }) })
       return { message: ferramenta[1] === 'sempre' ? 'Aprovada, e as próximas desta ferramenta também.' : aprovar ? 'Aprovada: o agente segue.' : 'Negada: o agente não tenta de outro jeito e pergunta o que você prefere.' }
+    }
+    if (acao === 'liberar-tudo') {
+      const r = await send(ctx, 'POST', `/api/conversas/${a.id}/liberar`, { por: 'vvpost' })
+      const n = (r && r.aprovadas) || 0
+      return { message: `Liberado: o agente roda tudo sem perguntar até o fim da conversa${n ? ` (${n} pedido(s) aberto(s) aprovado(s))` : ''}.` }
     }
     if (acao === 'verificar' || acao === 'verificar-revisor') {
       const revisor = acao === 'verificar-revisor'

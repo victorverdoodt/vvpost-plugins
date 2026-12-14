@@ -112,6 +112,7 @@ VVPost). `vvpost vvbuilder` lista os comandos e `vvpost vvbuilder <comando> --he
 | `pedir-mudanca <id> --comentario` | O Fixer corrige e volta para a revisão | escrita |
 | `aprovar <id> [--nota]`, `recusar <id> [--nota]`, `cancelar <id>` | Decide a execução | destrutiva: o cliente do agente pede confirmação; no terminal, `--yes` ou a pergunta |
 | `tentar-de-novo <id>` | Põe de volta na fila | escrita |
+| `liberar <id>` | Liberar tudo numa conversa "aprovando cada ferramenta": o agente roda tudo sem perguntar até o fim (o botão **Liberar tudo** no balão faz o mesmo) | destrutiva |
 | `contas` | As contas de modelo (login de CLI ou chave), as cotas da esteira com o uso de agora, as que bateram e os limites dos planos | leitura |
 | `cota <conta> --ate "60%" [--janela] [--bater pular\|parar] [--tirar]` | Põe, troca ou tira uma cota da esteira numa conta | escrita |
 | `regras` | As regras de escolha de modelo, os grupos e as etapas antigas | leitura |
