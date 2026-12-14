@@ -2,12 +2,15 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-extractor-go",
   "name": "Extrator Go",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Lê o código Go para a documentação do backend: rotas e chamadas HTTP, tabelas e migrations, configuração e feature flags, filas e mensagens, jobs e agendamento, permissões, acesso, cache e limites por rota, integrações, métricas e spans, códigos de erro e estados (net/http, Gin, Echo, Chi).",
   "author": "VVPost",
   "homepage": "https://github.com/victorverdoodt/vvpost-community/blob/main/docs/plugins.md#backend-fact-extractors",
   "main": "index.js",
   "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.23"
+  },
   "contributes": {
     "extractors": [
       {
@@ -43,6 +46,7 @@
           "metric",
           "span",
           "log-event",
+          "alert",
           "state"
         ],
         "files": [
