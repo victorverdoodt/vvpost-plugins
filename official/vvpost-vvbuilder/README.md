@@ -156,7 +156,10 @@ A seção **VVBuilder**, relida a cada 30 s. Com a pilha parada ou reiniciando, 
   principal com o Git da sua máquina (sem GitHub), e de novo quando ela anda. Debaixo dele, a **principal** do
   VVBuilder (o que os projetos já juntaram), os projetos desse repositório e **Pedir ao VVBuilder**. Quando o VVBuilder
   juntou algo que o workspace ainda não tem, o item diz **trazer a principal** e o envio espera até você trazê-la
-  (um clique: ela chega como `vvbuilder/principal` para você juntar no painel Git). Workspace fora do Git ou num Git sem
+  (um clique: ela chega como `vvbuilder/principal` e o balão oferece **Juntar na branch atual**; num Git sem commit, como
+  o projeto novo do VVPost, juntar faz a sua branch começar nela, com os arquivos da pasta como mudança por cima). Com a
+  principal já trazida e commits seus por cima, o envio segue sozinho: o VVPost (0.5.24 ou mais novo) confere na história
+  local e só manda quando ela tem o que o VVBuilder juntou. Workspace fora do Git ou num Git sem
   commits: o item é **Workspace sem Git** e abre o Início, que diz o que fazer. Com remoto no GitHub, o VVBuilder local
   (sem GitHub App) continua recebendo os commits daqui e devolvendo a entrega como branch, e o push e o PR saem do painel
   Git com o seu login. Se esse repositório do GitHub já está conectado ao VVBuilder pelo GitHub App (VVBuilder em
