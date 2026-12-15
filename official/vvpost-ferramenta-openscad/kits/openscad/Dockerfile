@@ -42,7 +42,8 @@ RUN chmod +x /usr/local/bin/vv-scad \
  && vv-scad malha /tmp/m/base.stl /tmp/m/tampa.stl > m.json \
  && /opt/openscad/bin/python -c "import json; d=json.load(open('m.json')); assert all(x['fechada'] for x in d['malhas']), d; assert d['malhas'][1]['envelope']['tamanho']==[40,20,2], d" \
  && vv-scad vista /opt/openscad/teste/exemplo.scad --saida /tmp/v.png --tamanho 320,240 > v.json && test -s /tmp/v.png \
- && rm -rf /tmp/m /tmp/*.json /tmp/v.png
+ && vv-scad contorno /opt/openscad/teste/exemplo.scad --vista iso --cotas comprimento,altura --saida /tmp/c.svg > c.json && grep -q vv-contorno /tmp/c.svg \
+ && rm -rf /tmp/m /tmp/*.json /tmp/v.png /tmp/c.svg
 COPY kits/openscad/kit.json /opt/vvbuilder-kits/openscad/kit.json
 USER worker
 
