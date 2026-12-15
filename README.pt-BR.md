@@ -62,7 +62,7 @@ _Mantidos pela equipe do VVPost em [`official/`](official), montados e assinados
 - **[Ferramenta OpenFOAM](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-openfoam)** por [@victorverdoodt](https://github.com/victorverdoodt): OpenFOAM sem tela no worker do VVBuilder, com o vv-foam: caso externo a partir de um STL, malha, coeficientes, polar em alfa e cortes em PNG, em JSON.  
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta OpenSCAD](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-openscad)** por [@victorverdoodt](https://github.com/victorverdoodt): OpenSCAD sem tela no worker do VVBuilder, com o vv-scad: parâmetros, peças e âncoras em JSON, malha por peça, conferência e vista.  
-  `v0.2.1` · 🔒 ✍️ · Apache-2.0
+  `v0.3.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta Plano de corte](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-plano-corte)** por [@victorverdoodt](https://github.com/victorverdoodt): Planos de corte em 1:1 sem tela no worker do VVBuilder, com o vv-corte: peças de JSON ou DXF, encaixe nas chapas, DXF e SVG em camadas e PDF em A4 com emendas, em JSON.  
   `v0.1.0` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta re (Ghidra e oráculo de projeto)](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-re)** por [@victorverdoodt](https://github.com/victorverdoodt): Ghidra headless e o oráculo de projeto no worker do VVBuilder: o Ghidra já analisado e o C da recompilação para os agentes, pelo MCP oraculo. Os kits trazem a plataforma.  
