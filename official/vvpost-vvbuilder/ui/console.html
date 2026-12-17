@@ -116,6 +116,8 @@ const STATUS = {
   awaiting_approval: 'aguarda aprovação', awaiting_answer: 'aguarda resposta', awaiting_production: 'aguarda produção',
   gates_failed: 'gates falharam', conversa: 'conversa', rejected: 'recusada', paused: 'pausada'
 }
+// O relay (acp-relay) não tem chave nem login: instalado, está pronto (o worker da imagem fixada não diz).
+const pronta = (a) => !!(a && a.installed && (a.configured || a.id === 'acp-relay'))
 const pill = (s) => el('span', { class: 'pill s-' + s }, STATUS[s] || s)
 const usd = (v) => (v === null || v === undefined ? '–' : '$' + Number(v).toFixed(2))
 const quando = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '–')
@@ -250,7 +252,7 @@ async function novaExecucao(main) {
   const estado = await get('/api/state')
   const repo = el('select', { 'aria-label': 'Repositório' }, estado.repos.map((r) => el('option', { value: r }, r)))
   const agente = el('select', { 'aria-label': 'Agente' }, el('option', { value: '' }, 'Agente padrão'),
-    (estado.agents || []).map((a) => el('option', { value: a.id, disabled: !(a.installed && a.configured) }, a.label || a.id)))
+    (estado.agents || []).map((a) => el('option', { value: a.id, disabled: !pronta(a) }, a.label || a.id)))
   const titulo = el('input', { placeholder: 'Título', 'aria-label': 'Título', style: 'flex:1' })
   const issue = el('textarea', { placeholder: 'O que fazer (a issue)', 'aria-label': 'Descrição' })
   const aprovacao = el('input', { type: 'checkbox', checked: true, id: 'aprov' })
@@ -458,7 +460,7 @@ async function inicio(main, projeto) {
   const cadastro = (repos || []).find((r) => r.name === nome)
   const ambienteAtual = (vvpost.context() || {}).environmentId
   const online = (estado.workers || []).filter((w) => w.online).length
-  const prontos = (estado.agents || []).filter((a) => a.installed && a.configured && a.id !== 'simulado')
+  const prontos = (estado.agents || []).filter((a) => pronta(a) && a.id !== 'simulado')
   const passos = []
 
   passos.push(passo(online > 0 && prontos.length > 0, 'VVBuilder no ar',
@@ -1146,7 +1148,7 @@ async function webhookCard() {
 async function etapasTela(main) {
   const [s, st, webhook] = await Promise.all([get('/api/settings'), get('/api/state').catch(() => ({ agents: [] })), webhookCard()])
   const atuais = (s.roteador && s.roteador.etapas) || {}
-  const prontas = (st.agents || []).filter((a) => a.installed && a.configured && a.id !== 'auto').map((a) => a.id)
+  const prontas = (st.agents || []).filter((a) => pronta(a) && a.id !== 'auto').map((a) => a.id)
   const linhas = ETAPAS.map(([id, nome]) => {
     const e = atuais[id] || {}
     const modo = el('select', { 'aria-label': 'Modo de ' + nome }, MODOS.map(([v, r]) => el('option', { value: v, selected: (e.modo || 'dificuldade') === v }, r)))
@@ -1892,6 +1894,70 @@ const LINKS = [
 const PASSO = { 'apagar os dados': 'apagando os dados antigos', detectar: 'detectando o Docker', conferir: 'conferindo o Compose', 'baixar as imagens': 'baixando as imagens', 'ler o grupo do socket': 'lendo o grupo do socket', subir: 'subindo os contêineres', parar: 'parando', remover: 'removendo', pronto: 'pronto' }
 const ESTADO_SERVICO = { running: 'rodando', exited: 'parado', created: 'criado', restarting: 'reiniciando', paused: 'pausado', dead: 'parado com erro' }
 
+// O relay pelo túnel (VVPost com vvpost.containers.relay): um clique sobe o VVBuilder com o kit do relay, o hub (o MCP
+// que o chat chama) e o túnel, o mesmo que abrir o VVPost com --relay. O endereço já leva o token no caminho, então
+// o conector do chat fica em "Sem autenticação". O unlock é um pareamento: o chat mostra um código no chat, e o
+// mesmo código aparece aqui (e no chat do VVBuilder, no balão) com Aprovar e Recusar.
+const PASSO_RELAY = { 'detectar o runtime': 'detectando o Docker', 'conferir os plugins': 'conferindo os plugins' }
+function copiavel(rotulo, texto, aria) {
+  // Um <code>, não um <input>: a repintura periódica devolve o valor antigo dos campos, e o endereço do Cloudflare muda.
+  const campo = el('code', { class: 'url', style: 'user-select:all;word-break:break-all' }, texto)
+  return el('div', { class: 'row' }, rotulo ? el('b', {}, rotulo) : null, campo, el('button', { class: 'act primary', 'aria-label': 'Copiar ' + aria, onclick: async () => {
+    try { await navigator.clipboard.writeText(texto); aviso('Copiado.', true) } catch {
+      const faixa = document.createRange(); faixa.selectNodeContents(campo); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(faixa)
+      aviso('Não deu para copiar: o texto ficou selecionado, é só copiar.')
+    }
+  } }, 'Copiar'))
+}
+// O pedido de acesso do chat esperando: aprova só quem confere que o código é o mesmo do chat.
+function cartaoPareamento(p) {
+  const decidir = (aprovar) => async () => {
+    try {
+      await vvpost.containers.relay.decide(p.code, aprovar)
+      aviso(aprovar ? 'Aprovado: o chat pode usar o VVBuilder por 30 minutos.' : 'Recusado: o chat não tem acesso.', true)
+      mostrar('instalacao')
+    } catch (e) { aviso(textoDoErro(e)) }
+  }
+  return el('div', { class: 'card', style: 'border-color:var(--warn)' },
+    el('b', { class: 'warn' }, `O chat quer acessar o VVBuilder · código ${p.code}`),
+    el('p', {}, `Aprove só se o chat mostrar o mesmo código. O acesso vale por 30 minutos; o pedido expira em ${Math.max(1, Math.ceil((p.expiresInS || 0) / 60))} min.`),
+    vvpost.containers.relay.decide ? el('div', { class: 'row' },
+      el('button', { class: 'act primary', onclick: decidir(true) }, 'Aprovar ' + p.code),
+      el('button', { class: 'act', onclick: decidir(false) }, 'Recusar')) : null)
+}
+function cartaoRelay(relay, bloqueado) {
+  const rodandoRelay = relay.status === 'running'
+  const pronto = relay.status === 'ready' && relay.url
+  const card = el('div', { class: 'card' }, el('b', { class: pronto ? 'ok' : relay.status === 'error' ? 'err' : '' },
+    pronto ? 'Relay pelo túnel: pronto' : rodandoRelay ? 'Relay pelo túnel: ' + (PASSO_RELAY[relay.step] || relay.step || 'subindo') + '…' : 'Relay pelo túnel'))
+  if (pronto) {
+    card.append(copiavel('Endereço do conector', relay.url, 'o endereço'),
+      el('p', { class: 'muted' }, 'No chat, crie um conector MCP com este endereço e sem autenticação (o token já vai no endereço). No ChatGPT: Configurações › Conectores › Criar.'),
+      relay.pairing ? cartaoPareamento(relay.pairing) : null,
+      el('p', { class: relay.unlockedForS ? 'ok' : 'muted' }, relay.unlockedForS
+        ? `Chat liberado por mais ${Math.max(1, Math.round(relay.unlockedForS / 60))} min.`
+        : 'Para liberar: no chat, peça para usar o VVBuilder. Ele mostra um código, e o mesmo código aparece aqui e no chat do VVBuilder com Aprovar.'),
+      el('p', { class: 'muted' }, relay.tunnel === 'devtunnel'
+        ? (relay.persistent ? 'Túnel do Dev Tunnels com a sua conta: o endereço não muda quando abrir de novo.' : 'Túnel do Dev Tunnels.')
+        : 'Túnel rápido do Cloudflare: o endereço muda cada vez que o túnel abre. Para um endereço fixo, entre no Dev Tunnels (devtunnel user login) e suba de novo.'))
+  } else if (!rodandoRelay) {
+    card.append(el('p', {}, 'Sobe o VVBuilder com o relay, o hub e um túnel público, e mostra aqui o endereço para colar no conector do chat (ChatGPT, Claude ou outro cliente MCP).'))
+  }
+  if (relay.status === 'error' && relay.error) card.append(el('p', { class: 'err' }, relay.error))
+  const botoes = el('div', { class: 'row' })
+  const ocupadoRelay = rodandoRelay || bloqueado
+  botoes.append(el('button', { class: 'act' + (pronto ? '' : ' primary'), disabled: ocupadoRelay, onclick: async () => {
+    try { await vvpost.containers.relay.up(); mostrar('instalacao') } catch (e) { aviso(textoDoErro(e)) }
+  } }, pronto ? 'Subir com túnel de novo' : 'Subir com túnel'))
+  if (pronto || relay.status === 'error') botoes.append(el('button', { class: 'act', disabled: ocupadoRelay, onclick: async () => {
+    try { await vvpost.containers.relay.down(); aviso('Túnel desligado e hub removido.', true); mostrar('instalacao') } catch (e) { aviso(textoDoErro(e)) }
+  } }, 'Desligar o túnel'))
+  card.append(botoes)
+  if ((rodandoRelay || relay.status === 'error') && relay.lines && relay.lines.length) card.append(el('pre', { class: 'events' }, relay.lines.slice(-15).join('\n')))
+  else if (pronto && relay.lines && relay.lines.length) card.append(el('details', {}, el('summary', { class: 'muted' }, 'Registro'), el('pre', { class: 'events' }, relay.lines.slice(-30).join('\n'))))
+  return card
+}
+
 async function instalacao(main) {
   if (!temInstalacao()) {
     pintar(main, el('div', { class: 'card' }, el('b', {}, 'Instalação pelo VVPost'),
@@ -1921,6 +1987,12 @@ async function instalacao(main) {
     partes.push(el('div', { class: 'card' }, el('b', { class: 'ok' }, `${r.runtime.name} ${r.runtime.version}`),
       el('div', { class: 'muted' }, `${r.runtime.os}${cpus}${mem} · compose ${r.cli.compose}`)))
   }
+
+  // 1b. O relay pelo túnel, logo no alto: o endereço com o Copiar é o que a pessoa procura.
+  const relay = vvpost.containers.relay && !r.problem
+    ? await vvpost.containers.relay.status().catch((e) => ({ status: 'error', error: textoDoErro(e), lines: [] }))
+    : null
+  if (relay) partes.push(cartaoRelay(relay, !!(op && op.running && relay.status !== 'running')))
 
   // 2. O que sobe e o estado
   const linhasServicos = st.services.length
@@ -1996,7 +2068,9 @@ async function instalacao(main) {
   }
   repintar(main, partes)
   // Enquanto sobe, a tela se atualiza sozinha (sem o "Carregando…" do mostrar).
-  if (ocupado) repetir(() => (aba === 'instalacao' ? instalacao(main) : Promise.resolve()), 1500)
+  // Com o túnel pronto, relê a cada 3 s: o pedido de acesso do chat aparece aqui sem a pessoa recarregar.
+  if (ocupado || (relay && relay.status === 'running')) repetir(() => (aba === 'instalacao' ? instalacao(main) : Promise.resolve()), 1500)
+  else if (relay && relay.status === 'ready') repetir(() => (aba === 'instalacao' ? instalacao(main) : Promise.resolve()), 3000)
   else if (aba === 'instalacao') clearInterval(timer)
 }
 

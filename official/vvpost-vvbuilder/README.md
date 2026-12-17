@@ -14,9 +14,15 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
 - **As CLIs de agente são plugins** (VVPost 0.5.22-beta ou mais novo, VVBuilder 0.22.0): a imagem do worker vem sem
   CLI. Instale em Extensões e Plugins a de cada CLI que você usa: **Claude Code para o VVBuilder**
   (`vvpost-vvbuilder-claude-code`), **Codex** (`-codex`), **Gemini CLI** (`-gemini`), **OpenCode** (`-opencode`) e
-  **GitHub Copilot CLI** (`-copilot`). Cada uma traz o kit dela (`contributes.kits`): aparece já marcada em **CLIs de
+  **GitHub Copilot CLI** (`-copilot`), e o **relay** (`-acp-relay`, sem chave nem login: conduzido pela
+  sua conversa num chat com MCP, como o ChatGPT). Cada uma traz o kit dela (`contributes.kits`): aparece já marcada em **CLIs de
   agente**, na Instalação, e entra no worker na próxima subida; as formas de entrar dela ficam em Contas e regras. Uma
   CLI de terceiro é um plugin igual, com o `kit.json` dela.
+- **Relay pelo túnel** (VVPost com `vvpost.containers.relay`, o mesmo que abrir o VVPost com `--relay`): no alto
+  da Instalação, **Subir com túnel** sobe a pilha com o kit do relay, o hub do relay e um túnel público, e mostra o
+  **Endereço do conector** com **Copiar**. O acesso do chat é por pareamento: quando ele pede, o mesmo código do chat
+  aparece no cartão (e no chat do VVBuilder) com **Aprovar** e **Recusar**. **Desligar o túnel** fecha o túnel e remove
+  o hub. Os detalhes estão no README do plugin `vvpost-vvbuilder-relay`.
 - O VVPost acha o runtime pela API do Docker: Docker Desktop, Docker Engine, Rancher Desktop no modo dockerd (moby),
   Colima, OrbStack ou o `DOCKER_HOST`. Rancher Desktop no modo containerd, ou o app instalado e parado, aparece com o
   que fazer e **Verificar de novo**. Sem nenhum runtime, a aba mostra o Rancher Desktop (gratuito, inclusive para
@@ -71,6 +77,9 @@ de um erro 404.
 - Quando uma ação falha, a mensagem é a do orquestrador ou uma explicação pelo status ("a execução mudou de estado
   enquanto isso: recarregue e tente de novo"), sem método nem caminho da API.
 
+- A execução que roda no relay (`acp-relay`) aparece como **VVBuilder (relay)**, sem caixa de
+  escrever: só o log das ações que o chat pediu (ler, rodar, as ferramentas do VVPost), os erros e os controles da
+  execução. O relay instalado conta como agente pronto no preparo, sem chave nem login.
 - Enquanto a integração não está pronta, a aba mostra o que falta no lugar das conversas: o conector `vvbuilder` no
   workspace (com "Importar o contrato"), o orquestrador respondendo, ao menos um worker online (abre o ao vivo) e um
   agente com login (abre "Agentes e login"). Cada passo com o estado em palavras; a lista some quando tudo está pronto.

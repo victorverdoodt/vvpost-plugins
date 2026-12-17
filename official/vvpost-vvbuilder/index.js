@@ -83,7 +83,7 @@ async function aoVivo(ctx) {
   ])
   return {
     workers: estado.workers || [],
-    agentes: (estado.agents || []).map((a) => ({ id: a.id, label: a.label, pronto: !!(a.installed && a.configured), nota: a.note || null })),
+    agentes: (estado.agents || []).map((a) => ({ id: a.id, label: a.label, pronto: pronta(a), nota: a.note || null })),
     repos: estado.repos || [],
     rodando: rodando.rows || [],
     esperando: esperando.rows || [],
@@ -755,6 +755,39 @@ const ehVoce = (de) => de === 'pessoa' || de === 'pessoa:vvpost'
 const PARA = [{ value: 'todos', label: 'Todos' }, { value: 'planner', label: 'Planner' }, { value: 'coder', label: 'Coder' }, { value: 'revisor', label: 'Revisor' }, { value: 'fixer', label: 'Fixer' }]
 const ATIVO = ['queued', 'running', 'paused', ...PEDEM_ALGUEM]
 
+// ---- O relay (kit cli-relay, plugin vvpost-vvbuilder-relay) ----------------------------------------
+// Uma CLI ACP que não pensa: quem conduz é a conversa no chat (ChatGPT, Claude...), pelo hub. Não tem chave nem login, então conta como
+// pronta só por estar instalada (o worker novo já diz configured; o da imagem fixada, não). A execução que roda nele
+// aparece no balão como "VVBuilder (relay)", sem caixa de escrever: o que o chat faz chega pelo log do passo.
+const RELAY = 'acp-relay'
+const RELAY_NOME = 'VVBuilder (relay)'
+const pronta = (a) => !!(a && a.installed && (a.configured || a.id === RELAY))
+const doRelay = (j) => !!j && (j.agent === RELAY || ((j.ticket || {}).override || {}).agent === RELAY)
+const LINHA_DO_RELAY = /^\[acp-relay\]\s+(.*)$/
+const tituloChat = (j) => (doRelay(j) ? RELAY_NOME + ' · ' : '') + `#${j.id} ${j.title || ''}`.trim()
+
+/** O log do relay no passo: cada ação que o chat pediu (ler, rodar, vvpost.consultar...) e cada erro, como no log do
+ * MCP do VVPost. Vem dos eventos do job (o worker grava a linha "[acp-relay] → ler src/app.py"). */
+function logDoRelay(events) {
+  const out = []
+  for (const e of events || []) {
+    const m = LINHA_DO_RELAY.exec(String(e.text || ''))
+    if (!m) continue
+    const linha = m[1].trim()
+    if (!linha || /^(sessão |fim \()/.test(linha)) continue
+    const acao = /^→\s+(.*)$/.exec(linha)
+    const erro = /^←\s+(.*)$/.exec(linha)
+    out.push({
+      id: 'relay-' + e.id,
+      from: 'Relay',
+      kind: ((acao ? 'ação' : erro ? 'erro' : 'log') + (e.step ? ' · ' + e.step : '')).slice(0, 24),
+      text: acao ? acao[1] : erro ? erro[1] : linha,
+      ...(e.at && { at: String(e.at) })
+    })
+  }
+  return out.slice(-200)
+}
+
 // ---- Preparo: o que falta para a integração funcionar -------------------------------------------------------------
 // O conector o VVPost confere antes de chamar o plugin. O resto vem do /api/state: o orquestrador respondendo, ao menos
 // um worker online e um agente com login. Enquanto falta um passo, o balão mostra a lista no lugar das conversas.
@@ -769,7 +802,7 @@ function preparo(estado, erro) {
     ]
   }
   const online = (estado.workers || []).filter((w) => w.online).length
-  const prontos = (estado.agents || []).filter((a) => a.id !== 'auto' && a.id !== 'simulado' && a.installed && a.configured)
+  const prontos = (estado.agents || []).filter((a) => a.id !== 'auto' && a.id !== 'simulado' && pronta(a))
   return [
     { id: 'orquestrador', label: 'Orquestrador respondendo', done: true },
     {
@@ -782,6 +815,7 @@ function preparo(estado, erro) {
       id: 'agente',
       label: 'Agente com login',
       done: prontos.length > 0,
+      ...(prontos.length && prontos.every((a) => a.id === RELAY) && { detail: 'Relay: quem conduz é a conversa no chat com MCP.' }),
       ...(prontos.length ? {} : { detail: 'Nenhuma CLI de agente pronta nos workers: instale o plugin da CLI (Extensões e Plugins) e entre na conta dela em Contas e regras, ou marque o login desta máquina na Instalação.', action: { label: 'Agentes e login', doc: 'agentes' } })
     }
   ]
@@ -805,7 +839,7 @@ async function chatThreads(ctx) {
   const threads = []
   const resultado = ({ job: j, nova }) => ({
     id: 'job:' + j.id,
-    title: `#${j.id} ${j.title || ''}`.trim(),
+    title: tituloChat(j),
     detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '),
     badge: curto(j.status),
     tone: TOM[j.status] || 'muted',
@@ -813,16 +847,16 @@ async function chatThreads(ctx) {
   })
   // O resultado que a pessoa ainda não viu vem primeiro, como o que espera por ela.
   for (const t of terminadas) if (t.nova) threads.push(resultado(t))
-  for (const j of esperando.rows || []) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '), badge: curto(j.status), tone: 'warning', waiting: true })
+  for (const j of esperando.rows || []) threads.push({ id: 'job:' + j.id, title: tituloChat(j), detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '), badge: curto(j.status), tone: 'warning', waiting: true })
   // Rodando, mas com uma pergunta aberta para a pessoa no canal (um segredo que falta, por exemplo): também espera você.
   const rodam = rodando.rows || []
   const perguntas = await Promise.all(rodam.map((j) => (j.status === 'running' ? json(ctx, '/api/jobs/' + j.id + '/canal').catch(() => []) : [])))
   const pede = rodam.map((_, i) => (Array.isArray(perguntas[i]) ? perguntas[i] : []).some((m) => m.tipo === 'pergunta' && m.estado === 'aberta' && m.para === 'pessoa'))
   rodam.forEach((j, i) => {
-    if (pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: ['pergunta para você', j.repo, j.current_step].filter(Boolean).join(' · '), badge: 'responder', tone: 'warning', waiting: true })
+    if (pede[i]) threads.push({ id: 'job:' + j.id, title: tituloChat(j), detail: ['pergunta para você', j.repo, j.current_step].filter(Boolean).join(' · '), badge: 'responder', tone: 'warning', waiting: true })
   })
   rodam.forEach((j, i) => {
-    if (!pede[i]) threads.push({ id: 'job:' + j.id, title: `#${j.id} ${j.title || ''}`.trim(), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'running' })
+    if (!pede[i]) threads.push({ id: 'job:' + j.id, title: tituloChat(j), detail: [ROTULO[j.status] || j.status, j.repo, j.current_step].filter(Boolean).join(' · '), tone: 'running' })
   })
   for (const t of terminadas) if (!t.nova) threads.push(resultado(t))
   for (const c of conversas) {
@@ -981,7 +1015,7 @@ const ESFORCOS = { 'claude-code': ['low', 'medium', 'high', 'xhigh', 'max'], cod
 
 async function seletores(ctx, override) {
   const estado = await json(ctx, '/api/state').catch(() => null)
-  const prontas = ((estado && estado.agents) || []).filter((a) => a.installed && a.configured && a.id !== 'auto' && a.id !== 'simulado')
+  const prontas = ((estado && estado.agents) || []).filter((a) => pronta(a) && a.id !== 'auto' && a.id !== 'simulado')
   if (!prontas.length) return undefined
   const ov = override || {}
   const regra = { value: '', label: 'Da regra' }
@@ -1109,7 +1143,7 @@ async function conversaOuExecucao(ctx) {
     const entrar = linha ? `Para continuar, cole no terminal, na pasta do repositório:\n${linha}` : SEM_COMANDO
     messages.push({ id: 'assumido', from: 'VVBuilder', kind: 'terminal', text: `Com ${comVoce.por || 'alguém'} no terminal desde ${comVoce.desde || '?'}.\n\n${entrar}\n\nQuando terminar, rode \`python3 assumir.py devolver\` na pasta de trabalho: a execução volta nos gates com o que mudou.` })
     return {
-      title: `#${j.id} ${j.title || ''}`.trim(),
+      title: tituloChat(j),
       detail: ['no terminal', j.repo].filter(Boolean).join(' · '),
       route: 'execucoes/' + j.id,
       messages,
@@ -1134,9 +1168,24 @@ async function conversaOuExecucao(ctx) {
   if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
   const steps = etapas(j, d.tasks)
   const live = await agoraDoJob(ctx, j).catch(() => undefined)
+  // No relay, o balão acompanha o que o chat faz (o log do passo) e não tem caixa de escrever: a conversa é no chat.
+  const relay = logDoRelay(d.events)
+  if (doRelay(j) || relay.length) {
+    messages.push(...relay)
+    messages.sort((x, y) => String(x.at || '').localeCompare(String(y.at || '')))
+    return {
+      title: (doRelay(j) ? '' : RELAY_NOME + ' · ') + tituloChat(j),
+      detail: [RELAY_NOME, ROTULO[j.status] || j.status, j.repo, j.current_step && 'passo ' + j.current_step].filter(Boolean).join(' · '),
+      route: 'execucoes/' + j.id,
+      messages: messages.length ? messages : [{ id: 'relay-vazio', from: RELAY_NOME, text: 'O passo está no hub, esperando o chat pegar a tarefa. O que ele fizer aparece aqui.' }],
+      actions,
+      ...(steps && { steps }),
+      ...(live && { live })
+    }
+  }
   if (ATIVO.includes(j.status) || ['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) opcoes = await seletores(ctx, (j.ticket || {}).override)
   return {
-    title: `#${j.id} ${j.title || ''}`.trim(),
+    title: tituloChat(j),
     detail: [ROTULO[j.status] || j.status, j.repo, j.current_step && 'passo ' + j.current_step].filter(Boolean).join(' · '),
     route: 'execucoes/' + j.id,
     messages,
