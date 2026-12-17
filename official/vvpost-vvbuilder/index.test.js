@@ -1729,13 +1729,16 @@ function relayCtx(respostas, args = {}) {
 }
 const rodar = (nome, c) => plugin.commands[nome].run(c)
 
-test('relay: o manifesto traz as 16 ferramentas do relay com o access do contrato, sem effect', () => {
+const ETAPA = ['listar-arquivos', 'ler-arquivo', 'buscar', 'escrever-arquivo', 'trocar-trecho', 'rodar-comando', 'ferramentas-do-passo',
+  'esquema-da-ferramenta', 'chamar-ferramenta-do-passo', 'aguardar-resultado', 'entregar', 'desistir']
+
+test('relay: o manifesto traz as 18 ferramentas do relay com o access do contrato, e as da etapa exigem o token', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   const itens = Object.fromEntries(m.contributes.commands.items.map((c) => [c.name, c]))
   const esperado = {
-    'estado-da-esteira': 'read', 'listar-tarefas': 'read', 'pegar-tarefa': 'write', 'listar-arquivos': 'read', 'ler-arquivo': 'read',
-    buscar: 'read', 'escrever-arquivo': 'write', 'trocar-trecho': 'write', 'rodar-comando': 'write', 'ferramentas-do-passo': 'read',
-    'esquema-da-ferramenta': 'read', 'chamar-ferramenta-do-passo': 'write', 'aguardar-resultado': 'read', entregar: 'write',
+    'estado-da-esteira': 'read', 'modo-relay': 'write', 'listar-tarefas': 'read', 'pegar-tarefa': 'write', 'instrucoes-da-etapa': 'read',
+    'listar-arquivos': 'read', 'ler-arquivo': 'read', buscar: 'read', 'escrever-arquivo': 'write', 'trocar-trecho': 'write', 'rodar-comando': 'write',
+    'ferramentas-do-passo': 'read', 'esquema-da-ferramenta': 'read', 'chamar-ferramenta-do-passo': 'write', 'aguardar-resultado': 'read', entregar: 'write',
     'aguardar-tarefa': 'read', desistir: 'write'
   }
   for (const [nome, acesso] of Object.entries(esperado)) {
@@ -1743,18 +1746,33 @@ test('relay: o manifesto traz as 16 ferramentas do relay com o access do contrat
     assert.equal(itens[nome].effect, undefined, nome)
     assert.ok(itens[nome].description.length <= 600, nome)
   }
+  for (const nome of [...ETAPA, 'instrucoes-da-etapa']) {
+    const token = (itens[nome].args || []).find((a) => a.name === 'token')
+    assert.ok(token && token.required && token.type === 'string', nome)
+  }
+  // Os do controller não levam token: o gate os chama sem token_etapa.
+  for (const nome of ['estado-da-esteira', 'modo-relay', 'listar-tarefas', 'pegar-tarefa', 'aguardar-tarefa']) {
+    assert.ok(!(itens[nome].args || []).some((a) => a.name === 'token'), nome)
+  }
+  assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
+  assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
   assert.ok(m.contributes.commands.items.length <= 40)
 })
 
-test('relay: estado_da_esteira diz o próximo passo (nada, pegar o que espera, retomar o largado) sem cache', async () => {
+test('relay: estado_da_esteira diz o próximo passo (nada, pegar o que espera, retomar o largado) e o modo, sem cache', async () => {
   const vazio = relayCtx({ 'GET /api/relay/estado': { esperando: 0, em_andamento: [], ultima_atividade_ha_min: null } })
   const r = await rodar('estado-da-esteira', vazio)
   assert.match(r.text, /Próximo passo: Nada rodando e nenhum passo esperando\. Não há nada a fazer agora; não chame unlock\.$/)
-  const esperando = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 2, em_andamento: [], ultima_atividade_ha_min: 3 } }))
-  assert.match(esperando.text, /2 passo\(s\) esperando .*vvbuilder_pegar_tarefa .*chame unlock \(do VVPost\)/)
+  assert.equal(r.modo, undefined, 'orquestrador sem modo: nada inventado')
+  const esperando = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 2, em_andamento: [], ultima_atividade_ha_min: 3, modo: 'auto', ativo: true } }))
+  assert.match(esperando.text, /^Relay: modo auto, ativo \(toda etapa sem agente escolhido vem para o chat\)\.\nPassos esperando: 2\./)
+  assert.match(esperando.text, /2 passo\(s\) esperando .*vvbuilder_pegar_tarefa \(pelo relay: executar \{acao: "vvbuilder_pegar_tarefa"\}\).*volte a instrucoes com o token.*chame unlock \(do VVPost\)/)
+  assert.equal(esperando.modo, 'auto')
+  assert.equal(esperando.ativo, true)
   const ocupado = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 1, em_andamento: [{ tarefa_id: 'abc', parado_ha_min: 2, acao_rodando: true, largado: false }] } }))
   assert.match(ocupado.text, /outra conversa está nele\. Não faça nada agora/)
-  const largado = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 0, em_andamento: [{ tarefa_id: 'abc', parado_ha_min: 20, acao_rodando: false, largado: true }] } }))
+  const largado = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 0, em_andamento: [{ tarefa_id: 'abc', parado_ha_min: 20, acao_rodando: false, largado: true }], modo: 'desligado', ativo: false } }))
+  assert.match(largado.text, /^Relay: modo desligado, inativo\./)
   assert.match(largado.text, /O passo abc está em andamento, mas parado há 20 min.*vvbuilder_pegar_tarefa\(tarefa_id='abc'\)/)
   // Duas leituras seguidas vão as duas ao orquestrador (o json() guardaria por 5 s), com o prazo longo.
   plugin._validade(1)
@@ -1765,63 +1783,149 @@ test('relay: estado_da_esteira diz o próximo passo (nada, pegar o que espera, r
   assert.ok(duas.pedidos.every((p) => p.timeoutMs === 45000))
 })
 
-test('relay: pegar_tarefa devolve o pedido em partes, com os MCPs do passo e o próximo passo', async () => {
+test('relay: modo_relay grava o modo; outro valor falha antes de chegar ao orquestrador', async () => {
+  const c = relayCtx({ 'POST /api/relay/modo': { modo: 'ligado', ativo: true } }, { modo: 'ligado' })
+  const r = await rodar('modo-relay', c)
+  assert.deepEqual(c.pedidos[0], { method: 'POST', url: '/api/relay/modo', timeoutMs: 45000, body: { modo: 'ligado' } })
+  assert.match(r.text, /^Modo do relay: ligado: toda etapa com LLM sem agente escolhido .* O relay está ativo agora\.\nPróximo passo: /)
+  assert.equal(r.ativo, true)
+  const ruim = relayCtx({}, { modo: 'sempre' })
+  await assert.rejects(rodar('modo-relay', ruim), /modo: auto, ligado, desligado/)
+  assert.equal(ruim.pedidos.length, 0)
+})
+
+const etapaCode = { papel: 'Coder', instrucoes_papel: 'Implemente o pedido e confira com os testes.', acoes: { relay: ['listar', 'ler', 'buscar', 'escrever', 'trocar', 'rodar', 'mcp_listar', 'mcp_esquema', 'mcp_chamar'], ferramentas_do_passo: { permitir: null, bloquear: [] } }, formato_entrega: {} }
+const etapaPlan = { papel: 'Planner', instrucoes_papel: 'Planeje; não escreva arquivos.', acoes: { relay: ['listar', 'ler', 'buscar', 'rodar', 'mcp_listar', 'mcp_esquema', 'mcp_chamar'], ferramentas_do_passo: { permitir: ['leitura'], bloquear: ['install_plugins'] } }, formato_entrega: {} }
+
+test('relay: pegar_tarefa devolve o token, o papel, as ações e o pedido em partes; o próximo passo volta a instrucoes com o token', async () => {
   const prompt = 'x'.repeat(50000) + 'FIM'
-  const c = relayCtx({ 'POST /api/relay/pegar': { id: 's1', repo: 'loja', job_id: 7, passo: 'code', prompt, mcps: ['vvpost'] } }, { 'tarefa-id': 's1', parte: 2 })
-  const r = await rodar('pegar-tarefa', c)
-  assert.deepEqual(c.pedidos[0].body, { tarefa_id: 's1' })
-  assert.equal(r.partes, 2)
-  assert.match(r.text, /^Tarefa s1 \(repositório loja, execução #7, passo code\), parte 2 de 2/)
-  assert.match(r.text, /servidores MCP vvpost/)
-  assert.match(r.text, /<pedido-do-passo>\nFIM\n<\/pedido-do-passo>\nPróximo passo: siga o pedido: comece com vvbuilder_listar_arquivos/)
-  const primeira = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { id: 's1', prompt } }))
-  assert.match(primeira.text, /Próximo passo: chame vvbuilder_pegar_tarefa\(tarefa_id='s1', parte=2\)/)
+  const primeira = relayCtx({ 'POST /api/relay/pegar': { id: 's1', repo: 'loja', job_id: 7, passo: 'code', prompt, mcps: ['vvpost'], token: 'tk1', ...etapaCode } })
+  const r1 = await rodar('pegar-tarefa', primeira)
+  assert.equal(r1.token, 'tk1')
+  assert.equal(r1.papel, 'Coder')
+  assert.deepEqual(r1.acoes, etapaCode.acoes)
+  assert.deepEqual(r1.formato_entrega, {})
+  assert.equal(r1.partes, 2)
+  assert.match(r1.text, /^Tarefa s1 \(repositório loja, execução #7, passo code\), parte 1 de 2 do pedido\. Papel: Coder\./)
+  assert.match(r1.text, /\nToken da etapa: tk1\. Pelo relay, cada ação vai em executar \{acao: "<nome>", argumentos: \{\.\.\.\}, token_etapa\}/)
+  assert.match(r1.text, /\nImplemente o pedido e confira com os testes\.\n/)
+  assert.match(r1.text, /Próximo passo: leia o resto do pedido com vvbuilder_pegar_tarefa\(tarefa_id='s1', parte=2\); então chame instrucoes \{token_etapa: "tk1"\}/)
+  // A parte 2 sai do pedido guardado, sem pegar de novo (o orquestrador trocaria o token).
+  const segunda = relayCtx({}, { 'tarefa-id': 's1', parte: 2 })
+  const r2 = await rodar('pegar-tarefa', segunda)
+  assert.equal(segunda.pedidos.length, 0)
+  assert.equal(r2.token, undefined)
+  assert.match(r2.text, /parte 2 de 2/)
+  assert.match(r2.text, /O token da etapa é o que a parte 1 devolveu\./)
+  assert.match(r2.text, /<pedido-do-passo>\nFIM\n<\/pedido-do-passo>\nPróximo passo: chame instrucoes \{token_etapa: "<o token que você já tem>"\} \(pelo relay\) ou vvbuilder_instrucoes_da_etapa\(token\)/)
+  assert.match(r2.text, /mude com vvbuilder_escrever_arquivo ou vvbuilder_trocar_trecho/)
+  // Sem o guardado (o processo do plugin reiniciou), pega de novo e devolve o token novo.
+  plugin._esquecer()
+  const denovo = relayCtx({ 'POST /api/relay/pegar': { id: 's1', prompt, token: 'tk2', ...etapaCode } }, { 'tarefa-id': 's1', parte: 2 })
+  const r3 = await rodar('pegar-tarefa', denovo)
+  assert.deepEqual(denovo.pedidos[0].body, { tarefa_id: 's1' })
+  assert.equal(r3.token, 'tk2')
+  // O Planner não ouve falar de escrever; o papel que entrega JSON ouve falar do resultado.
+  const plan = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { id: 's2', prompt: 'planeje', token: 'tp', ...etapaPlan } }))
+  assert.doesNotMatch(plan.text, /escrever_arquivo|trocar_trecho/)
+  assert.ok(!plan.acoes_da_etapa.includes('vvbuilder_escrever_arquivo'))
+  assert.ok(plan.acoes_da_etapa.includes('vvbuilder_entregar'))
+  const critique = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { id: 's3', prompt: 'revise', token: 'tc', papel: 'Revisor', acoes: { relay: ['ler'] }, formato_entrega: { resultado: 'json' } } }))
+  assert.match(critique.text, /termine com vvbuilder_entregar\(resumo, resultado \(o JSON do papel\)\)/)
   const nada = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { status: 404, corpo: { erro: 'Nenhuma tarefa esperando.' } } }))
   assert.match(nada.text, /^Nenhuma tarefa esperando\.\nPróximo passo: chame vvbuilder_listar_tarefas/)
 })
 
-test('relay: uma ação vai à fila e espera o resultado; demorou, aguardar_resultado; fora de andamento, a orientação', async () => {
-  const c = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a1', pronta: true, ok: true, saida: '1: oi' } }, { caminho: 'app.py', de: 2 })
+test('relay: instrucoes_da_etapa lê a etapa pelo token e mostra só as ações do papel; token inválido vira o rumo', async () => {
+  const c = relayCtx({ 'GET /api/relay/etapa': { tarefa_id: 's2', job_id: 7, repo: 'loja', passo: 'plan', estado: 'em_andamento', ...etapaPlan } }, { token: 'tp/+' })
+  const r = await rodar('instrucoes-da-etapa', c)
+  assert.equal(c.pedidos[0].url, '/api/relay/etapa?token=tp%2F%2B')
+  assert.equal(r.papel, 'Planner')
+  assert.equal(r.token_etapa, 'tp/+')
+  assert.deepEqual(r.acoes_da_etapa, ['vvbuilder_listar_arquivos', 'vvbuilder_ler_arquivo', 'vvbuilder_buscar', 'vvbuilder_rodar_comando', 'vvbuilder_ferramentas_do_passo',
+    'vvbuilder_esquema_da_ferramenta', 'vvbuilder_chamar_ferramenta_do_passo', 'vvbuilder_aguardar_resultado', 'vvbuilder_entregar', 'vvbuilder_desistir'])
+  assert.match(r.text, /^Etapa da tarefa s2 \(repositório loja, execução #7, passo plan\), em_andamento\. Papel: Planner\.\nPlaneje; não escreva arquivos\./)
+  assert.match(r.text, /Ferramentas MCP do passo: só leitura; nunca install_plugins\./)
+  assert.match(r.text, /\nPróximo passo: faça o papel com as ações da etapa: .*Não peça confirmação à pessoa dentro do ciclo\./)
+  const vencido = await rodar('instrucoes-da-etapa', relayCtx({ 'GET /api/relay/etapa': { status: 403, corpo: { detail: { erro: 'Token da etapa inválido.', codigo: 'RELAY_TOKEN' } } } }, { token: 'velho' }))
+  assert.equal(vencido.codigo, 'RELAY_TOKEN')
+  assert.match(vencido.text, /^Token da etapa inválido\.\nPróximo passo: não use mais esse token\. Volte a instrucoes sem token/)
+  const sem = relayCtx({}, {})
+  assert.equal((await rodar('instrucoes-da-etapa', sem)).codigo, 'SEM_TOKEN')
+  assert.equal(sem.pedidos.length, 0)
+})
+
+test('relay: as ações da etapa levam o token; sem token, recusa local; o 403 do papel diz as permitidas', async () => {
+  const c = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a1', pronta: true, ok: true, saida: '1: oi' } }, { caminho: 'app.py', de: 2, token: 'tk' })
   const r = await rodar('ler-arquivo', c)
-  assert.deepEqual(c.pedidos[0].body, { tipo: 'ler', args: { caminho: 'app.py', de: 2, ate: 0 }, espera: 30 })
+  assert.deepEqual(c.pedidos[0].body, { token: 'tk', tipo: 'ler', args: { caminho: 'app.py', de: 2, ate: 0 }, espera: 30 })
   assert.match(r.text, /^1: oi\nPróximo passo: /)
-  // Não pronta: lê de novo até ficar pronta.
+  // Não pronta: lê de novo até ficar pronta, com o token na query.
   const demora = relayCtx({
     'POST /api/relay/acoes': { acao_id: 'a2', pronta: false },
     'GET /api/relay/acoes/a2': (url, n) => (n < 2 ? { acao_id: 'a2', pronta: false } : { acao_id: 'a2', pronta: true, ok: false, saida: 'exit 1' })
-  }, { comando: 'npm test', 'tarefa-id': 's1' })
+  }, { comando: 'npm test', 'tarefa-id': 's1', token: 'tk' })
   const f = await rodar('rodar-comando', demora)
-  assert.deepEqual(demora.pedidos[0].body, { tarefa_id: 's1', tipo: 'rodar', args: { comando: 'npm test', tempo_s: 120 }, espera: 30 })
-  assert.match(demora.pedidos[1].url, /^\/api\/relay\/acoes\/a2\?espera=\d+$/)
+  assert.deepEqual(demora.pedidos[0].body, { token: 'tk', tarefa_id: 's1', tipo: 'rodar', args: { comando: 'npm test', tempo_s: 120 }, espera: 30 })
+  assert.match(demora.pedidos[1].url, /^\/api\/relay\/acoes\/a2\?token=tk&espera=\d+$/)
   assert.match(f.text, /^FALHOU: exit 1\nPróximo passo: veja o erro/)
   assert.equal(f.ok, false)
-  const conflito = await rodar('buscar', relayCtx({ 'POST /api/relay/acoes': { status: 409, corpo: { erro: "A tarefa s1 está 'entregue'." } } }, { padrao: 'TODO' }))
-  assert.match(conflito.text, /^A tarefa s1 está 'entregue'\.\nPróximo passo: chame vvbuilder_listar_tarefas e depois vvbuilder_pegar_tarefa/)
-  const sumiu = await rodar('aguardar-resultado', relayCtx({}, { 'acao-id': 'zz' }))
+  const conflito = await rodar('buscar', relayCtx({ 'POST /api/relay/acoes': { status: 409, corpo: { erro: "A tarefa s1 está 'entregue'." } } }, { padrao: 'TODO', token: 'tk' }))
+  assert.match(conflito.text, /^A tarefa s1 está 'entregue'\.\nPróximo passo: volte a instrucoes sem token .*vvbuilder_pegar_tarefa/)
+  const sumiu = await rodar('aguardar-resultado', relayCtx({}, { 'acao-id': 'zz', token: 'tk' }))
   assert.match(sumiu.text, /^Essa ação não existe ou o resultado já foi entregue\./)
-  const args = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a3', pronta: true, ok: true, saida: '{}' } }, { servidor: 'vvpost', ferramenta: 'consultar', 'argumentos-json': '{"q":1}' })
+  const args = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a3', pronta: true, ok: true, saida: '{}' } }, { servidor: 'vvpost', ferramenta: 'consultar', 'argumentos-json': '{"q":1}', token: 'tk' })
   await rodar('chamar-ferramenta-do-passo', args)
   assert.deepEqual(args.pedidos[0].body.args, { servidor: 'vvpost', ferramenta: 'consultar', argumentos: { q: 1 } })
-  await assert.rejects(rodar('chamar-ferramenta-do-passo', relayCtx({}, { servidor: 'v', ferramenta: 'f', 'argumentos-json': '{' })), /não é JSON válido/)
+  await assert.rejects(rodar('chamar-ferramenta-do-passo', relayCtx({}, { servidor: 'v', ferramenta: 'f', 'argumentos-json': '{', token: 'tk' })), /não é JSON válido/)
+  // Sem token, nenhuma ação da etapa chega ao orquestrador.
+  const semArgs = { caminho: 'a', padrao: 'a', conteudo: 'x', antigo: 'a', novo: 'b', comando: 'ls', servidor: 's', ferramenta: 'f', 'acao-id': 'a1', resumo: 'r', motivo: 'm' }
+  for (const nome of ETAPA) {
+    const sem = relayCtx({}, semArgs)
+    const out = await rodar(nome, sem)
+    assert.equal(out.codigo, 'SEM_TOKEN', nome)
+    assert.match(out.text, /^Falta o token da etapa.*\nPróximo passo: pegue a tarefa com vvbuilder_pegar_tarefa/, nome)
+    assert.equal(sem.pedidos.length, 0, nome)
+  }
+  // O Planner tentando escrever: o orquestrador recusa pelo papel, e o texto diz o que vale.
+  const papel = await rodar('escrever-arquivo', relayCtx({ 'POST /api/relay/acoes': { status: 403, corpo: { erro: 'O papel Planner não escreve.', codigo: 'RELAY_PAPEL', permitidas: ['listar', 'ler', 'rodar'] } } }, { caminho: 'a.py', conteudo: 'x', token: 'tp' }))
+  assert.equal(papel.codigo, 'RELAY_PAPEL')
+  assert.deepEqual(papel.permitidas, ['listar', 'ler', 'rodar'])
+  assert.match(papel.text, /^O papel Planner não escreve\. Permitidas: vvbuilder_listar_arquivos, vvbuilder_ler_arquivo, vvbuilder_rodar_comando\.\nPróximo passo: faça o papel só com as ações permitidas/)
+  // O token que venceu no meio da espera.
+  const meio = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a4', pronta: false }, 'GET /api/relay/acoes/a4': { status: 403, corpo: { erro: 'A etapa foi encerrada.', codigo: 'RELAY_TOKEN' } } }, { caminho: '.', token: 'tk' })
+  assert.equal((await rodar('listar-arquivos', meio)).codigo, 'RELAY_TOKEN')
 })
 
-test('relay: entregar espera o próximo passo e diz qual pegar; aguardar_tarefa diz quando a esteira terminou', async () => {
+test('relay: entregar leva o token e o resultado em JSON, espera o próximo passo e diz qual pegar; aguardar_tarefa diz quando a esteira terminou', async () => {
   const c = relayCtx({
     'POST /api/relay/entregar': { acao_id: 'e1', pronta: true, ok: true, saida: 'entregue' },
     'GET /api/relay/proxima': (url, n) => (n < 2 ? { vazia: true, terminou: true } : { tarefa_id: 's2', repo: 'loja' })
-  }, { resumo: 'Filtro feito; testes passam.', 'tarefa-id': 's1' })
+  }, { resumo: 'Filtro feito; testes passam.', 'tarefa-id': 's1', token: 'tk' })
   const r = await rodar('entregar', c)
-  assert.deepEqual(c.pedidos[0].body, { tarefa_id: 's1', resumo: 'Filtro feito; testes passam.', espera: 30 })
+  assert.deepEqual(c.pedidos[0].body, { token: 'tk', tarefa_id: 's1', resumo: 'Filtro feito; testes passam.', espera: 30 })
   assert.match(c.pedidos[1].url, /exceto=s1/)
   // Logo depois da entrega, "terminou" não vale: espera mais uma volta.
-  assert.match(r.text, /^Entregue\. A esteira abriu o próximo passo: tarefa s2 \(repositório loja\)\.\nPróximo passo: NÃO pare .*vvbuilder_pegar_tarefa\(tarefa_id='s2'\)/)
+  assert.match(r.text, /^Entregue; o token desta etapa deixou de valer\. A esteira abriu o próximo passo: tarefa s2 \(repositório loja\)\.\nPróximo passo: NÃO pare .*vvbuilder_pegar_tarefa\(tarefa_id='s2'\), volte a instrucoes com o token/)
+  // O Revisor entrega o JSON do papel em resultado: objeto ou texto JSON; outra coisa falha antes.
+  const rev = relayCtx({ 'POST /api/relay/entregar': { acao_id: 'e2', pronta: true, ok: true, saida: 'entregue' }, 'GET /api/relay/proxima': { tarefa_id: 's3' } },
+    { resumo: 'Revisado.', resultado: '{"aprovado": false, "achados": [{"arquivo": "a.py"}]}', token: 'tr' })
+  await rodar('entregar', rev)
+  assert.deepEqual(rev.pedidos[0].body, { token: 'tr', resumo: 'Revisado.', resultado: { aprovado: false, achados: [{ arquivo: 'a.py' }] }, espera: 30 })
+  const obj = relayCtx({ 'POST /api/relay/entregar': { acao_id: 'e3', pronta: true, ok: true, saida: 'entregue' }, 'GET /api/relay/proxima': { tarefa_id: 's4' } }, { resumo: 'ok', resultado: { nota: 3 }, token: 'tr' })
+  await rodar('entregar', obj)
+  assert.deepEqual(obj.pedidos[0].body.resultado, { nota: 3 })
+  await assert.rejects(rodar('entregar', relayCtx({}, { resumo: 'r', resultado: '[1]', token: 'tr' })), /resultado precisa ser um objeto JSON/)
+  await assert.rejects(rodar('entregar', relayCtx({}, { resumo: 'r', resultado: '{', token: 'tr' })), /resultado não é JSON válido/)
+  const vencido = await rodar('entregar', relayCtx({ 'POST /api/relay/entregar': { status: 403, corpo: { erro: 'Token já entregue.', codigo: 'RELAY_TOKEN' } } }, { resumo: 'r', token: 'velho' }))
+  assert.equal(vencido.codigo, 'RELAY_TOKEN')
   const fim = await rodar('aguardar-tarefa', relayCtx({ 'GET /api/relay/proxima': { vazia: true, terminou: true } }))
   assert.match(fim.text, /terminou ou espera a pessoa\.\nPróximo passo: avise a pessoa e pare\.$/)
   const vazia = await rodar('aguardar-tarefa', relayCtx({ 'GET /api/relay/proxima': { vazia: true, terminou: false } }))
   assert.match(vazia.text, /A fila está vazia por enquanto.*\nPróximo passo: chame vvbuilder_aguardar_tarefa/)
-  const desistiu = relayCtx({ 'POST /api/relay/desistir': { ok: true } }, { motivo: 'O pedido contradiz o contrato.' })
+  const desistiu = relayCtx({ 'POST /api/relay/desistir': { ok: true } }, { motivo: 'O pedido contradiz o contrato.', token: 'tk' })
   assert.match((await rodar('desistir', desistiu)).text, /^Passo abandonado/)
-  assert.deepEqual(desistiu.pedidos[0].body, { motivo: 'O pedido contradiz o contrato.' })
+  assert.deepEqual(desistiu.pedidos[0].body, { token: 'tk', motivo: 'O pedido contradiz o contrato.' })
 })
 
 // ---- A origem do job: a entrega volta ao repositório de onde o pedido saiu -------------------------------------------

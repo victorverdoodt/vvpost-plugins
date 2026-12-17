@@ -1709,7 +1709,7 @@ const COMANDOS = require('./comandos')({ json, send, status, ROTULO, erroHttp, r
 
 module.exports = {
   /** Para os testes: cada um começa sem leituras guardadas. */
-  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); trazidos.clear(); repoAberto = null; origemAberta = null },
+  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); trazidos.clear(); require('./relay')._esquecer(); repoAberto = null; origemAberta = null },
   _validade: (fator) => { escala = fator },
   commands: COMANDOS,
   PEDEM_ALGUEM,

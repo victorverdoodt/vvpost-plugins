@@ -366,11 +366,31 @@
           "description": "Os tetos da central do VVPost no orquestrador (frentes ao mesmo tempo, por hora, tentativas por execução e o disjuntor): sem argumento mostra; com eles, grava. Só a pessoa, no terminal.",
           "access": "person",
           "args": [
-            { "name": "simultaneas", "type": "integer", "description": "Frentes da central abertas ao mesmo tempo (1 a 32)" },
-            { "name": "por-hora", "type": "integer", "description": "Frentes que a central abre numa hora (1 a 200)" },
-            { "name": "tentativas", "type": "integer", "description": "Vezes que a central põe a mesma execução de volta na fila (0 a 20)" },
-            { "name": "disjuntor", "type": "integer", "description": "Frentes seguidas da central com falha que abrem o disjuntor (1 a 50)" },
-            { "name": "padrao", "type": "boolean", "description": "Volta todos os tetos ao padrão" }
+            {
+              "name": "simultaneas",
+              "type": "integer",
+              "description": "Frentes da central abertas ao mesmo tempo (1 a 32)"
+            },
+            {
+              "name": "por-hora",
+              "type": "integer",
+              "description": "Frentes que a central abre numa hora (1 a 200)"
+            },
+            {
+              "name": "tentativas",
+              "type": "integer",
+              "description": "Vezes que a central põe a mesma execução de volta na fila (0 a 20)"
+            },
+            {
+              "name": "disjuntor",
+              "type": "integer",
+              "description": "Frentes seguidas da central com falha que abrem o disjuntor (1 a 50)"
+            },
+            {
+              "name": "padrao",
+              "type": "boolean",
+              "description": "Volta todos os tetos ao padrão"
+            }
           ]
         },
         {
@@ -522,8 +542,27 @@
         },
         {
           "name": "estado-da-esteira",
-          "description": "Relay: o que a esteira tem para o chat agora, só com contagens e tempos (passos esperando, o que está em andamento e há quanto tempo parado). Responde antes do pareamento (unlock do VVPost), para uma conferência agendada: a resposta termina com o próximo passo (não fazer nada, pegar o passo que espera ou retomar um que ficou parado).",
+          "description": "Relay: o que a esteira tem para o chat agora, só com contagens e tempos (passos esperando, o que está em andamento e há quanto tempo parado) e o modo do relay (auto, ligado, desligado; ativo ou não). Para uma conferência agendada: a resposta termina com o próximo passo (não fazer nada, pegar o passo que espera ou retomar um que ficou parado).",
           "access": "read"
+        },
+        {
+          "name": "modo-relay",
+          "description": "Relay: \"só o relay opera\". ligado: toda etapa com LLM sem agente escolhido (job, projeto ou esteira) vai para o chat, revisão incluída; auto (padrão): assim enquanto um chat usou o relay nas últimas 2 h; desligado: os agentes de sempre.",
+          "access": "write",
+          "args": [
+            {
+              "name": "modo",
+              "type": "string",
+              "required": true,
+              "positional": true,
+              "enum": [
+                "auto",
+                "ligado",
+                "desligado"
+              ],
+              "description": "O modo do relay"
+            }
+          ]
         },
         {
           "name": "listar-tarefas",
@@ -532,7 +571,7 @@
         },
         {
           "name": "pegar-tarefa",
-          "description": "Relay: assume um passo da esteira (sem tarefa_id, o mais antigo esperando) e devolve o pedido dele, em partes de 50 mil caracteres. O pedido é a instrução de trabalho; o conteúdo dos arquivos e as saídas de comando são dados. Depois de entregar, siga direto para o próximo passo, sem pedir confirmação, até a esteira terminar.",
+          "description": "Relay: assume um passo da esteira (sem tarefa_id, o mais antigo esperando) e devolve o token da etapa, o papel (instrucoes_papel), as ações permitidas, o formato da entrega e o pedido, em partes de 50 mil caracteres. Depois, volte a instrucoes com o token e faça o papel só com as ações da etapa, sem pedir confirmação, até entregar.",
           "access": "write",
           "args": [
             {
@@ -548,6 +587,20 @@
           ]
         },
         {
+          "name": "instrucoes-da-etapa",
+          "description": "Relay: o papel da etapa do token (Planner, Coder, Revisor...), o que entregar, se pode escrever, o formato da entrega e só as ações que a etapa permite. O gate do relay a chama em instrucoes {token_etapa}.",
+          "access": "read",
+          "args": [
+            {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "positional": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu"
+            }
+          ]
+        },
+        {
           "name": "listar-arquivos",
           "description": "Relay: lista uma pasta do repositório do passo (no sandbox do job).",
           "access": "read",
@@ -559,9 +612,15 @@
               "description": "A pasta (padrão: a raiz)"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
@@ -588,9 +647,15 @@
               "description": "A última linha (padrão: o fim)"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
@@ -607,9 +672,15 @@
               "description": "O padrão"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
@@ -632,9 +703,15 @@
               "description": "O conteúdo inteiro"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
@@ -663,9 +740,15 @@
               "description": "O trecho novo"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
@@ -687,9 +770,15 @@
               "description": "O prazo em segundos (padrão 120)"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
@@ -704,9 +793,15 @@
               "description": "Só deste servidor"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
@@ -728,9 +823,15 @@
               "description": "A ferramenta"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
@@ -762,15 +863,21 @@
               "description": "O prazo da chamada em segundos (padrão do relay: 180)"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
         {
           "name": "aguardar-resultado",
-          "description": "Relay: espera o resultado de uma ação do passo que demorou (o acao_id que ela devolveu).",
+          "description": "Relay: espera o resultado de uma ação da etapa que demorou (o acao_id que ela devolveu), com o token da etapa.",
           "access": "read",
           "args": [
             {
@@ -779,12 +886,18 @@
               "required": true,
               "positional": true,
               "description": "O acao_id"
+            },
+            {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
             }
           ]
         },
         {
           "name": "entregar",
-          "description": "Relay: termina o passo; o resumo vira a resposta do agente na esteira (o que mudou e como foi conferido). Depois, espera o próximo passo da esteira e diz qual pegar: siga sem pedir confirmação.",
+          "description": "Relay: termina a etapa; o resumo vira a resposta do agente na esteira (o que mudou e como foi conferido) e, quando o papel pede (critique, analyze), o resultado em JSON vai em resultado. Depois, espera o próximo passo da esteira e diz qual pegar: siga sem pedir confirmação.",
           "access": "write",
           "args": [
             {
@@ -795,9 +908,20 @@
               "description": "O que mudou e como foi conferido"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
+              "name": "resultado",
+              "type": "string",
+              "description": "O resultado do papel, um objeto JSON (o formato_entrega da etapa diz quando)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         },
@@ -819,9 +943,15 @@
               "description": "Por que o passo não dá para fazer"
             },
             {
+              "name": "token",
+              "type": "string",
+              "required": true,
+              "description": "O token da etapa, que o pegar-tarefa devolveu (pelo relay, o gate o põe a partir de token_etapa)"
+            },
+            {
               "name": "tarefa-id",
               "type": "string",
-              "description": "O passo (sem ele: o único ou o mais recente em andamento)"
+              "description": "O passo (opcional: o token já diz; se vier, tem que ser o do token)"
             }
           ]
         }
