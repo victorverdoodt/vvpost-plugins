@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Relay: um "agente" ACP (Agent Client Protocol) que não pensa. Ele publica o passo da esteira num hub e
-executa no repositório do job o que o chat (ChatGPT, Claude ou outro cliente MCP) pedir pelo MCP do hub (ler, listar,
-buscar, escrever, trocar trecho, rodar comando), até o chat chamar `entregar`.
+"""Relay: um "agente" ACP (Agent Client Protocol) que não pensa. Ele publica o passo da esteira na fila do relay e
+executa no repositório do job o que o chat (ChatGPT, Claude ou outro cliente MCP) pedir (ler, listar, buscar,
+escrever, trocar trecho, rodar comando, usar os MCPs do passo), até o chat chamar `entregar`.
 
 Entra no worker como qualquer CLI ACP (kits/cli-relay/kit.json, adaptador "acp"): o acp_cliente.py do worker
 sobe este programa ao lado do passo e fala JSON-RPC pela entrada e saída padrão.
 
-Só biblioteca padrão. O hub fica em RELAY_URL (CHATGPT_RELAY_URL, o nome antigo, ainda vale; a forma "direto" do
-kit põe o endereço e libera o host no portão).
+A fila mora no orquestrador do VVBuilder (orchestrator/app/relay_fila.py), não num serviço à parte: o chat chega a
+ela pelo MCP do VVPost (o modo relay, com os comandos vvbuilder_* do plugin vvpost-vvbuilder), e este programa, pela
+rota /relay do portão do worker (VVBUILDER_RELAY_URL, que o sandbox recebe com o token do job; o portão repassa ao
+orquestrador com o job e o passo). Nenhum host de fora: o portão é o mesmo das chaves e do canal. RELAY_URL (um
+servidor com as rotas /relay/tarefas...) fica só para os testes e o desenvolvimento. Só biblioteca padrão.
+
 Sem o chat responder, o relay manda um "pensamento" a cada BATIMENTO_S para o worker não dar a CLI como travada
-(agente_parado.py), e o passo continua sujeito ao tempo de parede da esteira (com retomada por session/load).
+(agente_parado.py). O prazo do passo é a atividade do chat, não o relógio: o kit marca a CLI como "conduzido", e o worker
+troca o tempo de parede pelo teto dela ("teto_s" no kit.json, 8 h). Cada ação do chat renova o prazo; o chat parado por
+RELAY_OCIOSO_S (padrão 2 h, 0 desliga) encerra o passo, e a tarefa sai da fila (encerrar).
 """
 
 import json
@@ -24,7 +30,7 @@ import urllib.request
 import uuid
 
 VERSAO = 1
-VERSAO_RELAY = "0.2.0"
+VERSAO_RELAY = "0.3.0"
 ESPERA_S = 25
 BATIMENTO_S = 300
 SAIDA_MAX = 60_000
@@ -35,6 +41,8 @@ RODAR_MAX_S = 600
 CHAMADA_MCP_S = 180
 CHAMADA_MCP_MAX_S = 1800
 PARTIDA_MCP_S = 60
+# O chat sem pedir nada por tanto tempo (desde a publicação ou a última ação) encerra o passo. Uma ação rodando não conta.
+OCIOSO_S = 2 * 3600
 # Enquanto uma ação roda, o relay avisa o worker de tempos em tempos (o log mostra, e o agente_parado não a dá por presa).
 AINDA_RODANDO_S = 60
 
@@ -43,7 +51,15 @@ cancelado = threading.Event()
 
 
 def hub() -> str:
-    return (os.environ.get("RELAY_URL") or os.environ.get("CHATGPT_RELAY_URL") or "http://astra-hub:8080").rstrip("/")
+    """O endereço da fila, até a raiz das rotas tarefas/...: o do portão (VVBUILDER_RELAY_URL) ou, nos testes e no
+    desenvolvimento, RELAY_URL (CHATGPT_RELAY_URL, o nome antigo) com /relay. Sem nenhum, não há fila: o passo falha
+    com o motivo, em vez de esperar um chat que nunca o veria."""
+    if url := os.environ.get("VVBUILDER_RELAY_URL"):
+        return url.rstrip("/")
+    if url := os.environ.get("RELAY_URL") or os.environ.get("CHATGPT_RELAY_URL"):
+        return url.rstrip("/") + "/relay"
+    raise RuntimeError("sem a fila do relay: o passo precisa rodar pelo worker do VVBuilder, que passa VVBUILDER_RELAY_URL "
+                       "(o portão do job); fora dele, RELAY_URL aponta um servidor de teste")
 
 
 def _http(metodo, caminho, corpo=None, timeout=60):
@@ -60,6 +76,23 @@ def prazo_mcp() -> int:
         return min(max(int(valor or CHAMADA_MCP_S), 5), CHAMADA_MCP_MAX_S)
     except ValueError:
         return CHAMADA_MCP_S
+
+
+def prazo_ocioso() -> int:
+    """RELAY_OCIOSO_S em segundos; 0 desliga (o passo fica só com o teto do worker)."""
+    try:
+        valor = int(os.environ.get("RELAY_OCIOSO_S") or OCIOSO_S)
+        return 0 if valor <= 0 else valor
+    except ValueError:
+        return OCIOSO_S
+
+
+def encerrar(tarefa, motivo):
+    """Tira a tarefa da fila (o passo acabou sem entregar); falhar aqui não muda nada no passo."""
+    try:
+        _http("POST", f"/tarefas/{tarefa}/encerrar", {"motivo": motivo}, timeout=10)
+    except (urllib.error.URLError, OSError, ValueError, RuntimeError):
+        pass
 
 
 def enviar(msg):
@@ -301,39 +334,46 @@ def executar(raiz, acao):
 # ---- o turno: publica o passo e atende o chat -------------------------------------------------------------------
 
 def turno(sessao, raiz, prompt):
-    # A tarefa do hub tem o id da sessão: uma retomada (session/load) continua a mesma tarefa, com o que já foi feito.
-    tarefa = _http("POST", "/relay/tarefas", {"id": sessao, "prompt": prompt, "repo": os.path.basename(raiz),
+    # A tarefa tem o id da sessão: uma retomada (session/load) continua a mesma tarefa, com o que já foi feito.
+    tarefa = _http("POST", "/tarefas", {"id": sessao, "prompt": prompt, "repo": os.path.basename(raiz),
                                               "mcps": list(SERVIDORES)})["id"]
-    texto(sessao, f"Passo publicado no hub como tarefa {tarefa}. Esperando o chat pegar.\n", "agent_thought_chunk")
-    ultimo = time.monotonic()
+    texto(sessao, f"Passo publicado na fila do relay como tarefa {tarefa}. Esperando o chat pegar.\n", "agent_thought_chunk")
+    ultimo = atividade = time.monotonic()
+    ocioso = prazo_ocioso()
     while not cancelado.is_set():
+        if ocioso and time.monotonic() - atividade >= ocioso:
+            quanto = f"{ocioso // 60} min" if ocioso >= 120 else f"{ocioso} s"
+            encerrar(tarefa, f"o chat ficou {quanto} sem agir")
+            texto(sessao, f"O chat ficou {quanto} sem agir no passo (RELAY_OCIOSO_S); o passo foi encerrado e pode ser "
+                  "retomado na esteira.")
+            return "refusal"
         try:
-            acao = _http("GET", f"/relay/tarefas/{tarefa}/acao?espera={ESPERA_S}", timeout=ESPERA_S + 30)
+            acao = _http("GET", f"/tarefas/{tarefa}/acao?espera={ESPERA_S}", timeout=ESPERA_S + 30)
         except urllib.error.HTTPError as e:
             acao = None
-            if e.code == 404:  # o hub reiniciou e esqueceu a tarefa: publica de novo, com o mesmo id
-                _http("POST", "/relay/tarefas", {"id": sessao, "prompt": prompt, "repo": os.path.basename(raiz),
-                                                 "mcps": list(SERVIDORES)})
-                texto(sessao, "o hub reiniciou; passo publicado de novo\n", "agent_thought_chunk")
+            if e.code == 404:  # a fila não conhece a tarefa (limpa, ou o servidor de teste reiniciou): publica de novo
+                _http("POST", "/tarefas", {"id": sessao, "prompt": prompt, "repo": os.path.basename(raiz),
+                                           "mcps": list(SERVIDORES)})
+                texto(sessao, "a fila não tinha a tarefa; passo publicado de novo\n", "agent_thought_chunk")
             else:
                 time.sleep(5)
         except (urllib.error.URLError, OSError, ValueError) as e:
             acao = None
-            texto(sessao, f"o hub não respondeu ({e}); tentando de novo\n", "agent_thought_chunk")
+            texto(sessao, f"a fila do relay não respondeu ({e}); tentando de novo\n", "agent_thought_chunk")
             time.sleep(5)
         if not acao:
             if time.monotonic() - ultimo >= BATIMENTO_S:
                 texto(sessao, "ainda esperando o chat\n", "agent_thought_chunk")
                 ultimo = time.monotonic()
             continue
-        ultimo = time.monotonic()
+        ultimo = atividade = time.monotonic()
         if acao.get("tipo") == "entregar":
             resumo = str((acao.get("args") or {}).get("resumo") or "")
-            _http("POST", f"/relay/tarefas/{tarefa}/resultado", {"acao": acao["id"], "ok": True, "saida": "entregue"})
+            _http("POST", f"/tarefas/{tarefa}/resultado", {"acao": acao["id"], "ok": True, "saida": "entregue"})
             texto(sessao, resumo)
             return "end_turn"
         if acao.get("tipo") == "desistir":
-            _http("POST", f"/relay/tarefas/{tarefa}/resultado", {"acao": acao["id"], "ok": True, "saida": "encerrado"})
+            _http("POST", f"/tarefas/{tarefa}/resultado", {"acao": acao["id"], "ok": True, "saida": "encerrado"})
             texto(sessao, "O chat desistiu do passo: " + str((acao.get("args") or {}).get("motivo") or ""))
             return "refusal"
         chamada = str(acao["id"])
@@ -344,9 +384,12 @@ def turno(sessao, raiz, prompt):
         aviso(sessao, {"sessionUpdate": "tool_call_update", "toolCallId": chamada, "status": "completed" if ok else "failed",
                        "rawOutput": saida[:2000]})
         try:
-            _http("POST", f"/relay/tarefas/{tarefa}/resultado", {"acao": acao["id"], "ok": ok, "saida": saida})
+            _http("POST", f"/tarefas/{tarefa}/resultado", {"acao": acao["id"], "ok": ok, "saida": saida})
         except (urllib.error.URLError, OSError) as e:
-            texto(sessao, f"não consegui devolver o resultado ao hub ({e})\n", "agent_thought_chunk")
+            texto(sessao, f"não consegui devolver o resultado à fila do relay ({e})\n", "agent_thought_chunk")
+        # O prazo conta a partir do fim da ação: o tempo que ela rodou não é o chat parado.
+        ultimo = atividade = time.monotonic()
+    encerrar(tarefa, "o passo foi cancelado na esteira")
     return "cancelled"
 
 

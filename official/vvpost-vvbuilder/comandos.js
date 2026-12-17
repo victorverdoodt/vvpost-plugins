@@ -1,6 +1,7 @@
 // Os comandos do VVBuilder na CLI (vvpost vvbuilder <comando>) e no MCP do VVPost (vvbuilder_<comando>), pelo
 // conector vvbuilder do workspace (contributes.commands). Cada um devolve { text } para o terminal e os dados para o
-// agente. Os nomes e o access de cada comando estão no vvpost-plugin.json.
+// agente. Os nomes e o access de cada comando estão no vvpost-plugin.json. Os do relay (o chat que conduz os passos da
+// CLI acp-relay pelo MCP do VVPost) estão em relay.js.
 
 /** Os grupos de `jobs --status`: o que o balão e o Explorador mostram. */
 const GRUPOS = {
@@ -56,7 +57,7 @@ function gatesDe(r) {
   return { ok: !!g.ok, itens }
 }
 
-module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
+module.exports = function comandos({ json, send, status, ROTULO, repoAberto, origemAberta, erroHttp }) {
   const rotulo = (s) => ROTULO[s] || s
   const linhaDe = (j) => `#${j.id}  ${rotulo(j.status).padEnd(17)} ${j.title || ''}${j.repo ? `  (${j.repo})` : ''}`
   const resumo = (j) => ({ id: j.id, titulo: j.title || '', estado: j.status, rotulo: rotulo(j.status), repo: j.repo || null, passo: j.current_step || null, atualizado: j.updated_at || null })
@@ -70,6 +71,8 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
   }
 
   return {
+    ...require('./relay')({ erroHttp }),
+
     status: {
       async run(ctx) {
         const [barra, estado] = await Promise.all([status(ctx), json(ctx, '/api/state')])
@@ -222,17 +225,21 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
         if (!texto) throw erro('Escreva o pedido.')
         // Sem --repo, o repositório do workspace aberto no VVPost (a caixa da central o cadastra); nunca outro que o
         // VVBuilder já conheça (no teste de aceite, a central abriu a frente no demo-api "por ser o único").
-        let repo = ctx.args.repo || (repoAberto && repoAberto())
+        const aberto = repoAberto && repoAberto()
+        let repo = ctx.args.repo || aberto
         if (!repo) {
           const lista = await json(ctx, '/api/repos').catch(() => [])
           const nomes = (Array.isArray(lista) ? lista : lista.rows || []).map((r) => (typeof r === 'string' ? r : r.name)).filter(Boolean)
           if (nomes.length !== 1) throw erro(nomes.length ? `Escolha o repositório com --repo: ${nomes.join(', ')}.` : 'O VVBuilder ainda não tem o repositório do workspace: com o workspace num Git, o VVPost aberto o cadastra em até 30 s (ou pelo Explorador); tente de novo.')
           repo = nomes[0]
         }
+        // A pasta e o remoto do Git aberto no VVPost vão gravados no job (origem), quando o pedido é nesse repositório: a
+        // entrega volta para lá. Sem a caixa da central ter lido o workspace, o processo do plugin não sabe a pasta.
+        const origem = repo === aberto && origemAberta ? origemAberta() : null
         const linha = texto.split('\n').map((l) => l.trim()).find(Boolean) || texto
         const titulo = String(ctx.args.titulo || (linha.length > 80 ? linha.slice(0, 77).trimEnd() + '...' : linha)).padEnd(3, '.').slice(0, 200)
         if (ctx.args.conversar) {
-          const r = await send(ctx, 'POST', '/api/conversas', { repo, titulo, mensagem: texto, por: quem(ctx) })
+          const r = await send(ctx, 'POST', '/api/conversas', { repo, titulo, mensagem: texto, por: quem(ctx), ...(origem && { origem }) })
           return { text: `Conversa #${r && r.id} aberta em ${repo}: ${titulo}.`, conversa: r && r.id, repo }
         }
         const central = quem(ctx) === 'central'
@@ -244,7 +251,9 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto }) {
           title: titulo,
           issue: `${corpo}\n\n${central ? 'Pedido pela central do VVPost.' : 'Pedido pela CLI do VVPost.'}`.slice(0, 20000),
           repo,
-          ...(central && { origem: 'central' })
+          // O "central" marca quem pediu (os tetos e o disjuntor da central no orquestrador) e ocupa o campo origem: a
+          // frente da central vai sem a pasta até o orquestrador aceitar as duas coisas juntas.
+          ...(central ? { origem: 'central' } : origem && { origem })
         })
         const irmas = (r && Array.isArray(r.irmas) && r.irmas) || []
         const sobre = (r && Array.isArray(r.sobreposicoes) && r.sobreposicoes) || []
