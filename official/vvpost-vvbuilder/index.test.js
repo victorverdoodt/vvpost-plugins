@@ -1647,3 +1647,58 @@ test('central.inbox: a entrega na principal do VVBuilder vem como vvbuilder/prin
   assert.equal(de.receive, undefined)
   assert.equal(de.items.length, 0)
 })
+
+// ---- O relay do ChatGPT: pronto sem chave, "VVBuilder (relay)" no balão e só o log, sem caixa de escrever ----------
+
+test('relay: o preparo conta o relay instalado como agente pronto, mesmo sem configured do worker antigo', async () => {
+  const estado = { workers: [{ online: true }], agents: [{ id: 'auto', installed: true, configured: false }, { id: 'acp-chatgpt-relay', installed: true, configured: false }] }
+  const r = await plugin.pages.console.call(ctx({ ...fila, '/api/state': estado, '/api/conversas': [] }, 'chat.threads'))
+  const agente = r.setup.find((s) => s.id === 'agente')
+  assert.equal(agente.done, true)
+  assert.match(agente.detail, /ChatGPT pelo relay/)
+  const semRelay = await plugin.pages.console.call(ctx({ ...fila, '/api/state': { ...estado, agents: [{ id: 'acp-chatgpt-relay', installed: false, configured: false }] } }, 'chat.threads'))
+  assert.equal(semRelay.setup.find((s) => s.id === 'agente').done, false)
+})
+
+test('relay: a execução no relay aparece como VVBuilder (relay), com o log das ações e sem caixa de escrever', async () => {
+  const pronto = { workers: [{ online: true }], agents: [{ id: 'acp-chatgpt-relay', installed: true, configured: true }] }
+  const job = { id: 12, title: 'GET /pedidos/{id}', status: 'running', repo: 'loja', agent: 'acp-chatgpt-relay', current_step: 'spec' }
+  const lista = await plugin.pages.console.call(ctx({
+    '/api/state': pronto,
+    '/api/jobs/page': (url) => (url.includes('running') ? { rows: [job] } : { rows: [] }),
+    '/api/jobs/12/canal': [],
+    '/api/conversas': []
+  }, 'chat.threads'))
+  assert.equal(lista.threads[0].title, 'VVBuilder (relay) · #12 GET /pedidos/{id}')
+  const r = await plugin.pages.console.call(ctx({
+    '/api/state': pronto,
+    '/api/jobs/12': { job, tasks: [], events: [
+      { id: 1, step: 'spec', at: '2026-12-17T10:00:00Z', kind: 'log', text: '[acp-chatgpt-relay] sessão abc (chatgpt-relay)' },
+      { id: 2, step: 'spec', at: '2026-12-17T10:01:00Z', kind: 'log', text: '[acp-chatgpt-relay] → vvpost.consultar' },
+      { id: 3, step: 'spec', at: '2026-12-17T10:04:00Z', kind: 'log', text: '[acp-chatgpt-relay] ← erro em vvpost.consultar: o servidor MCP vvpost não respondeu a tools/call em 180 s' },
+      { id: 4, step: 'spec', at: '2026-12-17T10:05:00Z', kind: 'log', text: '[acp-chatgpt-relay] → ler src/pedidos.py' },
+      { id: 5, step: 'spec', at: '2026-12-17T10:05:01Z', kind: 'log', text: 'worker: outra linha' }
+    ] },
+    '/api/jobs/12/canal': [],
+    '/api/jobs/12/logs': []
+  }, 'chat.thread', { id: 'job:12' }))
+  assert.equal(r.compose, undefined)
+  assert.equal(r.options, undefined)
+  assert.match(r.detail, /^VVBuilder \(relay\)/)
+  assert.deepEqual(r.messages.map((m) => [m.from, m.kind, m.text]), [
+    ['ChatGPT (relay)', 'ação · spec', 'vvpost.consultar'],
+    ['ChatGPT (relay)', 'erro · spec', 'erro em vvpost.consultar: o servidor MCP vvpost não respondeu a tools/call em 180 s'],
+    ['ChatGPT (relay)', 'ação · spec', 'ler src/pedidos.py']
+  ])
+  assert.ok(r.actions.some((a) => a.id === 'cancelar'))
+})
+
+test('relay: a execução de outra CLI segue com a caixa de escrever', async () => {
+  const r = await plugin.pages.console.call(ctx({
+    '/api/state': { agents: [] },
+    '/api/jobs/13': { job: { id: 13, title: 'x', status: 'running', repo: 'loja', agent: 'codex' }, tasks: [], events: [] },
+    '/api/jobs/13/canal': []
+  }, 'chat.thread', { id: 'job:13' }))
+  assert.ok(r.compose)
+  assert.equal(r.title, '#13 x')
+})

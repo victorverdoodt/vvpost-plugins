@@ -1,0 +1,20 @@
+{
+  "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
+  "id": "vvpost-vvbuilder-chatgpt-relay",
+  "name": "ChatGPT (relay) para o VVBuilder",
+  "version": "0.1.0",
+  "description": "O ChatGPT como agente do VVBuilder, pelo relay: com este plugin instalado, a instalação do VVBuilder no VVPost monta o relay (chatgpt-relay, só Python padrão) no worker na próxima subida. O relay publica cada passo num hub e executa no repositório o que o ChatGPT pedir pelo MCP do hub, inclusive as ferramentas dos MCPs do passo (o do VVPost), com prazo em cada chamada. Sem chave nem login: quem gasta e conduz é a sua conversa no ChatGPT. No balão do VVPost, a execução aparece como VVBuilder (relay), só com o log.",
+  "author": "VVPost",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.22-beta"
+  },
+  "contributes": {
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    }
+  }
+}

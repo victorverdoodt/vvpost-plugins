@@ -116,6 +116,8 @@ const STATUS = {
   awaiting_approval: 'aguarda aprovação', awaiting_answer: 'aguarda resposta', awaiting_production: 'aguarda produção',
   gates_failed: 'gates falharam', conversa: 'conversa', rejected: 'recusada', paused: 'pausada'
 }
+// O relay do ChatGPT (acp-chatgpt-relay) não tem chave nem login: instalado, está pronto (o worker da imagem fixada não diz).
+const pronta = (a) => !!(a && a.installed && (a.configured || a.id === 'acp-chatgpt-relay'))
 const pill = (s) => el('span', { class: 'pill s-' + s }, STATUS[s] || s)
 const usd = (v) => (v === null || v === undefined ? '–' : '$' + Number(v).toFixed(2))
 const quando = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '–')
@@ -250,7 +252,7 @@ async function novaExecucao(main) {
   const estado = await get('/api/state')
   const repo = el('select', { 'aria-label': 'Repositório' }, estado.repos.map((r) => el('option', { value: r }, r)))
   const agente = el('select', { 'aria-label': 'Agente' }, el('option', { value: '' }, 'Agente padrão'),
-    (estado.agents || []).map((a) => el('option', { value: a.id, disabled: !(a.installed && a.configured) }, a.label || a.id)))
+    (estado.agents || []).map((a) => el('option', { value: a.id, disabled: !pronta(a) }, a.label || a.id)))
   const titulo = el('input', { placeholder: 'Título', 'aria-label': 'Título', style: 'flex:1' })
   const issue = el('textarea', { placeholder: 'O que fazer (a issue)', 'aria-label': 'Descrição' })
   const aprovacao = el('input', { type: 'checkbox', checked: true, id: 'aprov' })
@@ -458,7 +460,7 @@ async function inicio(main, projeto) {
   const cadastro = (repos || []).find((r) => r.name === nome)
   const ambienteAtual = (vvpost.context() || {}).environmentId
   const online = (estado.workers || []).filter((w) => w.online).length
-  const prontos = (estado.agents || []).filter((a) => a.installed && a.configured && a.id !== 'simulado')
+  const prontos = (estado.agents || []).filter((a) => pronta(a) && a.id !== 'simulado')
   const passos = []
 
   passos.push(passo(online > 0 && prontos.length > 0, 'VVBuilder no ar',
@@ -1146,7 +1148,7 @@ async function webhookCard() {
 async function etapasTela(main) {
   const [s, st, webhook] = await Promise.all([get('/api/settings'), get('/api/state').catch(() => ({ agents: [] })), webhookCard()])
   const atuais = (s.roteador && s.roteador.etapas) || {}
-  const prontas = (st.agents || []).filter((a) => a.installed && a.configured && a.id !== 'auto').map((a) => a.id)
+  const prontas = (st.agents || []).filter((a) => pronta(a) && a.id !== 'auto').map((a) => a.id)
   const linhas = ETAPAS.map(([id, nome]) => {
     const e = atuais[id] || {}
     const modo = el('select', { 'aria-label': 'Modo de ' + nome }, MODOS.map(([v, r]) => el('option', { value: v, selected: (e.modo || 'dificuldade') === v }, r)))
