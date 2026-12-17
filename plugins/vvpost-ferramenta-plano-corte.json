@@ -23,6 +23,16 @@
       "vvpost": ">=0.5.31-beta",
       "artifactSha256": "e27a9745bac025f05ed0ee96cbbe93cf7350e545c9bd6bfec2f8c343a1bd08a1",
       "contributes": {}
+    },
+    {
+      "version": "0.1.1",
+      "commit": "989a29491b54ea17d0cdb19697e0e4177ecec295",
+      "path": "official/vvpost-ferramenta-plano-corte",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.31-beta",
+      "artifactSha256": "be68a9ef7dd5a2d83eb3bf94862e09777238d470eba3b0a09c6c20a4c6fa37fc",
+      "contributes": {}
     }
   ]
 }

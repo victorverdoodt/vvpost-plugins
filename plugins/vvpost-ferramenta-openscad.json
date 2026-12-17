@@ -65,6 +65,20 @@
           "editor"
         ]
       }
+    },
+    {
+      "version": "0.3.1",
+      "commit": "989a29491b54ea17d0cdb19697e0e4177ecec295",
+      "path": "official/vvpost-ferramenta-openscad",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.36-beta",
+      "artifactSha256": "83ba2feb5e2d62a996f9b5235e28c8a70900fa0a0379ca10949ce60b33f3fe5b",
+      "contributes": {
+        "pages": [
+          "editor"
+        ]
+      }
     }
   ]
 }

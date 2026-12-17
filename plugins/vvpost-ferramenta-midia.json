@@ -23,6 +23,16 @@
       "vvpost": ">=0.5.22-beta",
       "artifactSha256": "5c3f6327dcb4f0045b547a84fbf1a7d2bc730b4f6115c9c54bbcfb93235d7297",
       "contributes": {}
+    },
+    {
+      "version": "0.1.1",
+      "commit": "989a29491b54ea17d0cdb19697e0e4177ecec295",
+      "path": "official/vvpost-ferramenta-midia",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.22-beta",
+      "artifactSha256": "bdf711df470ad89908e16fcf1a41f6642dfec293282f7c2e112b5ed5bd4b975d",
+      "contributes": {}
     }
   ]
 }
