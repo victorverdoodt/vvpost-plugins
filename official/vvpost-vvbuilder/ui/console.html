@@ -1896,7 +1896,8 @@ const ESTADO_SERVICO = { running: 'rodando', exited: 'parado', created: 'criado'
 
 // O ChatGPT pelo túnel (VVPost com vvpost.containers.relay): um clique sobe o VVBuilder com o kit do relay, o hub (o MCP
 // que o ChatGPT chama) e o túnel, o mesmo que abrir o VVPost com --gpt-relay. O endereço já leva o token no caminho, então
-// o conector do ChatGPT fica em "Sem autenticação"; a senha é o que a pessoa escreve no chat para destravar.
+// o conector do ChatGPT fica em "Sem autenticação". O unlock é um pareamento: o ChatGPT mostra um código no chat, e o
+// mesmo código aparece aqui (e no chat do VVBuilder, no balão) com Aprovar e Recusar.
 const PASSO_RELAY = { 'detectar o runtime': 'detectando o Docker', 'conferir os plugins': 'conferindo os plugins' }
 function copiavel(rotulo, texto, aria) {
   // Um <code>, não um <input>: a repintura periódica devolve o valor antigo dos campos, e o endereço do Cloudflare muda.
@@ -1908,6 +1909,22 @@ function copiavel(rotulo, texto, aria) {
     }
   } }, 'Copiar'))
 }
+// O pedido de acesso do ChatGPT esperando: aprova só quem confere que o código é o mesmo do chat do ChatGPT.
+function cartaoPareamento(p) {
+  const decidir = (aprovar) => async () => {
+    try {
+      await vvpost.containers.relay.decide(p.code, aprovar)
+      aviso(aprovar ? 'Aprovado: o ChatGPT pode usar o VVBuilder por 30 minutos.' : 'Recusado: o ChatGPT não tem acesso.', true)
+      mostrar('instalacao')
+    } catch (e) { aviso(textoDoErro(e)) }
+  }
+  return el('div', { class: 'card', style: 'border-color:var(--warn)' },
+    el('b', { class: 'warn' }, `O ChatGPT quer acessar o VVBuilder · código ${p.code}`),
+    el('p', {}, `Aprove só se o chat do ChatGPT mostrar o mesmo código. O acesso vale por 30 minutos; o pedido expira em ${Math.max(1, Math.ceil((p.expiresInS || 0) / 60))} min.`),
+    vvpost.containers.relay.decide ? el('div', { class: 'row' },
+      el('button', { class: 'act primary', onclick: decidir(true) }, 'Aprovar ' + p.code),
+      el('button', { class: 'act', onclick: decidir(false) }, 'Recusar')) : null)
+}
 function cartaoRelay(relay, bloqueado) {
   const rodandoRelay = relay.status === 'running'
   const pronto = relay.status === 'ready' && relay.url
@@ -1916,8 +1933,10 @@ function cartaoRelay(relay, bloqueado) {
   if (pronto) {
     card.append(copiavel('Endereço do conector', relay.url, 'o endereço'),
       el('p', { class: 'muted' }, 'No ChatGPT: Configurações › Conectores › Criar, cole este endereço e escolha Sem autenticação (o token já vai no endereço).'),
-      relay.passphrase ? copiavel('Senha do chat', relay.passphrase, 'a senha') : null,
-      el('p', { class: 'muted' }, 'Escreva a senha no chat quando o relay pedir.' + (relay.secretsFile ? ' A senha e o token ficam em ' + relay.secretsFile + '.' : '')),
+      relay.pairing ? cartaoPareamento(relay.pairing) : null,
+      el('p', { class: relay.unlockedForS ? 'ok' : 'muted' }, relay.unlockedForS
+        ? `ChatGPT liberado por mais ${Math.max(1, Math.round(relay.unlockedForS / 60))} min.`
+        : 'Para liberar: no chat do ChatGPT, peça para usar o VVBuilder. Ele mostra um código, e o mesmo código aparece aqui e no chat do VVBuilder com Aprovar.'),
       el('p', { class: 'muted' }, relay.tunnel === 'devtunnel'
         ? (relay.persistent ? 'Túnel do Dev Tunnels com a sua conta: o endereço não muda quando abrir de novo.' : 'Túnel do Dev Tunnels.')
         : 'Túnel rápido do Cloudflare: o endereço muda cada vez que o túnel abre. Para um endereço fixo, entre no Dev Tunnels (devtunnel user login) e suba de novo.'))
@@ -2049,7 +2068,9 @@ async function instalacao(main) {
   }
   repintar(main, partes)
   // Enquanto sobe, a tela se atualiza sozinha (sem o "Carregando…" do mostrar).
+  // Com o túnel pronto, relê a cada 3 s: o pedido de acesso do ChatGPT aparece aqui sem a pessoa recarregar.
   if (ocupado || (relay && relay.status === 'running')) repetir(() => (aba === 'instalacao' ? instalacao(main) : Promise.resolve()), 1500)
+  else if (relay && relay.status === 'ready') repetir(() => (aba === 'instalacao' ? instalacao(main) : Promise.resolve()), 3000)
   else if (aba === 'instalacao') clearInterval(timer)
 }
 

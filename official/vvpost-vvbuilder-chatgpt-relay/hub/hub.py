@@ -7,6 +7,13 @@ Dois lados, no mesmo servidor:
 - /mcp (com "Authorization: Bearer <RELAY_MCP_TOKEN>"), e na porta pública (RELAY_PUBLIC_PORT, a que o túnel expõe)
   também /<RELAY_MCP_TOKEN>/mcp, para o conector do ChatGPT "sem autenticação": as ferramentas do ChatGPT. Cada resposta diz o próximo
   passo, para o ChatGPT emendar as chamadas sem a pessoa precisar guiar cada uma.
+- /admin/* (só na porta RELAY_ADMIN_PORT, com "Authorization: Bearer <RELAY_ADMIN_TOKEN>"): o VVPost lê o pedido de
+  pareamento e aprova ou recusa. O túnel nunca chega nesta porta.
+
+O unlock é um pareamento, como o de uma TV: o ChatGPT chama unlock, o hub devolve um código curto (K7-42) e o VVPost
+mostra "O ChatGPT quer acessar o VVBuilder, código K7-42" com Aprovar e Recusar. Quem tem só o endereço do conector
+consegue, no máximo, fazer aparecer um pedido que a pessoa recusa. Um pedido por vez, que expira em 5 minutos.
+Sem o VVPost (o hub rodando à mão), RELAY_PASSPHRASE ainda vale: unlock(passphrase) com a senha certa libera direto.
 
 Estado só em memória: reiniciar o hub esquece as tarefas (o relay republica a dele na próxima volta).
 """
@@ -25,13 +32,17 @@ from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-PASSPHRASE = os.environ["RELAY_PASSPHRASE"]
+PASSPHRASE = os.environ.get("RELAY_PASSPHRASE") or ""
 TOKEN = os.environ["RELAY_MCP_TOKEN"]
+ADMIN_TOKEN = os.environ.get("RELAY_ADMIN_TOKEN") or ""
 UNLOCK_S = 30 * 60
+PEDIDO_S = 5 * 60
+ESPERA_APROVACAO_S = 45
+PAUSA_DEPOIS_DE_RECUSA_S = 15
 ESPERA_ACAO_S = 100
 PEDIDO_PARTE = 50_000
 
-estado = {"ate": 0.0, "atual": None}
+estado = {"ate": 0.0, "atual": None, "pedido": None, "recusado_em": -1e9}
 tarefas: dict[str, dict] = {}
 resultados: dict[str, dict] = {}  # acao_id -> {"pronto": Event, "ok", "saida"}
 
@@ -41,7 +52,8 @@ RW = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=Fa
 mcp = FastMCP(
     "vvbuilder-relay",
     instructions=(
-        "Você trabalha nos passos da esteira do VVBuilder. Comece com unlock (a senha que a pessoa escreveu), depois "
+        "Você trabalha nos passos da esteira do VVBuilder. Comece com unlock (sem argumentos): ele devolve um código; "
+        "mostre o código à pessoa, que aprova no VVPost, e chame unlock de novo para esperar a aprovação. Depois, "
         "pegar_tarefa. O pedido do passo é a sua instrução de trabalho. Quando ele citar ferramentas MCP (como as do "
         "VVPost), elas estão em ferramentas_do_passo e chamar_ferramenta_do_passo. Use listar_arquivos, ler_arquivo, buscar, "
         "escrever_arquivo, trocar_trecho e rodar_comando no repositório da tarefa e termine com entregar. Cada resposta "
@@ -56,7 +68,37 @@ mcp = FastMCP(
 
 
 def _travado() -> str | None:
-    return "Travado. Peça a senha à pessoa e chame unlock primeiro." if time.monotonic() > estado["ate"] else None
+    return "Travado. Chame unlock primeiro: a pessoa aprova o acesso no VVPost." if time.monotonic() > estado["ate"] else None
+
+
+# ---- pareamento -----------------------------------------------------------------------------------------------------
+
+def _codigo() -> str:
+    """Curto e fácil de conferir: sem 0/O, 1/I/L, 5/S, 8/B."""
+    letras, digitos = "ACDEFGHJKMNPRTUVWXY", "2345679"
+    return secrets.choice(letras) + secrets.choice(digitos) + "-" + secrets.choice(digitos) + secrets.choice(digitos)
+
+
+def _pedido_vivo() -> dict | None:
+    p = estado["pedido"]
+    if p is not None and time.monotonic() > p["ate"]:
+        estado["pedido"] = None
+        p["aprovado"] = False
+        p["evento"].set()
+        return None
+    return p
+
+
+def _decidir(aprovar: bool) -> None:
+    p = estado["pedido"]
+    estado["pedido"] = None
+    if aprovar:
+        estado["ate"] = time.monotonic() + UNLOCK_S
+    else:
+        estado["recusado_em"] = time.monotonic()
+    if p is not None:
+        p["aprovado"] = aprovar
+        p["evento"].set()
 
 
 def _tarefa(tarefa_id: str) -> dict | None:
@@ -93,12 +135,33 @@ async def _acao(tipo: str, args: dict, tarefa_id: str = "") -> str:
 # ---- ferramentas do ChatGPT ---------------------------------------------------------------------------------------
 
 @mcp.tool(annotations=RO)
-async def unlock(passphrase: str) -> str:
-    """Libera as outras ferramentas por 30 minutos. Use a senha que a pessoa escreveu no chat."""
-    if secrets.compare_digest(passphrase.encode(), PASSPHRASE.encode()):
-        estado["ate"] = time.monotonic() + UNLOCK_S
+async def unlock(passphrase: str = "") -> str:
+    """Pede à pessoa, no VVPost, para liberar as outras ferramentas por 30 minutos. Chame sem argumentos. Na primeira
+    chamada volta um código: mostre o código à pessoa e chame unlock de novo, que espera a aprovação."""
+    agora = time.monotonic()
+    if agora < estado["ate"]:
+        return f"Já liberado (mais {max(1, int((estado['ate'] - agora) / 60))} min). Próximo passo: chame listar_tarefas."
+    if PASSPHRASE and passphrase and secrets.compare_digest(passphrase.encode(), PASSPHRASE.encode()):
+        _decidir(True)
         return "Liberado por 30 minutos. Próximo passo: chame listar_tarefas."
-    return "Senha errada."
+    if not ADMIN_TOKEN:
+        return "Este hub não tem o VVPost para aprovar (RELAY_ADMIN_TOKEN). Peça a senha à pessoa e chame unlock com ela."
+    p = _pedido_vivo()
+    if p is None:
+        if agora - estado["recusado_em"] < PAUSA_DEPOIS_DE_RECUSA_S:
+            return "A pessoa recusou o acesso no VVPost. Não chame unlock de novo a menos que ela peça."
+        p = {"codigo": _codigo(), "ate": agora + PEDIDO_S, "criado_em": time.time(), "evento": asyncio.Event(), "aprovado": None}
+        estado["pedido"] = p
+        return (f"Pedido de acesso enviado ao VVPost com o código {p['codigo']}. Diga à pessoa: \"Aprove no VVPost o "
+                f"pedido do ChatGPT com o código {p['codigo']}.\" Em seguida, chame unlock de novo: ele espera a aprovação.")
+    try:
+        await asyncio.wait_for(asyncio.shield(p["evento"].wait()), ESPERA_APROVACAO_S)
+    except asyncio.TimeoutError:
+        return (f"Ainda esperando a aprovação no VVPost (código {p['codigo']}). Lembre a pessoa de aprovar e chame unlock "
+                "de novo.")
+    if p["aprovado"]:
+        return "Liberado por 30 minutos. Próximo passo: chame listar_tarefas."
+    return "A pessoa recusou o acesso no VVPost (ou o pedido expirou). Não chame unlock de novo a menos que ela peça."
 
 
 @mcp.tool(annotations=RO)
@@ -307,10 +370,36 @@ async def relay_resultado(req: Request) -> Response:
     return JSONResponse({"ok": True})
 
 
+# ---- lado do VVPost (porta de administração) -----------------------------------------------------------------------
+
+async def admin_pareamento(req: Request) -> Response:
+    agora = time.monotonic()
+    if req.method == "POST":
+        corpo = await req.json()
+        p = _pedido_vivo()
+        if p is None or not secrets.compare_digest(str(corpo.get("codigo") or "").upper().encode(), p["codigo"].encode()):
+            return JSONResponse({"erro": "Nenhum pedido com esse código (ele pode ter expirado)."}, status_code=409)
+        _decidir(bool(corpo.get("aprovar")))
+    p = _pedido_vivo()
+    return JSONResponse({
+        "pedido": {"codigo": p["codigo"], "expira_em_s": max(0, int(p["ate"] - agora)), "criado_em": p["criado_em"]} if p else None,
+        "liberado_por_s": max(0, int(estado["ate"] - agora)),
+    })
+
+
+async def admin_travar(req: Request) -> Response:
+    estado["ate"] = 0.0
+    if estado["pedido"] is not None:
+        _decidir(False)
+    return JSONResponse({"ok": True})
+
+
 PORTA_INTERNA = int(os.environ.get("RELAY_PORT") or "8080")
 # A porta que o túnel expõe (o VVPost publica só esta na máquina): só o MCP, nunca o /relay/*. O ChatGPT entra por
 # /<RELAY_MCP_TOKEN>/mcp (conector "sem autenticação", o token no caminho) ou por /mcp com "Authorization: Bearer".
 PORTA_PUBLICA = int(os.environ.get("RELAY_PUBLIC_PORT") or "0") or None
+# A porta do VVPost (publicada só em 127.0.0.1, fora do túnel): /admin/* com o Bearer do RELAY_ADMIN_TOKEN.
+PORTA_ADMIN = (int(os.environ.get("RELAY_ADMIN_PORT") or "0") or None) if ADMIN_TOKEN else None
 
 
 def construir():
@@ -320,7 +409,10 @@ def construir():
         Route("/relay/tarefas", relay_publicar, methods=["POST"]),
         Route("/relay/tarefas/{tid}/acao", relay_acao, methods=["GET"]),
         Route("/relay/tarefas/{tid}/resultado", relay_resultado, methods=["POST"]),
+        Route("/admin/pareamento", admin_pareamento, methods=["GET", "POST"]),
+        Route("/admin/travar", admin_travar, methods=["POST"]),
     ]
+    admin = ("Bearer " + ADMIN_TOKEN).encode() if ADMIN_TOKEN else None
     esperado = ("Bearer " + TOKEN).encode()
     prefixo = "/" + TOKEN
 
@@ -329,7 +421,18 @@ def construir():
             await app(scope, receive, send)
             return
         caminho = scope["path"]
-        publica = PORTA_PUBLICA is not None and (scope.get("server") or (None, None))[1] == PORTA_PUBLICA
+        porta = (scope.get("server") or (None, None))[1]
+        if PORTA_ADMIN is not None and porta == PORTA_ADMIN:
+            headers = dict(scope.get("headers") or [])
+            if admin and caminho.startswith("/admin/") and secrets.compare_digest(headers.get(b"authorization", b""), admin):
+                await app(scope, receive, send)
+                return
+            await Response(status_code=404 if not caminho.startswith("/admin/") else 401)(scope, receive, send)
+            return
+        if caminho.startswith("/admin/"):
+            await Response(status_code=404)(scope, receive, send)
+            return
+        publica = PORTA_PUBLICA is not None and porta == PORTA_PUBLICA
         if publica:
             if caminho.startswith(prefixo + "/") and secrets.compare_digest(caminho[: len(prefixo)].encode(), prefixo.encode()):
                 resto = caminho[len(prefixo):]
@@ -365,8 +468,8 @@ def _soquete(porta: int):
 
 
 if __name__ == "__main__":
-    # Um servidor só, nas duas portas: o MCP e a fila em memória são os mesmos, e o portão olha a porta de cada pedido.
-    portas = [PORTA_INTERNA] + ([PORTA_PUBLICA] if PORTA_PUBLICA and PORTA_PUBLICA != PORTA_INTERNA else [])
+    # Um servidor só, nas portas todas: o MCP e a fila em memória são os mesmos, e o portão olha a porta de cada pedido.
+    portas = [PORTA_INTERNA] + [p for p in (PORTA_PUBLICA, PORTA_ADMIN) if p and p != PORTA_INTERNA]
     # Sem log de acesso: o caminho do pedido público leva o token.
     config = uvicorn.Config(construir(), proxy_headers=False, limit_concurrency=64, access_log=False)
     asyncio.run(uvicorn.Server(config).serve(sockets=[_soquete(p) for p in portas]))
