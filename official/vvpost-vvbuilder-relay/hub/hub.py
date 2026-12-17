@@ -1,17 +1,17 @@
-"""Hub do relay do ChatGPT: a fila entre os passos do VVBuilder e o ChatGPT.
+"""Hub do relay: a fila entre os passos do VVBuilder e o chat que os conduz (ChatGPT, Claude ou outro cliente MCP).
 
 Dois lados, no mesmo servidor:
 
-- /relay/* (só na rede interna do Docker, sem token): o relay de cada passo (kits/cli-chatgpt-relay do VVBuilder)
+- /relay/* (só na rede interna do Docker, sem token): o relay de cada passo (kits/cli-relay do VVBuilder)
   publica o passo, busca a próxima ação e devolve o resultado.
 - /mcp (com "Authorization: Bearer <RELAY_MCP_TOKEN>"), e na porta pública (RELAY_PUBLIC_PORT, a que o túnel expõe)
-  também /<RELAY_MCP_TOKEN>/mcp, para o conector do ChatGPT "sem autenticação": as ferramentas do ChatGPT. Cada resposta diz o próximo
-  passo, para o ChatGPT emendar as chamadas sem a pessoa precisar guiar cada uma.
+  também /<RELAY_MCP_TOKEN>/mcp, para o conector "sem autenticação" do chat: as ferramentas do chat. Cada resposta diz o próximo
+  passo, para o chat emendar as chamadas sem a pessoa precisar guiar cada uma.
 - /admin/* (só na porta RELAY_ADMIN_PORT, com "Authorization: Bearer <RELAY_ADMIN_TOKEN>"): o VVPost lê o pedido de
   pareamento e aprova ou recusa. O túnel nunca chega nesta porta.
 
-O unlock é um pareamento, como o de uma TV: o ChatGPT chama unlock, o hub devolve um código curto (K7-42) e o VVPost
-mostra "O ChatGPT quer acessar o VVBuilder, código K7-42" com Aprovar e Recusar. Quem tem só o endereço do conector
+O unlock é um pareamento, como o de uma TV: o chat chama unlock, o hub devolve um código curto (K7-42) e o VVPost
+mostra "O chat quer acessar o VVBuilder, código K7-42" com Aprovar e Recusar. Quem tem só o endereço do conector
 consegue, no máximo, fazer aparecer um pedido que a pessoa recusa. Um pedido por vez, que expira em 5 minutos.
 Sem o VVPost (o hub rodando à mão), RELAY_PASSPHRASE ainda vale: unlock(passphrase) com a senha certa libera direto.
 
@@ -132,7 +132,7 @@ async def _acao(tipo: str, args: dict, tarefa_id: str = "") -> str:
     return ("" if r["ok"] else "FALHOU: ") + str(r["saida"])
 
 
-# ---- ferramentas do ChatGPT ---------------------------------------------------------------------------------------
+# ---- ferramentas do chat -------------------------------------------------------------------------------------------
 
 @mcp.tool(annotations=RO)
 async def unlock(passphrase: str = "") -> str:
@@ -153,7 +153,7 @@ async def unlock(passphrase: str = "") -> str:
         p = {"codigo": _codigo(), "ate": agora + PEDIDO_S, "criado_em": time.time(), "evento": asyncio.Event(), "aprovado": None}
         estado["pedido"] = p
         return (f"Pedido de acesso enviado ao VVPost com o código {p['codigo']}. Diga à pessoa: \"Aprove no VVPost o "
-                f"pedido do ChatGPT com o código {p['codigo']}.\" Em seguida, chame unlock de novo: ele espera a aprovação.")
+                f"pedido do chat com o código {p['codigo']}.\" Em seguida, chame unlock de novo: ele espera a aprovação.")
     try:
         await asyncio.wait_for(asyncio.shield(p["evento"].wait()), ESPERA_APROVACAO_S)
     except asyncio.TimeoutError:
@@ -166,7 +166,7 @@ async def unlock(passphrase: str = "") -> str:
 
 @mcp.tool(annotations=RO)
 async def listar_tarefas() -> str:
-    """Lista os passos da esteira que esperam o ChatGPT ou estão em andamento."""
+    """Lista os passos da esteira que esperam o chat ou estão em andamento."""
     if msg := _travado():
         return msg
     abertas = [_resumo(t) for t in tarefas.values() if t["estado"] in ("esperando", "em_andamento")]
@@ -395,7 +395,7 @@ async def admin_travar(req: Request) -> Response:
 
 
 PORTA_INTERNA = int(os.environ.get("RELAY_PORT") or "8080")
-# A porta que o túnel expõe (o VVPost publica só esta na máquina): só o MCP, nunca o /relay/*. O ChatGPT entra por
+# A porta que o túnel expõe (o VVPost publica só esta na máquina): só o MCP, nunca o /relay/*. O chat entra por
 # /<RELAY_MCP_TOKEN>/mcp (conector "sem autenticação", o token no caminho) ou por /mcp com "Authorization: Bearer".
 PORTA_PUBLICA = int(os.environ.get("RELAY_PUBLIC_PORT") or "0") or None
 # A porta do VVPost (publicada só em 127.0.0.1, fora do túnel): /admin/* com o Bearer do RELAY_ADMIN_TOKEN.

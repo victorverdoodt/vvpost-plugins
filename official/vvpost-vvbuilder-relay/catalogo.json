@@ -1,0 +1,8 @@
+{
+  "summary": "Um chat com MCP (ChatGPT, Claude ou outro cliente MCP) como agente do VVBuilder, pelo relay: montado no worker pela instalação do VVPost, sem chave nem login; quem conduz é a sua conversa no chat.",
+  "categories": [
+    "outro"
+  ],
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md"
+}

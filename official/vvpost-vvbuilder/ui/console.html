@@ -116,8 +116,8 @@ const STATUS = {
   awaiting_approval: 'aguarda aprovação', awaiting_answer: 'aguarda resposta', awaiting_production: 'aguarda produção',
   gates_failed: 'gates falharam', conversa: 'conversa', rejected: 'recusada', paused: 'pausada'
 }
-// O relay do ChatGPT (acp-chatgpt-relay) não tem chave nem login: instalado, está pronto (o worker da imagem fixada não diz).
-const pronta = (a) => !!(a && a.installed && (a.configured || a.id === 'acp-chatgpt-relay'))
+// O relay (acp-relay) não tem chave nem login: instalado, está pronto (o worker da imagem fixada não diz).
+const pronta = (a) => !!(a && a.installed && (a.configured || a.id === 'acp-relay'))
 const pill = (s) => el('span', { class: 'pill s-' + s }, STATUS[s] || s)
 const usd = (v) => (v === null || v === undefined ? '–' : '$' + Number(v).toFixed(2))
 const quando = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '–')
@@ -1894,9 +1894,9 @@ const LINKS = [
 const PASSO = { 'apagar os dados': 'apagando os dados antigos', detectar: 'detectando o Docker', conferir: 'conferindo o Compose', 'baixar as imagens': 'baixando as imagens', 'ler o grupo do socket': 'lendo o grupo do socket', subir: 'subindo os contêineres', parar: 'parando', remover: 'removendo', pronto: 'pronto' }
 const ESTADO_SERVICO = { running: 'rodando', exited: 'parado', created: 'criado', restarting: 'reiniciando', paused: 'pausado', dead: 'parado com erro' }
 
-// O ChatGPT pelo túnel (VVPost com vvpost.containers.relay): um clique sobe o VVBuilder com o kit do relay, o hub (o MCP
-// que o ChatGPT chama) e o túnel, o mesmo que abrir o VVPost com --gpt-relay. O endereço já leva o token no caminho, então
-// o conector do ChatGPT fica em "Sem autenticação". O unlock é um pareamento: o ChatGPT mostra um código no chat, e o
+// O relay pelo túnel (VVPost com vvpost.containers.relay): um clique sobe o VVBuilder com o kit do relay, o hub (o MCP
+// que o chat chama) e o túnel, o mesmo que abrir o VVPost com --relay. O endereço já leva o token no caminho, então
+// o conector do chat fica em "Sem autenticação". O unlock é um pareamento: o chat mostra um código no chat, e o
 // mesmo código aparece aqui (e no chat do VVBuilder, no balão) com Aprovar e Recusar.
 const PASSO_RELAY = { 'detectar o runtime': 'detectando o Docker', 'conferir os plugins': 'conferindo os plugins' }
 function copiavel(rotulo, texto, aria) {
@@ -1909,18 +1909,18 @@ function copiavel(rotulo, texto, aria) {
     }
   } }, 'Copiar'))
 }
-// O pedido de acesso do ChatGPT esperando: aprova só quem confere que o código é o mesmo do chat do ChatGPT.
+// O pedido de acesso do chat esperando: aprova só quem confere que o código é o mesmo do chat.
 function cartaoPareamento(p) {
   const decidir = (aprovar) => async () => {
     try {
       await vvpost.containers.relay.decide(p.code, aprovar)
-      aviso(aprovar ? 'Aprovado: o ChatGPT pode usar o VVBuilder por 30 minutos.' : 'Recusado: o ChatGPT não tem acesso.', true)
+      aviso(aprovar ? 'Aprovado: o chat pode usar o VVBuilder por 30 minutos.' : 'Recusado: o chat não tem acesso.', true)
       mostrar('instalacao')
     } catch (e) { aviso(textoDoErro(e)) }
   }
   return el('div', { class: 'card', style: 'border-color:var(--warn)' },
-    el('b', { class: 'warn' }, `O ChatGPT quer acessar o VVBuilder · código ${p.code}`),
-    el('p', {}, `Aprove só se o chat do ChatGPT mostrar o mesmo código. O acesso vale por 30 minutos; o pedido expira em ${Math.max(1, Math.ceil((p.expiresInS || 0) / 60))} min.`),
+    el('b', { class: 'warn' }, `O chat quer acessar o VVBuilder · código ${p.code}`),
+    el('p', {}, `Aprove só se o chat mostrar o mesmo código. O acesso vale por 30 minutos; o pedido expira em ${Math.max(1, Math.ceil((p.expiresInS || 0) / 60))} min.`),
     vvpost.containers.relay.decide ? el('div', { class: 'row' },
       el('button', { class: 'act primary', onclick: decidir(true) }, 'Aprovar ' + p.code),
       el('button', { class: 'act', onclick: decidir(false) }, 'Recusar')) : null)
@@ -1929,19 +1929,19 @@ function cartaoRelay(relay, bloqueado) {
   const rodandoRelay = relay.status === 'running'
   const pronto = relay.status === 'ready' && relay.url
   const card = el('div', { class: 'card' }, el('b', { class: pronto ? 'ok' : relay.status === 'error' ? 'err' : '' },
-    pronto ? 'ChatGPT pelo túnel: pronto' : rodandoRelay ? 'ChatGPT pelo túnel: ' + (PASSO_RELAY[relay.step] || relay.step || 'subindo') + '…' : 'ChatGPT pelo túnel'))
+    pronto ? 'Relay pelo túnel: pronto' : rodandoRelay ? 'Relay pelo túnel: ' + (PASSO_RELAY[relay.step] || relay.step || 'subindo') + '…' : 'Relay pelo túnel'))
   if (pronto) {
     card.append(copiavel('Endereço do conector', relay.url, 'o endereço'),
-      el('p', { class: 'muted' }, 'No ChatGPT: Configurações › Conectores › Criar, cole este endereço e escolha Sem autenticação (o token já vai no endereço).'),
+      el('p', { class: 'muted' }, 'No chat, crie um conector MCP com este endereço e sem autenticação (o token já vai no endereço). No ChatGPT: Configurações › Conectores › Criar.'),
       relay.pairing ? cartaoPareamento(relay.pairing) : null,
       el('p', { class: relay.unlockedForS ? 'ok' : 'muted' }, relay.unlockedForS
-        ? `ChatGPT liberado por mais ${Math.max(1, Math.round(relay.unlockedForS / 60))} min.`
-        : 'Para liberar: no chat do ChatGPT, peça para usar o VVBuilder. Ele mostra um código, e o mesmo código aparece aqui e no chat do VVBuilder com Aprovar.'),
+        ? `Chat liberado por mais ${Math.max(1, Math.round(relay.unlockedForS / 60))} min.`
+        : 'Para liberar: no chat, peça para usar o VVBuilder. Ele mostra um código, e o mesmo código aparece aqui e no chat do VVBuilder com Aprovar.'),
       el('p', { class: 'muted' }, relay.tunnel === 'devtunnel'
         ? (relay.persistent ? 'Túnel do Dev Tunnels com a sua conta: o endereço não muda quando abrir de novo.' : 'Túnel do Dev Tunnels.')
         : 'Túnel rápido do Cloudflare: o endereço muda cada vez que o túnel abre. Para um endereço fixo, entre no Dev Tunnels (devtunnel user login) e suba de novo.'))
   } else if (!rodandoRelay) {
-    card.append(el('p', {}, 'Sobe o VVBuilder com o relay, o hub e um túnel público, e mostra aqui o endereço para colar no conector do ChatGPT.'))
+    card.append(el('p', {}, 'Sobe o VVBuilder com o relay, o hub e um túnel público, e mostra aqui o endereço para colar no conector do chat (ChatGPT, Claude ou outro cliente MCP).'))
   }
   if (relay.status === 'error' && relay.error) card.append(el('p', { class: 'err' }, relay.error))
   const botoes = el('div', { class: 'row' })
@@ -1988,7 +1988,7 @@ async function instalacao(main) {
       el('div', { class: 'muted' }, `${r.runtime.os}${cpus}${mem} · compose ${r.cli.compose}`)))
   }
 
-  // 1b. O ChatGPT pelo túnel, logo no alto: o endereço com o Copiar é o que a pessoa procura.
+  // 1b. O relay pelo túnel, logo no alto: o endereço com o Copiar é o que a pessoa procura.
   const relay = vvpost.containers.relay && !r.problem
     ? await vvpost.containers.relay.status().catch((e) => ({ status: 'error', error: textoDoErro(e), lines: [] }))
     : null
@@ -2068,7 +2068,7 @@ async function instalacao(main) {
   }
   repintar(main, partes)
   // Enquanto sobe, a tela se atualiza sozinha (sem o "Carregando…" do mostrar).
-  // Com o túnel pronto, relê a cada 3 s: o pedido de acesso do ChatGPT aparece aqui sem a pessoa recarregar.
+  // Com o túnel pronto, relê a cada 3 s: o pedido de acesso do chat aparece aqui sem a pessoa recarregar.
   if (ocupado || (relay && relay.status === 'running')) repetir(() => (aba === 'instalacao' ? instalacao(main) : Promise.resolve()), 1500)
   else if (relay && relay.status === 'ready') repetir(() => (aba === 'instalacao' ? instalacao(main) : Promise.resolve()), 3000)
   else if (aba === 'instalacao') clearInterval(timer)

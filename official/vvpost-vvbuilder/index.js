@@ -755,19 +755,19 @@ const ehVoce = (de) => de === 'pessoa' || de === 'pessoa:vvpost'
 const PARA = [{ value: 'todos', label: 'Todos' }, { value: 'planner', label: 'Planner' }, { value: 'coder', label: 'Coder' }, { value: 'revisor', label: 'Revisor' }, { value: 'fixer', label: 'Fixer' }]
 const ATIVO = ['queued', 'running', 'paused', ...PEDEM_ALGUEM]
 
-// ---- O relay do ChatGPT (kit cli-chatgpt-relay, plugin vvpost-vvbuilder-chatgpt-relay) ------------------------------
-// Uma CLI ACP que não pensa: quem conduz é a conversa no ChatGPT, pelo hub. Não tem chave nem login, então conta como
+// ---- O relay (kit cli-relay, plugin vvpost-vvbuilder-relay) ----------------------------------------
+// Uma CLI ACP que não pensa: quem conduz é a conversa no chat (ChatGPT, Claude...), pelo hub. Não tem chave nem login, então conta como
 // pronta só por estar instalada (o worker novo já diz configured; o da imagem fixada, não). A execução que roda nele
-// aparece no balão como "VVBuilder (relay)", sem caixa de escrever: o que o ChatGPT faz chega pelo log do passo.
-const RELAY = 'acp-chatgpt-relay'
+// aparece no balão como "VVBuilder (relay)", sem caixa de escrever: o que o chat faz chega pelo log do passo.
+const RELAY = 'acp-relay'
 const RELAY_NOME = 'VVBuilder (relay)'
 const pronta = (a) => !!(a && a.installed && (a.configured || a.id === RELAY))
 const doRelay = (j) => !!j && (j.agent === RELAY || ((j.ticket || {}).override || {}).agent === RELAY)
-const LINHA_DO_RELAY = /^\[acp-chatgpt-relay\]\s+(.*)$/
+const LINHA_DO_RELAY = /^\[acp-relay\]\s+(.*)$/
 const tituloChat = (j) => (doRelay(j) ? RELAY_NOME + ' · ' : '') + `#${j.id} ${j.title || ''}`.trim()
 
-/** O log do relay no passo: cada ação que o ChatGPT pediu (ler, rodar, vvpost.consultar...) e cada erro, como no log do
- * MCP do VVPost. Vem dos eventos do job (o worker grava a linha "[acp-chatgpt-relay] → ler src/app.py"). */
+/** O log do relay no passo: cada ação que o chat pediu (ler, rodar, vvpost.consultar...) e cada erro, como no log do
+ * MCP do VVPost. Vem dos eventos do job (o worker grava a linha "[acp-relay] → ler src/app.py"). */
 function logDoRelay(events) {
   const out = []
   for (const e of events || []) {
@@ -779,7 +779,7 @@ function logDoRelay(events) {
     const erro = /^←\s+(.*)$/.exec(linha)
     out.push({
       id: 'relay-' + e.id,
-      from: 'ChatGPT (relay)',
+      from: 'Relay',
       kind: ((acao ? 'ação' : erro ? 'erro' : 'log') + (e.step ? ' · ' + e.step : '')).slice(0, 24),
       text: acao ? acao[1] : erro ? erro[1] : linha,
       ...(e.at && { at: String(e.at) })
@@ -815,7 +815,7 @@ function preparo(estado, erro) {
       id: 'agente',
       label: 'Agente com login',
       done: prontos.length > 0,
-      ...(prontos.length && prontos.every((a) => a.id === RELAY) && { detail: 'ChatGPT pelo relay: quem conduz é a conversa no ChatGPT.' }),
+      ...(prontos.length && prontos.every((a) => a.id === RELAY) && { detail: 'Relay: quem conduz é a conversa no chat com MCP.' }),
       ...(prontos.length ? {} : { detail: 'Nenhuma CLI de agente pronta nos workers: instale o plugin da CLI (Extensões e Plugins) e entre na conta dela em Contas e regras, ou marque o login desta máquina na Instalação.', action: { label: 'Agentes e login', doc: 'agentes' } })
     }
   ]
@@ -1168,7 +1168,7 @@ async function conversaOuExecucao(ctx) {
   if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
   const steps = etapas(j, d.tasks)
   const live = await agoraDoJob(ctx, j).catch(() => undefined)
-  // No relay, o balão acompanha o que o ChatGPT faz (o log do passo) e não tem caixa de escrever: a conversa é no ChatGPT.
+  // No relay, o balão acompanha o que o chat faz (o log do passo) e não tem caixa de escrever: a conversa é no chat.
   const relay = logDoRelay(d.events)
   if (doRelay(j) || relay.length) {
     messages.push(...relay)
@@ -1177,7 +1177,7 @@ async function conversaOuExecucao(ctx) {
       title: (doRelay(j) ? '' : RELAY_NOME + ' · ') + tituloChat(j),
       detail: [RELAY_NOME, ROTULO[j.status] || j.status, j.repo, j.current_step && 'passo ' + j.current_step].filter(Boolean).join(' · '),
       route: 'execucoes/' + j.id,
-      messages: messages.length ? messages : [{ id: 'relay-vazio', from: RELAY_NOME, text: 'O passo está no hub, esperando o ChatGPT pegar a tarefa. O que ele fizer aparece aqui.' }],
+      messages: messages.length ? messages : [{ id: 'relay-vazio', from: RELAY_NOME, text: 'O passo está no hub, esperando o chat pegar a tarefa. O que ele fizer aparece aqui.' }],
       actions,
       ...(steps && { steps }),
       ...(live && { live })
