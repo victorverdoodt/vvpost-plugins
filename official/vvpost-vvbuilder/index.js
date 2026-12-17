@@ -504,7 +504,10 @@ const pendentes = new Map()
 const projetos = {
   marcar(projeto) {
     const atual = pendentes.get(projeto)
-    pendentes.set(projeto, { ...(atual && atual.ate > Date.now() ? atual : {}), ate: Date.now() + PENDENTE_MS })
+    // O head e o visto de uma marca antiga não valem para este pedido (o contexto pode ter ganhado um commit desde
+    // então): a leitura seguinte da página os anota de novo. O nome, a origem e o github ficam.
+    const { head, visto, ...resto } = atual && atual.ate > Date.now() ? atual : {}
+    pendentes.set(projeto, { ...resto, ate: Date.now() + PENDENTE_MS })
   },
   estado: (projeto) => {
     const p = pendentes.get(projeto)

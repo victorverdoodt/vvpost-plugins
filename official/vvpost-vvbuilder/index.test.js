@@ -1822,12 +1822,19 @@ test('relay: pegar_tarefa devolve o token, o papel, as ações e o pedido em par
   assert.match(r2.text, /O token da etapa é o que a parte 1 devolveu\./)
   assert.match(r2.text, /<pedido-do-passo>\nFIM\n<\/pedido-do-passo>\nPróximo passo: chame instrucoes \{token_etapa: "<o token que você já tem>"\} \(pelo relay\) ou vvbuilder_instrucoes_da_etapa\(token\)/)
   assert.match(r2.text, /mude com vvbuilder_escrever_arquivo ou vvbuilder_trocar_trecho/)
-  // Sem o guardado (o processo do plugin reiniciou), pega de novo e devolve o token novo.
+  // Sem o guardado (o processo do plugin reiniciou), não pega de novo sozinho (trocaria o token do chat sem ele saber):
+  // diz para pegar a parte 1 outra vez, e só essa devolve o token novo.
   plugin._esquecer()
-  const denovo = relayCtx({ 'POST /api/relay/pegar': { id: 's1', prompt, token: 'tk2', ...etapaCode } }, { 'tarefa-id': 's1', parte: 2 })
-  const r3 = await rodar('pegar-tarefa', denovo)
+  const semGuardado = relayCtx({ 'POST /api/relay/pegar': { id: 's1', prompt, token: 'tk2', ...etapaCode } }, { 'tarefa-id': 's1', parte: 2 })
+  const r3 = await rodar('pegar-tarefa', semGuardado)
+  assert.equal(semGuardado.pedidos.length, 0)
+  assert.equal(r3.ok, false)
+  assert.match(r3.text, /não está mais guardada/)
+  assert.match(r3.text, /sem parte: ela devolve o pedido desde o começo e um token novo/)
+  const denovo = relayCtx({ 'POST /api/relay/pegar': { id: 's1', prompt, token: 'tk2', ...etapaCode } }, { 'tarefa-id': 's1' })
+  const r4 = await rodar('pegar-tarefa', denovo)
   assert.deepEqual(denovo.pedidos[0].body, { tarefa_id: 's1' })
-  assert.equal(r3.token, 'tk2')
+  assert.equal(r4.token, 'tk2')
   // O Planner não ouve falar de escrever; o papel que entrega JSON ouve falar do resultado.
   const plan = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { id: 's2', prompt: 'planeje', token: 'tp', ...etapaPlan } }))
   assert.doesNotMatch(plan.text, /escrever_arquivo|trocar_trecho/)

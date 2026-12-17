@@ -340,6 +340,15 @@ module.exports = function relay({ erroHttp }) {
         // A parte 2 em diante sai do pedido guardado: pegar de novo pode trocar o token (o orquestrador guarda só o hash).
         const guardado = tarefa && parteQuer > 1 ? guardados.get(tarefa) : null
         if (guardado && guardado.ate > Date.now()) return comResumo(parteDoPedido({ id: tarefa, ...guardado.dados }, guardado.pedido, parteQuer, null), guardado.dados)
+        if (parteQuer > 1) {
+          // Sem o pedido guardado (o VVPost reiniciou, ou passou do prazo), pegar de novo trocaria o token que o chat tem
+          // sem ele saber: quem decide é o chat, pegando a parte 1 outra vez.
+          return {
+            text: `A parte ${parteQuer} do pedido${tarefa ? ' de ' + tarefa : ''} não está mais guardada aqui.` +
+              proximo(`chame ${T('pegar-tarefa')} com ${tarefa ? `tarefa_id ${tarefa} e ` : ''}sem parte: ela devolve o pedido desde o começo e um token novo (o antigo deixa de valer); use o novo dali em diante.`),
+            ok: false
+          }
+        }
         const { status, dados } = await pedir(ctx, 'POST', '/api/relay/pegar', tarefa ? { tarefa_id: tarefa } : {}, [404, 409])
         if (status >= 400 || !dados || !dados.id) {
           return {
