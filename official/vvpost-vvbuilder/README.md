@@ -17,7 +17,8 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
   **GitHub Copilot CLI** (`-copilot`). Cada uma traz o kit dela (`contributes.kits`): aparece já marcada em **CLIs de
   agente**, na Instalação, e entra no worker na próxima subida; as formas de entrar dela ficam em Contas e regras. Uma
   CLI de terceiro é um plugin igual, com o `kit.json` dela.
-- **O relay** (`acp-relay`, kit `cli-relay`, sem chave nem login): um chat com MCP personalizado (ChatGPT, Claude ou
+- **O relay** (`acp-relay`, kit `cli-relay`, sem chave nem login; o kit vem neste plugin, em `kits/cli-relay`, e aparece
+  em **CLIs de agente** como as outras): um chat com MCP personalizado (ChatGPT, Claude ou
   outro cliente MCP) conduz os passos da esteira pelo MCP do próprio VVPost, publicado por um túnel. O túnel e o
   pareamento ficam na tela do MCP do VVPost (**Ativar túnel**, ou o VVPost aberto com `--relay`; VVPost 0.5.42-beta ou
   mais novo), não nesta página: veja [Relay no MCP do VVPost](#relay-no-mcp-do-vvpost) e o roteiro do zero em
