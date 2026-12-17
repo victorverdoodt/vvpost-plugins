@@ -1278,6 +1278,7 @@ test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets'
   // A partir da 0.24.0, as CLIs de agente vêm dos plugins de CLI (contributes.kits, VVPost 0.5.22-beta); a 0.27.0 manda
   // os commits com onlyNew (VVPost 0.5.24-beta); a 0.30.0 marca o effect dos comandos para as travas da central (0.5.26-beta);
   // a 0.38.0 traz as ferramentas do relay, que o chat chama pelo MCP do VVPost no modo relay (0.5.42-beta).
+  // A 0.39.0 segue nela: o gate do relay (VVPost 0.5.44-beta) chama os mesmos comandos, e sem o gate eles valem direto.
   assert.equal(m.engines.vvpost, '>=0.5.42-beta')
 })
 
@@ -1757,6 +1758,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
+  assert.equal(m.version, '0.39.0')
   assert.ok(m.contributes.commands.items.length <= 40)
 })
 
