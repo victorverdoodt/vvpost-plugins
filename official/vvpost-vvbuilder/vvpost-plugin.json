@@ -206,6 +206,47 @@
           ]
         },
         {
+          "name": "iniciar-projeto",
+          "description": "Relay: abre o job principal de um projeto que o chat iniciou pelo VVPost (enviar_arquivo e iniciar_projeto): espera até 45 s o repositório do projeto chegar ao VVBuilder (o VVPost aberto o cadastra e manda os commits) e abre a execução como o pedir, com o pedido e os arquivos de contexto.",
+          "access": "write",
+          "effect": "start",
+          "args": [
+            {
+              "name": "projeto",
+              "type": "string",
+              "required": true,
+              "positional": true,
+              "description": "O id do projeto, o que iniciar_projeto devolveu"
+            },
+            {
+              "name": "texto",
+              "type": "string",
+              "required": true,
+              "description": "O pedido"
+            },
+            {
+              "name": "titulo",
+              "type": "string",
+              "description": "Título (padrão: a primeira linha do pedido)"
+            },
+            {
+              "name": "arquivos",
+              "type": "string",
+              "description": "Os caminhos que iniciar_projeto devolveu em arquivos, um por linha (vão listados no pedido)"
+            },
+            {
+              "name": "pasta",
+              "type": "string",
+              "description": "A pasta do contexto no projeto (padrão: contexto)"
+            },
+            {
+              "name": "repo",
+              "type": "string",
+              "description": "O repositório no VVBuilder, quando não é o do Git do projeto (padrão: o que o VVPost cadastra)"
+            }
+          ]
+        },
+        {
           "name": "responder",
           "description": "Responde à pergunta do Planner numa execução que aguarda resposta.",
           "access": "write",

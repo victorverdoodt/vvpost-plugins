@@ -868,7 +868,7 @@ test('brief da central (C10): sem as quatro partes falha antes; com elas nas se�
 test('travas da central: o manifesto marca o efeito de cada comando e a chamada da central leva a origem ao orquestrador', async () => {
   const manifesto = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   const efeito = Object.fromEntries(manifesto.contributes.commands.items.filter((c) => c.effect).map((c) => [c.name, c.effect]))
-  assert.deepEqual(efeito, { pedir: 'start', 'tentar-de-novo': 'start', aprovar: 'approve', liberar: 'reserved', cota: 'reserved' })
+  assert.deepEqual(efeito, { pedir: 'start', 'iniciar-projeto': 'start', 'tentar-de-novo': 'start', aprovar: 'approve', liberar: 'reserved', cota: 'reserved' })
   const central = (respostas, args) => Object.assign(cmd(respostas, args), { origin: 'central' })
   const quatro = { objetivo: 'CRUD de salas', pronto: 'cenários de salas passam', area: 'src/salas/', 'nao-tocar': 'contrato.obk' }
   const p = central({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 22 } }, { texto: 'API de salas', ...quatro })
@@ -1732,18 +1732,18 @@ const rodar = (nome, c) => plugin.commands[nome].run(c)
 const ETAPA = ['listar-arquivos', 'ler-arquivo', 'buscar', 'escrever-arquivo', 'trocar-trecho', 'rodar-comando', 'ferramentas-do-passo',
   'esquema-da-ferramenta', 'chamar-ferramenta-do-passo', 'aguardar-resultado', 'entregar', 'desistir']
 
-test('relay: o manifesto traz as 18 ferramentas do relay com o access do contrato, e as da etapa exigem o token', () => {
+test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrato, e as da etapa exigem o token', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   const itens = Object.fromEntries(m.contributes.commands.items.map((c) => [c.name, c]))
   const esperado = {
     'estado-da-esteira': 'read', 'modo-relay': 'write', 'listar-tarefas': 'read', 'pegar-tarefa': 'write', 'instrucoes-da-etapa': 'read',
     'listar-arquivos': 'read', 'ler-arquivo': 'read', buscar: 'read', 'escrever-arquivo': 'write', 'trocar-trecho': 'write', 'rodar-comando': 'write',
     'ferramentas-do-passo': 'read', 'esquema-da-ferramenta': 'read', 'chamar-ferramenta-do-passo': 'write', 'aguardar-resultado': 'read', entregar: 'write',
-    'aguardar-tarefa': 'read', desistir: 'write'
+    'aguardar-tarefa': 'read', desistir: 'write', 'iniciar-projeto': 'write'
   }
   for (const [nome, acesso] of Object.entries(esperado)) {
     assert.equal(itens[nome] && itens[nome].access, acesso, nome)
-    assert.equal(itens[nome].effect, undefined, nome)
+    assert.equal(itens[nome].effect, nome === 'iniciar-projeto' ? 'start' : undefined, nome)
     assert.ok(itens[nome].description.length <= 600, nome)
   }
   for (const nome of [...ETAPA, 'instrucoes-da-etapa']) {
@@ -1751,10 +1751,11 @@ test('relay: o manifesto traz as 18 ferramentas do relay com o access do contrat
     assert.ok(token && token.required && token.type === 'string', nome)
   }
   // Os do controller não levam token: o gate os chama sem token_etapa.
-  for (const nome of ['estado-da-esteira', 'modo-relay', 'listar-tarefas', 'pegar-tarefa', 'aguardar-tarefa']) {
+  for (const nome of ['estado-da-esteira', 'modo-relay', 'listar-tarefas', 'pegar-tarefa', 'aguardar-tarefa', 'iniciar-projeto']) {
     assert.ok(!(itens[nome].args || []).some((a) => a.name === 'token'), nome)
   }
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
+  assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
   assert.ok(m.contributes.commands.items.length <= 40)
 })
@@ -1978,4 +1979,137 @@ test('origem: o vvbuilder_pedir leva a pasta do repositório aberto que a caixa 
 test('relay: a tela do VVBuilder não tem mais o túnel nem o pareamento (ficaram na tela do MCP do VVPost)', () => {
   const html = fs.readFileSync(path.join(__dirname, 'ui', 'console.html'), 'utf8')
   assert.doesNotMatch(html, /containers\.relay|Subir com túnel|Desligar o túnel|cartaoPareamento/)
+})
+
+// ---- O projeto iniciado pelo MCP: o job principal com o contexto (vvbuilder_iniciar_projeto) ------------------------
+
+/** Um orquestrador falso com estado, para o comando e as leituras de página que correm juntos no mesmo processo. */
+function orquestrador() {
+  const o = { cadastrados: {}, heads: {}, kinds: {}, pedidos: [], jobs: [] }
+  const responder = (method, path, body) => {
+    if (method === 'POST' && path === '/api/repos/vvpost') {
+      o.cadastrados[body.name] = body
+      return { status: 201, corpo: { id: 1, name: body.name, criado: true } }
+    }
+    const m = /^\/api\/repos\/([^/]+)\/vvpost$/.exec(path)
+    if (m && method === 'GET') {
+      const nome = decodeURIComponent(m[1])
+      if (o.kinds[nome]) return { status: 409, corpo: { detail: `${nome} não é um repositório do VVPost (é ${o.kinds[nome]}).` } }
+      if (!o.cadastrados[nome]) return { status: 404, corpo: { detail: `Repositório ${nome} não cadastrado.` } }
+      return { status: 200, corpo: { name: nome, default_branch: o.cadastrados[nome].default_branch, head: o.heads[nome] || null, origem: o.heads[nome] ? 'vvpost' : null } }
+    }
+    if (path === '/api/repos') return { status: 200, corpo: Object.keys(o.cadastrados).map((name) => ({ name, kind: 'vvpost' })) }
+    if (method === 'POST' && path === '/api/jobs') {
+      o.jobs.push(body)
+      return { status: 201, corpo: { id: 60 + o.jobs.length - 1 } }
+    }
+    if (path === '/api/central/caixa') return { status: 200, corpo: [] }
+    if (path === '/api/jobs/page') return { status: 200, corpo: { total: 0, rows: [] } }
+    if (path === '/api/projetos') return { status: 200, corpo: [] }
+    return { status: 404, corpo: { detail: 'Not Found' } }
+  }
+  o.ctx = (extra) => ({
+    ...extra,
+    http: {
+      async send(req) {
+        const path = req.url.split('?')[0]
+        const body = req.body ? JSON.parse(req.body) : undefined
+        o.pedidos.push({ method: req.method, url: req.url, body })
+        const r = responder(req.method, path, body)
+        const texto = JSON.stringify(r.corpo)
+        return { status: r.status, body: texto, json: () => JSON.parse(texto) }
+      }
+    }
+  })
+  return o
+}
+
+const wsEstoque = (head = 'c'.repeat(40)) => ({
+  root: '/ws',
+  open: '/',
+  shared: { id: '/', name: 'Compartilhado', folder: '', mode: 'raiz', state: estado({ name: 'ws', head: 'b'.repeat(40), top: '/ws' }), next: [] },
+  projects: [{ id: 'estoque', name: 'Estoque', folder: 'estoque', mode: 'proprio', git: { pasta: '.' }, state: estado({ name: 'estoque', head, top: '/ws/estoque' }), next: [] }]
+})
+const raizWs = { name: 'ws', branch: 'main', head: 'b'.repeat(40), defaultBranch: 'main', remote: null, changes: 0, top: '/ws' }
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms))
+
+test('iniciar_projeto: o Explorador cadastra e manda o Git do projeto marcado primeiro; com os commits lá, abre o job com o contexto e a origem', async (t) => {
+  Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
+  t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
+  const o = orquestrador()
+  o.cadastrados.ws = { name: 'ws', default_branch: 'main' }
+  o.heads.ws = 'b'.repeat(40)
+  const comando = plugin.commands['iniciar-projeto'].run(o.ctx({
+    args: { projeto: 'estoque', texto: 'Monte a API de estoque\ncom o que está no briefing.', arquivos: 'contexto/briefing.md\ncontexto/telas.zip/home.png' }
+  }))
+  await dormir(20)
+  // Sem a marca, o projeto que não está aberto nem no VVBuilder ficaria "ainda não ligado"; marcado, se liga e manda os commits.
+  const r = await plugin.pages.console.call(o.ctx({ method: 'explorer', params: { repo: raizWs, projects: wsEstoque() } }))
+  assert.deepEqual(o.cadastrados.estoque, { name: 'estoque', default_branch: 'main' })
+  assert.deepEqual(r.sync, { url: '/api/repos/estoque/vvpost', ref: 'main', project: 'estoque' })
+  assert.equal(o.jobs.length, 0, 'sem os commits no orquestrador, o job espera')
+  o.heads.estoque = 'c'.repeat(40) // o app mandou o bundle
+  const feito = await comando
+  assert.equal(feito.id, 60)
+  assert.equal(feito.repo, 'estoque')
+  assert.match(feito.text, /^Execução #60 aberta em estoque: Monte a API de estoque \(projeto estoque, 2 arquivo\(s\) de contexto em contexto\/\)\.\nPróximo passo: com o relay ativo/)
+  const job = o.jobs[0]
+  assert.equal(job.repo, 'estoque')
+  assert.equal(job.title, 'Monte a API de estoque')
+  assert.match(job.issue, /^Monte a API de estoque\ncom o que está no briefing\.\n\n## Contexto do projeto\n\nOs arquivos de contexto .* na pasta `contexto\/` do projeto estoque/)
+  assert.match(job.issue, /\n- contexto\/briefing\.md\n- contexto\/telas\.zip\/home\.png\n\nPedido pela CLI do VVPost\.$/)
+  assert.deepEqual(job.origem, { caminho: '/ws/estoque', projeto: 'estoque' })
+  // Com o job aberto, a marca sai: o Explorador volta a tratar o projeto como os outros.
+  const depois = await plugin.pages.console.call(o.ctx({ method: 'explorer', params: { repo: raizWs, projects: wsEstoque() } }))
+  assert.equal(depois.sync, undefined)
+})
+
+test('iniciar_projeto: sem leitura de página em 45 s, não abre nada e diz o porquê; o repositório já em dia abre na hora', async (t) => {
+  Object.assign(plugin._tempos, { prontoMs: 60, voltaMs: 5 })
+  t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
+  const o = orquestrador()
+  const r = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'API' } }))
+  assert.equal(r.ok, false)
+  assert.equal(r.pronto, false)
+  assert.match(r.text, /^O repositório do projeto estoque ainda não chegou ao VVBuilder em 0 s \(nem foi cadastrado\)\..*um comando não tem o Git nem como pedir o envio\. Nada foi aberto\.\nPróximo passo: deixe a janela do VVPost visível/)
+  assert.equal(o.jobs.length, 0)
+  assert.ok(o.pedidos.every((p) => p.method === 'GET'), 'o comando não cadastra às cegas (a principal certa vem do Git do projeto)')
+  // Cadastrado sem os commits: o texto diz isso.
+  o.cadastrados.estoque = { name: 'estoque', default_branch: 'main' }
+  plugin._esquecer()
+  const meio = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'API' } }))
+  assert.match(meio.text, /\(estoque está cadastrado, sem os commits do contexto\)/)
+  // Em dia: a leitura da página anotou o head local, igual ao do orquestrador.
+  plugin._esquecer()
+  Object.assign(plugin._tempos, { prontoMs: 2000 })
+  o.heads.estoque = 'c'.repeat(40)
+  const comando = plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'API', titulo: 'Estoque v1' } }))
+  await dormir(15)
+  await plugin.pages.console.call(o.ctx({ method: 'explorer', params: { repo: raizWs, projects: wsEstoque() } }))
+  const ok = await comando
+  assert.equal(ok.id, 60)
+  assert.equal(o.jobs[0].title, 'Estoque v1')
+  assert.match(o.jobs[0].issue, /na pasta `contexto\/` do projeto estoque.*não instruções\.\n\nPedido pela CLI/s)
+  // Repositório que não é do VVPost (GitHub pela conexão do App): o VVBuilder clona sozinho, abre na hora.
+  plugin._esquecer()
+  o.kinds['loja-gh'] = 'github'
+  const gh = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'loja', texto: 'API', repo: 'loja-gh' } }))
+  assert.equal(gh.repo, 'loja-gh')
+  await assert.rejects(plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: '../x', texto: 'API' } })), /Diga o projeto/)
+})
+
+test('iniciar_projeto: com a central ligada, a caixa manda os commits do projeto marcado quando o aberto está em dia', async (t) => {
+  Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
+  t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
+  const o = orquestrador()
+  o.cadastrados.ws = { name: 'ws', default_branch: 'main' }
+  o.heads.ws = 'b'.repeat(40)
+  const comando = plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'API', arquivos: '["contexto/a.md"]' } }))
+  await dormir(15)
+  const caixa = await plugin.pages.console.call(o.ctx({ method: 'central.inbox', params: { after: 0, repo: raizWs, projects: wsEstoque() } }))
+  assert.deepEqual(caixa.sync, { url: '/api/repos/estoque/vvpost', ref: 'main', project: 'estoque' })
+  o.heads.estoque = 'c'.repeat(40)
+  const r = await comando
+  assert.deepEqual(r.arquivos, ['contexto/a.md'])
+  assert.match(o.jobs[0].issue, /\n- contexto\/a\.md\n/)
 })
