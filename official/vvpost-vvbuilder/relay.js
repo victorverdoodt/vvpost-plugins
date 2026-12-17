@@ -76,6 +76,27 @@ function rumoDaEtapa(acoes, formato) {
   ].filter(Boolean).join('; ')
 }
 
+/** Um texto não vazio do orquestrador, como veio; outra coisa (ausente, vazio, não texto) vira null. */
+const textoDe = (v) => (typeof v === 'string' && v.trim() ? v : null)
+
+/**
+ * O resumo da execução (CONTRATO-2 §4): o orquestrador preenche resumo_md (a tabela da etapa, em markdown) e
+ * modelo_resposta (como responder à pessoa). Os dois vão no objeto, como vieram; o resumo vai também no texto, antes
+ * do "Próximo passo:", para o chat mostrar como está. Sem os campos (orquestrador de antes), a saída fica como era.
+ */
+function comResumo(saida, dados) {
+  const md = textoDe(dados && dados.resumo_md)
+  const modelo = textoDe(dados && dados.modelo_resposta)
+  if (!md && !modelo) return saida
+  let text = saida.text
+  if (md) {
+    const bloco = '\n\nResumo da execução (mostre como está):\n' + md.replace(/\s+$/, '')
+    const i = text.lastIndexOf('\nPróximo passo:')
+    text = i >= 0 ? text.slice(0, i) + bloco + '\n' + text.slice(i) : text + bloco
+  }
+  return { ...saida, text, ...(md && { resumo_md: md }), ...(modelo && { modelo_resposta: modelo }) }
+}
+
 /** O corpo de erro do orquestrador: {erro, codigo} no topo ou dentro do detail do FastAPI. */
 const corpoDe = (dados) => (dados && dados.detail && typeof dados.detail === 'object' && !Array.isArray(dados.detail) ? dados.detail : dados)
 
@@ -164,7 +185,8 @@ module.exports = function relay({ erroHttp }) {
       const { status, dados } = await pedir(ctx, 'GET', url, undefined, [403, 404])
       if (status === 403) return { recusa: recusa(dados) }
       if (status === 404) return null
-      atual = { ...dados, acao_id: dados.acao_id || atual.acao_id }
+      // Uma leitura sem resumo_md não apaga o que a anterior trouxe.
+      atual = { ...dados, acao_id: dados.acao_id || atual.acao_id, ...(textoDe(dados.resumo_md) === null && textoDe(atual.resumo_md) && { resumo_md: atual.resumo_md }) }
     }
     return atual
   }
@@ -190,14 +212,14 @@ module.exports = function relay({ erroHttp }) {
     if (status === 404 || status === 409) return semPasso(fora(dados, 'Nenhum passo em andamento.'))
     const r = await esperarAcao(ctx, token, dados, inicio)
     if (r && r.recusa) return r.recusa
-    if (!r) return { text: 'Essa ação não existe ou o resultado já foi entregue.' + proximo(`siga o pedido do passo; termine com ${T('entregar')}(token, resumo).`) }
-    if (!r.pronta) return aindaRodando(r.acao_id)
+    if (!r) return comResumo({ text: 'Essa ação não existe ou o resultado já foi entregue.' + proximo(`siga o pedido do passo; termine com ${T('entregar')}(token, resumo).`) }, dados)
+    if (!r.pronta) return comResumo(aindaRodando(r.acao_id), r)
     const falhou = r.ok === false
-    return {
+    return comResumo({
       text: saidaDe(r) + proximo(falhou ? `veja o erro acima, corrija o pedido da ação e tente de novo. ${DADOS}` : seguinte),
       acao_id: r.acao_id,
       ok: !falhou
-    }
+    }, r)
   }
 
   /** Espera o próximo passo entrar na fila, até o orçamento: o texto diz qual pegar, ou que a esteira terminou. */
@@ -317,7 +339,7 @@ module.exports = function relay({ erroHttp }) {
         const parteQuer = Math.max(Math.trunc(Number(ctx.args.parte) || 1), 1)
         // A parte 2 em diante sai do pedido guardado: pegar de novo pode trocar o token (o orquestrador guarda só o hash).
         const guardado = tarefa && parteQuer > 1 ? guardados.get(tarefa) : null
-        if (guardado && guardado.ate > Date.now()) return parteDoPedido({ id: tarefa, ...guardado.dados }, guardado.pedido, parteQuer, null)
+        if (guardado && guardado.ate > Date.now()) return comResumo(parteDoPedido({ id: tarefa, ...guardado.dados }, guardado.pedido, parteQuer, null), guardado.dados)
         const { status, dados } = await pedir(ctx, 'POST', '/api/relay/pegar', tarefa ? { tarefa_id: tarefa } : {}, [404, 409])
         if (status >= 400 || !dados || !dados.id) {
           return {
@@ -329,14 +351,14 @@ module.exports = function relay({ erroHttp }) {
         const pedido = String(dados.prompt || '')
         const etapa = {
           repo: dados.repo, job_id: dados.job_id, passo: dados.passo, papel: dados.papel, instrucoes_papel: dados.instrucoes_papel,
-          acoes: dados.acoes, formato_entrega: dados.formato_entrega, mcps: dados.mcps
+          acoes: dados.acoes, formato_entrega: dados.formato_entrega, mcps: dados.mcps, modelo_resposta: dados.modelo_resposta
         }
         if (pedido.length > PEDIDO_PARTE) {
           // Guarda só o pedido e o papel (nunca o token): o chat já tem o token na resposta da parte 1.
           guardados.set(dados.id, { pedido, dados: etapa, ate: Date.now() + PEDIDO_VALE_MS })
           while (guardados.size > PEDIDOS_GUARDADOS) guardados.delete(guardados.keys().next().value)
         }
-        return parteDoPedido({ id: dados.id, ...etapa }, pedido, parteQuer, dados.token ? String(dados.token) : null)
+        return comResumo(parteDoPedido({ id: dados.id, ...etapa }, pedido, parteQuer, dados.token ? String(dados.token) : null), dados)
       }
     },
 
@@ -348,7 +370,7 @@ module.exports = function relay({ erroHttp }) {
         if (status === 403) return recusa(dados)
         if (status === 404 || !dados) return semPasso(fora(dados, 'O orquestrador não tem a etapa (VVBuilder sem o token da etapa?).'))
         const acoes = acoesDaEtapa(dados.acoes)
-        return {
+        return comResumo({
           text: textoDaEtapa(dados, token) + proximo(`faça o papel com as ações da etapa: ${rumoDaEtapa(dados.acoes, dados.formato_entrega)}. ` +
             `Não peça confirmação à pessoa dentro do ciclo. ${DADOS}`),
           tarefa_id: dados.tarefa_id,
@@ -362,7 +384,7 @@ module.exports = function relay({ erroHttp }) {
           ...(dados.estado && { estado: dados.estado }),
           acoes_da_etapa: acoes,
           token_etapa: token
-        }
+        }, dados)
       }
     },
 
@@ -454,15 +476,15 @@ module.exports = function relay({ erroHttp }) {
         const r = await esperarAcao(ctx, token, { acao_id: id, pronta: false }, Date.now())
         if (r && r.recusa) return r.recusa
         if (!r) return { text: 'Essa ação não existe ou o resultado já foi entregue.' + proximo(`siga o pedido do passo; termine com ${T('entregar')}(token, resumo).`) }
-        if (!r.pronta) return { ...aindaRodando(id), text: 'Ainda rodando.' + proximo(`chame ${T('aguardar-resultado')}(acao_id='${id}', token) de novo.`) }
+        if (!r.pronta) return comResumo({ ...aindaRodando(id), text: 'Ainda rodando.' + proximo(`chame ${T('aguardar-resultado')}(acao_id='${id}', token) de novo.`) }, r)
         // A entrega que demorou: o passo acabou, e a esteira segue para o próximo.
         const entregue = r.ok !== false && String(r.saida || '') === 'entregue'
-        return {
+        return comResumo({
           text: saidaDe(r) + proximo(entregue ? `o token desta etapa deixou de valer; chame ${T('aguardar-tarefa')} para seguir com o próximo passo da esteira.`
             : r.ok === false ? 'veja o erro acima, corrija e tente de novo.' : `siga o pedido do passo; termine com ${T('entregar')}(token, resumo).`),
           acao_id: id,
           ok: r.ok !== false
-        }
+        }, r)
       }
     },
 
@@ -481,17 +503,19 @@ module.exports = function relay({ erroHttp }) {
         if (status === 404 || status === 409) return semPasso(fora(dados, 'Nenhum passo em andamento para entregar.'))
         const r = await esperarAcao(ctx, token, dados, inicio)
         if (r && r.recusa) return r.recusa
+        // O resumo da entrega: o da última leitura da ação, ou o do POST se a ação sumiu no meio.
+        const ultima = r || dados
         if (r && !r.pronta) {
-          return {
+          return comResumo({
             text: `A entrega ${r.acao_id} ainda está sendo registrada no sandbox.` +
               proximo(`chame ${T('aguardar-resultado')}(acao_id='${r.acao_id}', token) e depois ${T('aguardar-tarefa')}.`),
             acao_id: r.acao_id,
             pronta: false
-          }
+          }, ultima)
         }
-        if (r && r.ok === false) return { text: saidaDe(r) + proximo('veja o erro acima, corrija e entregue de novo.'), ok: false }
+        if (r && r.ok === false) return comResumo({ text: saidaDe(r) + proximo('veja o erro acima, corrija e entregue de novo.'), ok: false }, ultima)
         const seguinte = await proximaTarefa(ctx, inicio, tarefa || (dados && dados.tarefa_id) || '', false)
-        return { ...seguinte, text: 'Entregue; o token desta etapa deixou de valer. ' + seguinte.text, entregue: true }
+        return comResumo({ ...seguinte, text: 'Entregue; o token desta etapa deixou de valer. ' + seguinte.text, entregue: true }, ultima)
       }
     },
 

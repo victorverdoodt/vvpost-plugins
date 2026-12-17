@@ -1931,6 +1931,83 @@ test('relay: entregar leva o token e o resultado em JSON, espera o próximo pass
   assert.deepEqual(desistiu.pedidos[0].body, { token: 'tk', motivo: 'O pedido contradiz o contrato.' })
 })
 
+const RESUMO = '**Operador:** relay · Coder · **Etapa:** code · **Job:** #7 (loja)\n\n| # | Ação | Alvo | Resultado | Tempo |\n| --- | --- | --- | --- | --- |\n| 1 | ler | app.py | ✅ | 1 s |\n'
+const MODELO = 'Ao falar com a pessoa durante esta etapa, mostre o bloco resumo_md da última resposta como está.'
+const comBloco = (antes, md = RESUMO) => antes + '\n\nResumo da execução (mostre como está):\n' + md.replace(/\s+$/, '') + '\n\nPróximo passo: '
+
+test('relay: as ações da etapa repassam o resumo_md do orquestrador no objeto e, no texto, antes do próximo passo', async () => {
+  const c = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a1', pronta: true, ok: true, saida: '1: oi', resumo_md: RESUMO } }, { caminho: 'app.py', token: 'tk' })
+  const r = await rodar('ler-arquivo', c)
+  assert.equal(r.resumo_md, RESUMO)
+  assert.ok(r.text.startsWith(comBloco('1: oi')), r.text)
+  assert.equal(r.text.match(/Próximo passo:/g).length, 1)
+  assert.equal(r.modelo_resposta, undefined)
+  // A ação que demora: vale o resumo da última leitura (com a ação pronta); uma leitura sem ele não apaga o anterior.
+  const demora = relayCtx({
+    'POST /api/relay/acoes': { acao_id: 'a2', pronta: false, resumo_md: 'R0' },
+    'GET /api/relay/acoes/a2': (url, n) => (n < 2 ? { acao_id: 'a2', pronta: false } : { acao_id: 'a2', pronta: true, ok: true, saida: 'ok', resumo_md: 'R2' })
+  }, { comando: 'npm test', token: 'tk' })
+  const d = await rodar('rodar-comando', demora)
+  assert.equal(d.resumo_md, 'R2')
+  assert.ok(d.text.startsWith(comBloco('ok', 'R2')))
+  const parada = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a3', pronta: false, resumo_md: 'R0' }, 'GET /api/relay/acoes/a3': { acao_id: 'a3', pronta: false } }, { caminho: '.', token: 'tk' })
+  // Ainda rodando quando a espera do comando acaba: o resumo com a ação ⏳ que o servidor mandou.
+  const p = await rodar('listar-arquivos', parada)
+  assert.equal(p.pronta, false)
+  assert.equal(p.resumo_md, 'R0')
+  assert.ok(p.text.startsWith(comBloco('A ação a3 ainda está rodando no sandbox.', 'R0')))
+  // aguardar_resultado lê GET /api/relay/acoes/{id}.
+  const ag = await rodar('aguardar-resultado', relayCtx({ 'GET /api/relay/acoes/a9': { acao_id: 'a9', pronta: true, ok: false, saida: 'exit 1', resumo_md: 'R9' } }, { 'acao-id': 'a9', token: 'tk' }))
+  assert.equal(ag.resumo_md, 'R9')
+  assert.ok(ag.text.startsWith(comBloco('FALHOU: exit 1', 'R9')))
+  // Orquestrador de antes (sem os campos), ou campo vazio: a saída fica como era.
+  for (const extra of [{}, { resumo_md: '' }, { resumo_md: '   ' }, { resumo_md: 3 }]) {
+    const velho = await rodar('ler-arquivo', relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a1', pronta: true, ok: true, saida: '1: oi', ...extra } }, { caminho: 'app.py', token: 'tk' }))
+    assert.match(velho.text, /^1: oi\nPróximo passo: /)
+    assert.doesNotMatch(velho.text, /Resumo da execução/)
+    assert.equal('resumo_md' in velho, false)
+    assert.equal('modelo_resposta' in velho, false)
+  }
+})
+
+test('relay: entregar põe o resumo da entrega antes do próximo passo; pegar e instrucoes_da_etapa repassam modelo_resposta', async () => {
+  const c = relayCtx({
+    'POST /api/relay/entregar': { acao_id: 'e1', pronta: true, ok: true, saida: 'entregue', resumo_md: RESUMO },
+    'GET /api/relay/proxima': { tarefa_id: 's2', repo: 'loja' }
+  }, { resumo: 'Feito.', token: 'tk' })
+  const r = await rodar('entregar', c)
+  assert.equal(r.resumo_md, RESUMO)
+  assert.equal(r.entregue, true)
+  assert.ok(r.text.startsWith(comBloco('Entregue; o token desta etapa deixou de valer. A esteira abriu o próximo passo: tarefa s2 (repositório loja).')), r.text)
+  assert.match(r.text, /\n\nPróximo passo: NÃO pare /)
+  const velho = await rodar('entregar', relayCtx({ 'POST /api/relay/entregar': { acao_id: 'e1', pronta: true, ok: true, saida: 'entregue' }, 'GET /api/relay/proxima': { tarefa_id: 's2' } }, { resumo: 'Feito.', token: 'tk' }))
+  assert.match(velho.text, /^Entregue; .*\.\nPróximo passo: NÃO pare /)
+  assert.equal('resumo_md' in velho, false)
+
+  // pegar: modelo_resposta no objeto (o texto não muda sem resumo_md); a parte 2, do pedido guardado, também o traz.
+  const prompt = 'x'.repeat(50000) + 'FIM'
+  const pg = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { id: 'm1', prompt, token: 'tm', modelo_resposta: MODELO, ...etapaCode } }))
+  assert.equal(pg.modelo_resposta, MODELO)
+  assert.equal('resumo_md' in pg, false)
+  assert.doesNotMatch(pg.text, /Resumo da execução/)
+  const p2 = await rodar('pegar-tarefa', relayCtx({}, { 'tarefa-id': 'm1', parte: 2 }))
+  assert.equal(p2.parte, 2)
+  assert.equal(p2.modelo_resposta, MODELO)
+  const pgVelho = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { id: 'm2', prompt: 'p', token: 'tv', ...etapaCode } }))
+  assert.equal('modelo_resposta' in pgVelho, false)
+
+  // instrucoes_da_etapa: os dois; o resumo antes do próximo passo.
+  const et = await rodar('instrucoes-da-etapa', relayCtx({ 'GET /api/relay/etapa': { tarefa_id: 's1', job_id: 7, repo: 'loja', passo: 'code', ...etapaCode, resumo_md: RESUMO, modelo_resposta: MODELO } }, { token: 'tk' }))
+  assert.equal(et.resumo_md, RESUMO)
+  assert.equal(et.modelo_resposta, MODELO)
+  assert.ok(et.text.includes('\n\nResumo da execução (mostre como está):\n' + RESUMO.trimEnd() + '\n\nPróximo passo: faça o papel'), et.text)
+  assert.ok(et.text.indexOf('Token da etapa: tk.') < et.text.indexOf('Resumo da execução'))
+  const etVelho = await rodar('instrucoes-da-etapa', relayCtx({ 'GET /api/relay/etapa': { tarefa_id: 's1', ...etapaCode } }, { token: 'tk' }))
+  assert.doesNotMatch(etVelho.text, /Resumo da execução/)
+  assert.match(etVelho.text, /\.\nPróximo passo: faça o papel/)
+  assert.equal('modelo_resposta' in etVelho, false)
+})
+
 // ---- A origem do job: a entrega volta ao repositório de onde o pedido saiu -------------------------------------------
 
 const wsLoja = {
