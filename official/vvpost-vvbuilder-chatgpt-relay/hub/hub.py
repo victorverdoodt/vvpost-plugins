@@ -4,7 +4,8 @@ Dois lados, no mesmo servidor:
 
 - /relay/* (só na rede interna do Docker, sem token): o relay de cada passo (kits/cli-chatgpt-relay do VVBuilder)
   publica o passo, busca a próxima ação e devolve o resultado.
-- /mcp (o que o proxy expõe pelo túnel, com o bearer do proxy): as ferramentas do ChatGPT. Cada resposta diz o próximo
+- /mcp (com "Authorization: Bearer <RELAY_MCP_TOKEN>"), e na porta pública (RELAY_PUBLIC_PORT, a que o túnel expõe)
+  também /<RELAY_MCP_TOKEN>/mcp, para o conector do ChatGPT "sem autenticação": as ferramentas do ChatGPT. Cada resposta diz o próximo
   passo, para o ChatGPT emendar as chamadas sem a pessoa precisar guiar cada uma.
 
 Estado só em memória: reiniciar o hub esquece as tarefas (o relay republica a dele na próxima volta).
@@ -306,6 +307,12 @@ async def relay_resultado(req: Request) -> Response:
     return JSONResponse({"ok": True})
 
 
+PORTA_INTERNA = int(os.environ.get("RELAY_PORT") or "8080")
+# A porta que o túnel expõe (o VVPost publica só esta na máquina): só o MCP, nunca o /relay/*. O ChatGPT entra por
+# /<RELAY_MCP_TOKEN>/mcp (conector "sem autenticação", o token no caminho) ou por /mcp com "Authorization: Bearer".
+PORTA_PUBLICA = int(os.environ.get("RELAY_PUBLIC_PORT") or "0") or None
+
+
 def construir():
     from starlette.routing import Route
     app = mcp.streamable_http_app()
@@ -315,9 +322,31 @@ def construir():
         Route("/relay/tarefas/{tid}/resultado", relay_resultado, methods=["POST"]),
     ]
     esperado = ("Bearer " + TOKEN).encode()
+    prefixo = "/" + TOKEN
 
     async def portao(scope, receive, send):
-        if scope["type"] == "http" and not scope["path"].startswith("/relay/"):
+        if scope["type"] != "http":
+            await app(scope, receive, send)
+            return
+        caminho = scope["path"]
+        publica = PORTA_PUBLICA is not None and (scope.get("server") or (None, None))[1] == PORTA_PUBLICA
+        if publica:
+            if caminho.startswith(prefixo + "/") and secrets.compare_digest(caminho[: len(prefixo)].encode(), prefixo.encode()):
+                resto = caminho[len(prefixo):]
+                if resto == "/mcp" or resto.startswith("/mcp/"):
+                    scope = {**scope, "path": resto, "raw_path": resto.encode()}
+                    await app(scope, receive, send)
+                    return
+            elif caminho == "/mcp" or caminho.startswith("/mcp/"):
+                headers = dict(scope.get("headers") or [])
+                if secrets.compare_digest(headers.get(b"authorization", b""), esperado):
+                    await app(scope, receive, send)
+                    return
+                await Response(status_code=401)(scope, receive, send)
+                return
+            await Response(status_code=404)(scope, receive, send)
+            return
+        if not caminho.startswith("/relay/"):
             headers = dict(scope.get("headers") or [])
             if not secrets.compare_digest(headers.get(b"authorization", b""), esperado):
                 await Response(status_code=401)(scope, receive, send)
@@ -327,6 +356,17 @@ def construir():
     return portao
 
 
+def _soquete(porta: int):
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("0.0.0.0", porta))
+    return s
+
+
 if __name__ == "__main__":
-    uvicorn.run(construir(), host="0.0.0.0", port=int(os.environ.get("RELAY_PORT") or "8080"),
-                proxy_headers=False, limit_concurrency=64)
+    # Um servidor só, nas duas portas: o MCP e a fila em memória são os mesmos, e o portão olha a porta de cada pedido.
+    portas = [PORTA_INTERNA] + ([PORTA_PUBLICA] if PORTA_PUBLICA and PORTA_PUBLICA != PORTA_INTERNA else [])
+    # Sem log de acesso: o caminho do pedido público leva o token.
+    config = uvicorn.Config(construir(), proxy_headers=False, limit_concurrency=64, access_log=False)
+    asyncio.run(uvicorn.Server(config).serve(sockets=[_soquete(p) for p in portas]))

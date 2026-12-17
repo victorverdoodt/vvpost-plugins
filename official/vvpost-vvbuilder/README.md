@@ -18,6 +18,10 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
   sua conversa no ChatGPT). Cada uma traz o kit dela (`contributes.kits`): aparece já marcada em **CLIs de
   agente**, na Instalação, e entra no worker na próxima subida; as formas de entrar dela ficam em Contas e regras. Uma
   CLI de terceiro é um plugin igual, com o `kit.json` dela.
+- **ChatGPT pelo túnel** (VVPost com `vvpost.containers.relay`, o mesmo que abrir o VVPost com `--gpt-relay`): no alto
+  da Instalação, **Subir com túnel** sobe a pilha com o kit do relay, o hub do relay e um túnel público, e mostra o
+  **Endereço do conector** e a **Senha do chat**, cada um com **Copiar**. **Desligar o túnel** fecha o túnel e remove o
+  hub. Os detalhes estão no README do plugin `vvpost-vvbuilder-chatgpt-relay`.
 - O VVPost acha o runtime pela API do Docker: Docker Desktop, Docker Engine, Rancher Desktop no modo dockerd (moby),
   Colima, OrbStack ou o `DOCKER_HOST`. Rancher Desktop no modo containerd, ou o app instalado e parado, aparece com o
   que fazer e **Verificar de novo**. Sem nenhum runtime, a aba mostra o Rancher Desktop (gratuito, inclusive para
