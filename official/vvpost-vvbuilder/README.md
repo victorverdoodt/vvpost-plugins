@@ -169,6 +169,16 @@ que separa, e o executor nunca usa uma ação sem o token da etapa.
 | `desistir <motivo>` | Abandona a etapa (a esteira registra como recusa do agente) | escrita |
 | `iniciar-projeto <projeto> --texto [--titulo] [--arquivos] [--pasta] [--repo]` | Abre o job principal de um projeto iniciado pelo VVPost, com os arquivos de contexto | escrita |
 
+**Ferramentas de plugin no worker.** Um plugin de ferramenta (`vvpost-ferramenta-blender`, `-openscad`, `-openfoam`...)
+põe um kit na imagem do worker. Com `plugin:<id>/*` (ou `plugin:<id>/<executável>`) no `permitir` da etapa em
+`desenvolver.ferramentas`, a etapa lista essas ferramentas e o chat as chama com `chamar-ferramenta-do-passo --servidor kit
+--ferramenta executar --argumentos-json '{"ferramenta": "vv-blender", "argumentos": ["render", "cena.blend", "--saida",
+"vista.png"]}'`. O orquestrador e o worker conferem a regra do plugin; o `bloquear` vence. O que a ferramenta grava fica no
+repositório do job e vai na entrega. `ler-arquivo` de uma imagem (png, jpg, webp, gif, até 1 MB) devolve a imagem em
+`imagens`, que o VVPost (0.5.45-beta ou mais novo) entrega ao chat como imagem; de um `.glb` ou `.fbx`, o tamanho e o
+sha256. O `rodar-comando` é um shell: com ele liberado, o chat chama o executável direto, sem a regra do plugin, então
+bloqueie `relay:rodar` quando a regra do kit precisa valer.
+
 As ações da etapa (de `listar-arquivos` a `desistir`) exigem `--token` (no MCP, `token`); `--tarefa-id` é opcional e,
 se vier, tem que ser o do token. As leituras da fila não passam pelo cache de 5 s das outras telas.
 
@@ -370,4 +380,4 @@ entrega terminada fica guardado por 5 min e o cadastro do repositório por 10 mi
 esquece o que estava guardado, para a tela seguinte já mostrar o estado novo. As permissões
 do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu, status e Histórico.
 
-Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer a branch e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`).
+Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer a branch e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`; as ferramentas de plugin no relay, da 0.40.0, precisam do VVBuilder com os kits na etapa).

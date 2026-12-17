@@ -1,7 +1,8 @@
 {
   "id": "re",
+  "plugin": "vvpost-ferramenta-re",
   "nome": "Engenharia reversa (Ghidra e oráculo)",
-  "versao": "0.1.0",
+  "versao": "0.1.1",
   "descricao": "Ghidra 12.1 headless com o JDK 21 e o oráculo de projeto: o serviço por projeto com o Ghidra já analisado e o C gerado da recompilação, consultado pelo MCP oraculo.",
   "extensao": {
     "python": "python",

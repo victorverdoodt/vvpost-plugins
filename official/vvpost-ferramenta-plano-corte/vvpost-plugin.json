@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-plano-corte",
   "name": "Ferramenta Plano de corte",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Planos de corte em escala 1:1 sem tela no worker do VVBuilder, com o vv-corte: peças 2D (contorno, furos, vincos e decoração) de um JSON ou de um DXF (o do OpenSCAD incluído), medidas de área e de corte, encaixe das peças nas chapas e, por chapa, DXF e SVG em camadas para a máquina e PDF vetorial 1:1 numa folha do tamanho da chapa ou em folhas A4 com marcas de emenda e régua de conferência, tudo em JSON. Não sabe de domínio: os kits (aeromodelos de foam, maquetes, caixas, moldes) o usam pela regra deles e trazem as próprias chapas.",
   "author": "VVPost",
   "main": "index.js",

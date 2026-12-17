@@ -1,7 +1,8 @@
 {
   "id": "aero",
+  "plugin": "vvpost-ferramenta-aero",
   "nome": "Aero (AeroSandbox + NeuralFoil)",
-  "versao": "0.1.0",
+  "versao": "0.1.1",
   "descricao": "AeroSandbox 4.2 e NeuralFoil 0.3 sem tela, com o vv-aero: polar de perfil, polar e estabilidade do avião (AeroBuildup e VLM), STL do avião para o CFD e ponto de operação de motor e hélice, tudo em JSON.",
   "ferramentas": {
     "vv-aero perfil": "polar de um perfil pelo NeuralFoil: vv-aero perfil naca2412 --re 2e5[,4e5] [--alfas -4:16:1] [--ncrit 9] [--saida pasta]; Cl_max, Cl_alfa, alfa de Cl zero, Cd_min, melhor Cl/Cd e a confiança",

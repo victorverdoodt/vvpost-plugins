@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-remotion",
   "name": "Ferramenta Remotion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Remotion (vídeo em React) sem rede no worker do VVBuilder, com o Chromium da imagem e fontes livres (Inter, Noto, DejaVu) só para o render. Não sabe de domínio: os kits o usam pela regra deles.",
   "author": "VVPost",
   "main": "index.js",

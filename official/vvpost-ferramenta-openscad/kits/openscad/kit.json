@@ -1,7 +1,8 @@
 {
   "id": "openscad",
+  "plugin": "vvpost-ferramenta-openscad",
   "nome": "OpenSCAD",
-  "versao": "0.1.0",
+  "versao": "0.1.1",
   "descricao": "OpenSCAD sem tela, com o vv-scad: parâmetros, partes e âncoras em JSON, uma malha por parte, conferência da malha e vista em PNG.",
   "ferramentas": {
     "openscad": "o modelo paramétrico: openscad -o saida.stl -D 'nome=\"valor\"' modelo.scad (prefira o vv-scad, que dá JSON)",
