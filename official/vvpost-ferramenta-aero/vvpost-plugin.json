@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-aero",
   "name": "Ferramenta Aero (AeroSandbox + NeuralFoil)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "AeroSandbox 4.2 e NeuralFoil 0.3 sem tela no worker do VVBuilder, com o vv-aero: polar de perfil pelo NeuralFoil, polar e estabilidade do avião pelo AeroBuildup e pelo VLM (ponto neutro, margem estática, equilíbrio, velocidades), STL fechado do avião para o vv-foam e ponto de operação de motor e hélice pelo Ct e Cp, tudo em JSON. Não sabe de domínio: os kits (aeromodelos, drones, planadores) o usam pela regra deles e trazem os próprios modelos de avião e perfis.",
   "author": "VVPost",
   "main": "index.js",

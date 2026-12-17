@@ -1,7 +1,8 @@
 {
   "id": "plano-corte",
+  "plugin": "vvpost-ferramenta-plano-corte",
   "nome": "Plano de corte",
-  "versao": "0.1.0",
+  "versao": "0.1.1",
   "descricao": "Planos de corte em escala 1:1 sem tela, com o vv-corte: peças 2D (contorno, furos, vincos e decoração) de um JSON ou de um DXF, encaixe nas chapas e, por chapa, DXF e SVG em camadas para a máquina e PDF vetorial 1:1 numa folha do tamanho da chapa ou em folhas A4 com marcas de emenda, tudo em JSON.",
   "ferramentas": {
     "vv-corte importar": "peças de um DXF (LINE soltas como as do OpenSCAD, polilinhas, arcos, círculos, splines): vv-corte importar projecao.dxf --saida pecas.json [--escala 1] [--camada-vinco VINCO]; contorno fechado vira peça, contorno dentro dela vira furo, o texto dentro dá o nome",

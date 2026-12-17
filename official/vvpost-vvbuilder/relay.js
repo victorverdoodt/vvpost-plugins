@@ -53,6 +53,32 @@ const MODOS = ['auto', 'ligado', 'desligado']
 const erro = (message, code = 'BAD_PARAMS') => Object.assign(new Error(message), { code })
 const proximo = (texto) => '\nPróximo passo: ' + texto
 
+/**
+ * A imagem que o ler do cli-relay (0.5.0) devolve: a linha "imagem: ..." e, depois da marca, data:<mime>;base64,<dados>.
+ * Sai do texto (o chat não precisa do base64 como texto) e vai em imagens [{mimeType, data}], que o VVPost entrega ao
+ * chat como imagem. Só os tipos de imagem do kit e até IMAGEM_MAX caracteres de base64; o resto fica como texto.
+ */
+const MARCA_IMAGEM = '[vvrelay:imagem]'
+const IMAGEM_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+const IMAGEM_MAX = 1_400_000
+function semImagem(saida) {
+  const i = saida.indexOf(MARCA_IMAGEM)
+  if (i < 0) return { saida, imagens: [] }
+  const m = /^data:([a-z/]+);base64,([A-Za-z0-9+/=]+)\s*$/.exec(saida.slice(i + MARCA_IMAGEM.length))
+  if (!m || !IMAGEM_MIME.includes(m[1]) || m[2].length > IMAGEM_MAX) return { saida, imagens: [] }
+  return { saida: saida.slice(0, i).replace(/\s+$/, '') + ' (a imagem vai junto, para você ver)', imagens: [{ mimeType: m[1], data: m[2] }] }
+}
+
+/** As ferramentas de kit que a etapa libera (acoes.ferramentas_do_passo.kits: o Blender, o OpenSCAD...). */
+const kitsDe = (acoes) => {
+  const k = acoes && acoes.ferramentas_do_passo && acoes.ferramentas_do_passo.kits
+  return Array.isArray(k) ? k.filter((x) => x && typeof x.ferramenta === 'string').slice(0, 50) : []
+}
+/** Como chamar uma ferramenta de kit: o servidor kit do passo, com a ferramenta e os argumentos dela. */
+const comoKit = (nome) => `${T('chamar-ferramenta-do-passo')}(servidor='kit', ferramenta='executar', ` +
+  `argumentos_json='{"ferramenta": "${nome}", "argumentos": [...]}'); o que ela grava fica no repositório do job e vai na entrega; ` +
+  `veja uma imagem com ${T('ler-arquivo')}`
+
 /** Os tipos que a etapa pode usar; sem acoes.relay (orquestrador de antes do token), todos. */
 const tiposDe = (acoes) => (acoes && Array.isArray(acoes.relay) ? acoes.relay.map(String) : Object.keys(POR_TIPO))
 
@@ -215,10 +241,12 @@ module.exports = function relay({ erroHttp }) {
     if (!r) return comResumo({ text: 'Essa ação não existe ou o resultado já foi entregue.' + proximo(`siga o pedido do passo; termine com ${T('entregar')}(token, resumo).`) }, dados)
     if (!r.pronta) return comResumo(aindaRodando(r.acao_id), r)
     const falhou = r.ok === false
+    const { saida, imagens } = semImagem(saidaDe(r))
     return comResumo({
-      text: saidaDe(r) + proximo(falhou ? `veja o erro acima, corrija o pedido da ação e tente de novo. ${DADOS}` : seguinte),
+      text: saida + proximo(falhou ? `veja o erro acima, corrija o pedido da ação e tente de novo. ${DADOS}` : seguinte),
       acao_id: r.acao_id,
-      ok: !falhou
+      ok: !falhou,
+      ...(imagens.length && { imagens })
     }, r)
   }
 
@@ -260,6 +288,10 @@ module.exports = function relay({ erroHttp }) {
       `Ações da etapa: ${acoesDaEtapa(d.acoes).join(', ')}.`,
       ...(regra && (regra.permitir || (regra.bloquear && regra.bloquear.length))
         ? [`Ferramentas MCP do passo: ${regra.permitir ? 'só ' + regra.permitir.join(', ') : 'as do papel'}${regra.bloquear && regra.bloquear.length ? `; nunca ${regra.bloquear.join(', ')}` : ''}.`]
+        : []),
+      ...(kitsDe(d.acoes).length && tiposDe(d.acoes).includes('mcp_chamar')
+        ? [`Ferramentas de plugin no worker: ${kitsDe(d.acoes).map((k) => `${k.ferramenta}${k.plugin ? ` (${k.plugin})` : ''}${k.uso ? `: ${String(k.uso).slice(0, 200)}` : ''}`).join('; ')}. ` +
+          `Chame com ${comoKit(kitsDe(d.acoes)[0].ferramenta)}.`]
         : []),
       `Token da etapa: ${token}. ${PELO_GATE}`
     ]
@@ -488,11 +520,13 @@ module.exports = function relay({ erroHttp }) {
         if (!r.pronta) return comResumo({ ...aindaRodando(id), text: 'Ainda rodando.' + proximo(`chame ${T('aguardar-resultado')}(acao_id='${id}', token) de novo.`) }, r)
         // A entrega que demorou: o passo acabou, e a esteira segue para o próximo.
         const entregue = r.ok !== false && String(r.saida || '') === 'entregue'
+        const { saida, imagens } = semImagem(saidaDe(r))
         return comResumo({
-          text: saidaDe(r) + proximo(entregue ? `o token desta etapa deixou de valer; chame ${T('aguardar-tarefa')} para seguir com o próximo passo da esteira.`
+          text: saida + proximo(entregue ? `o token desta etapa deixou de valer; chame ${T('aguardar-tarefa')} para seguir com o próximo passo da esteira.`
             : r.ok === false ? 'veja o erro acima, corrija e tente de novo.' : `siga o pedido do passo; termine com ${T('entregar')}(token, resumo).`),
           acao_id: id,
-          ok: r.ok !== false
+          ok: r.ok !== false,
+          ...(imagens.length && { imagens })
         }, r)
       }
     },
