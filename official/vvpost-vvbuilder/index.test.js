@@ -1276,8 +1276,9 @@ test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets'
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   assert.deepEqual(m.contributes.pages[0].secrets, { seal: true })
   // A partir da 0.24.0, as CLIs de agente vêm dos plugins de CLI (contributes.kits, VVPost 0.5.22-beta); a 0.27.0 manda
-  // os commits com onlyNew (VVPost 0.5.24-beta); a 0.30.0 marca o effect dos comandos para as travas da central (0.5.26-beta).
-  assert.equal(m.engines.vvpost, '>=0.5.26-beta')
+  // os commits com onlyNew (VVPost 0.5.24-beta); a 0.30.0 marca o effect dos comandos para as travas da central (0.5.26-beta);
+  // a 0.38.0 traz as ferramentas do relay, que o chat chama pelo MCP do VVPost no modo relay (0.5.42-beta).
+  assert.equal(m.engines.vvpost, '>=0.5.42-beta')
 })
 
 test('instalação: os kits vão por cima da imagem do worker, e a aba só manda ids ao VVPost', () => {
@@ -1646,4 +1647,231 @@ test('central.inbox: a entrega na principal do VVBuilder vem como vvbuilder/prin
   const de = await plugin.pages.console.call(ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': estado, '/api/central/caixa': [] }, 'central.inbox', { after: 0, repo }))
   assert.equal(de.receive, undefined)
   assert.equal(de.items.length, 0)
+})
+
+// ---- O relay: pronto sem chave, "VVBuilder (relay)" no balão e só o log, sem caixa de escrever ----------
+
+test('relay: o preparo conta o relay instalado como agente pronto, mesmo sem configured do worker antigo', async () => {
+  const estado = { workers: [{ online: true }], agents: [{ id: 'auto', installed: true, configured: false }, { id: 'acp-relay', installed: true, configured: false }] }
+  const r = await plugin.pages.console.call(ctx({ ...fila, '/api/state': estado, '/api/conversas': [] }, 'chat.threads'))
+  const agente = r.setup.find((s) => s.id === 'agente')
+  assert.equal(agente.done, true)
+  assert.match(agente.detail, /Relay: quem conduz/)
+  const semRelay = await plugin.pages.console.call(ctx({ ...fila, '/api/state': { ...estado, agents: [{ id: 'acp-relay', installed: false, configured: false }] } }, 'chat.threads'))
+  assert.equal(semRelay.setup.find((s) => s.id === 'agente').done, false)
+})
+
+test('relay: a execução no relay aparece como VVBuilder (relay), com o log das ações e sem caixa de escrever', async () => {
+  const pronto = { workers: [{ online: true }], agents: [{ id: 'acp-relay', installed: true, configured: true }] }
+  const job = { id: 12, title: 'GET /pedidos/{id}', status: 'running', repo: 'loja', agent: 'acp-relay', current_step: 'spec' }
+  const lista = await plugin.pages.console.call(ctx({
+    '/api/state': pronto,
+    '/api/jobs/page': (url) => (url.includes('running') ? { rows: [job] } : { rows: [] }),
+    '/api/jobs/12/canal': [],
+    '/api/conversas': []
+  }, 'chat.threads'))
+  assert.equal(lista.threads[0].title, 'VVBuilder (relay) · #12 GET /pedidos/{id}')
+  const r = await plugin.pages.console.call(ctx({
+    '/api/state': pronto,
+    '/api/jobs/12': { job, tasks: [], events: [
+      { id: 1, step: 'spec', at: '2026-12-17T10:00:00Z', kind: 'log', text: '[acp-relay] sessão abc (acp-relay)' },
+      { id: 2, step: 'spec', at: '2026-12-17T10:01:00Z', kind: 'log', text: '[acp-relay] → vvpost.consultar' },
+      { id: 3, step: 'spec', at: '2026-12-17T10:04:00Z', kind: 'log', text: '[acp-relay] ← erro em vvpost.consultar: o servidor MCP vvpost não respondeu a tools/call em 180 s' },
+      { id: 4, step: 'spec', at: '2026-12-17T10:05:00Z', kind: 'log', text: '[acp-relay] → ler src/pedidos.py' },
+      { id: 5, step: 'spec', at: '2026-12-17T10:05:01Z', kind: 'log', text: 'worker: outra linha' }
+    ] },
+    '/api/jobs/12/canal': [],
+    '/api/jobs/12/logs': []
+  }, 'chat.thread', { id: 'job:12' }))
+  assert.equal(r.compose, undefined)
+  assert.equal(r.options, undefined)
+  assert.match(r.detail, /^VVBuilder \(relay\)/)
+  assert.deepEqual(r.messages.map((m) => [m.from, m.kind, m.text]), [
+    ['Relay', 'ação · spec', 'vvpost.consultar'],
+    ['Relay', 'erro · spec', 'erro em vvpost.consultar: o servidor MCP vvpost não respondeu a tools/call em 180 s'],
+    ['Relay', 'ação · spec', 'ler src/pedidos.py']
+  ])
+  assert.ok(r.actions.some((a) => a.id === 'cancelar'))
+})
+
+test('relay: a execução de outra CLI segue com a caixa de escrever', async () => {
+  const r = await plugin.pages.console.call(ctx({
+    '/api/state': { agents: [] },
+    '/api/jobs/13': { job: { id: 13, title: 'x', status: 'running', repo: 'loja', agent: 'codex' }, tasks: [], events: [] },
+    '/api/jobs/13/canal': []
+  }, 'chat.thread', { id: 'job:13' }))
+  assert.ok(r.compose)
+  assert.equal(r.title, '#13 x')
+})
+
+// ---- O relay no MCP do VVPost: as ferramentas vvbuilder_* que o chat chama (relay.js) --------------------------------
+
+/** Um ctx de comando com respostas por "MÉTODO /caminho"; { status, corpo } muda o status, e uma função responde por pedido. */
+function relayCtx(respostas, args = {}) {
+  const pedidos = []
+  return {
+    pedidos,
+    args,
+    http: {
+      async send(req) {
+        const path = req.url.split('?')[0]
+        pedidos.push({ method: req.method, url: req.url, timeoutMs: req.timeoutMs, body: req.body ? JSON.parse(req.body) : undefined })
+        let r = respostas[req.method + ' ' + path]
+        if (typeof r === 'function') r = r(req.url, pedidos.filter((p) => p.url.split('?')[0] === path).length)
+        if (r === undefined) r = { status: 404, corpo: { detail: 'Not Found' } }
+        const status = r && r.status && r.corpo !== undefined ? r.status : 200
+        const corpo = r && r.status && r.corpo !== undefined ? r.corpo : r
+        const body = corpo === null ? '' : JSON.stringify(corpo)
+        return { status, body, json: () => JSON.parse(body) }
+      }
+    }
+  }
+}
+const rodar = (nome, c) => plugin.commands[nome].run(c)
+
+test('relay: o manifesto traz as 16 ferramentas do relay com o access do contrato, sem effect', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
+  const itens = Object.fromEntries(m.contributes.commands.items.map((c) => [c.name, c]))
+  const esperado = {
+    'estado-da-esteira': 'read', 'listar-tarefas': 'read', 'pegar-tarefa': 'write', 'listar-arquivos': 'read', 'ler-arquivo': 'read',
+    buscar: 'read', 'escrever-arquivo': 'write', 'trocar-trecho': 'write', 'rodar-comando': 'write', 'ferramentas-do-passo': 'read',
+    'esquema-da-ferramenta': 'read', 'chamar-ferramenta-do-passo': 'write', 'aguardar-resultado': 'read', entregar: 'write',
+    'aguardar-tarefa': 'read', desistir: 'write'
+  }
+  for (const [nome, acesso] of Object.entries(esperado)) {
+    assert.equal(itens[nome] && itens[nome].access, acesso, nome)
+    assert.equal(itens[nome].effect, undefined, nome)
+    assert.ok(itens[nome].description.length <= 600, nome)
+  }
+  assert.ok(m.contributes.commands.items.length <= 40)
+})
+
+test('relay: estado_da_esteira diz o próximo passo (nada, pegar o que espera, retomar o largado) sem cache', async () => {
+  const vazio = relayCtx({ 'GET /api/relay/estado': { esperando: 0, em_andamento: [], ultima_atividade_ha_min: null } })
+  const r = await rodar('estado-da-esteira', vazio)
+  assert.match(r.text, /Próximo passo: Nada rodando e nenhum passo esperando\. Não há nada a fazer agora; não chame unlock\.$/)
+  const esperando = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 2, em_andamento: [], ultima_atividade_ha_min: 3 } }))
+  assert.match(esperando.text, /2 passo\(s\) esperando .*vvbuilder_pegar_tarefa .*chame unlock \(do VVPost\)/)
+  const ocupado = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 1, em_andamento: [{ tarefa_id: 'abc', parado_ha_min: 2, acao_rodando: true, largado: false }] } }))
+  assert.match(ocupado.text, /outra conversa está nele\. Não faça nada agora/)
+  const largado = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 0, em_andamento: [{ tarefa_id: 'abc', parado_ha_min: 20, acao_rodando: false, largado: true }] } }))
+  assert.match(largado.text, /O passo abc está em andamento, mas parado há 20 min.*vvbuilder_pegar_tarefa\(tarefa_id='abc'\)/)
+  // Duas leituras seguidas vão as duas ao orquestrador (o json() guardaria por 5 s), com o prazo longo.
+  plugin._validade(1)
+  const duas = relayCtx({ 'GET /api/relay/estado': { esperando: 0, em_andamento: [] } })
+  await rodar('estado-da-esteira', duas)
+  await rodar('estado-da-esteira', duas)
+  assert.equal(duas.pedidos.length, 2)
+  assert.ok(duas.pedidos.every((p) => p.timeoutMs === 45000))
+})
+
+test('relay: pegar_tarefa devolve o pedido em partes, com os MCPs do passo e o próximo passo', async () => {
+  const prompt = 'x'.repeat(50000) + 'FIM'
+  const c = relayCtx({ 'POST /api/relay/pegar': { id: 's1', repo: 'loja', job_id: 7, passo: 'code', prompt, mcps: ['vvpost'] } }, { 'tarefa-id': 's1', parte: 2 })
+  const r = await rodar('pegar-tarefa', c)
+  assert.deepEqual(c.pedidos[0].body, { tarefa_id: 's1' })
+  assert.equal(r.partes, 2)
+  assert.match(r.text, /^Tarefa s1 \(repositório loja, execução #7, passo code\), parte 2 de 2/)
+  assert.match(r.text, /servidores MCP vvpost/)
+  assert.match(r.text, /<pedido-do-passo>\nFIM\n<\/pedido-do-passo>\nPróximo passo: siga o pedido: comece com vvbuilder_listar_arquivos/)
+  const primeira = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { id: 's1', prompt } }))
+  assert.match(primeira.text, /Próximo passo: chame vvbuilder_pegar_tarefa\(tarefa_id='s1', parte=2\)/)
+  const nada = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { status: 404, corpo: { erro: 'Nenhuma tarefa esperando.' } } }))
+  assert.match(nada.text, /^Nenhuma tarefa esperando\.\nPróximo passo: chame vvbuilder_listar_tarefas/)
+})
+
+test('relay: uma ação vai à fila e espera o resultado; demorou, aguardar_resultado; fora de andamento, a orientação', async () => {
+  const c = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a1', pronta: true, ok: true, saida: '1: oi' } }, { caminho: 'app.py', de: 2 })
+  const r = await rodar('ler-arquivo', c)
+  assert.deepEqual(c.pedidos[0].body, { tipo: 'ler', args: { caminho: 'app.py', de: 2, ate: 0 }, espera: 30 })
+  assert.match(r.text, /^1: oi\nPróximo passo: /)
+  // Não pronta: lê de novo até ficar pronta.
+  const demora = relayCtx({
+    'POST /api/relay/acoes': { acao_id: 'a2', pronta: false },
+    'GET /api/relay/acoes/a2': (url, n) => (n < 2 ? { acao_id: 'a2', pronta: false } : { acao_id: 'a2', pronta: true, ok: false, saida: 'exit 1' })
+  }, { comando: 'npm test', 'tarefa-id': 's1' })
+  const f = await rodar('rodar-comando', demora)
+  assert.deepEqual(demora.pedidos[0].body, { tarefa_id: 's1', tipo: 'rodar', args: { comando: 'npm test', tempo_s: 120 }, espera: 30 })
+  assert.match(demora.pedidos[1].url, /^\/api\/relay\/acoes\/a2\?espera=\d+$/)
+  assert.match(f.text, /^FALHOU: exit 1\nPróximo passo: veja o erro/)
+  assert.equal(f.ok, false)
+  const conflito = await rodar('buscar', relayCtx({ 'POST /api/relay/acoes': { status: 409, corpo: { erro: "A tarefa s1 está 'entregue'." } } }, { padrao: 'TODO' }))
+  assert.match(conflito.text, /^A tarefa s1 está 'entregue'\.\nPróximo passo: chame vvbuilder_listar_tarefas e depois vvbuilder_pegar_tarefa/)
+  const sumiu = await rodar('aguardar-resultado', relayCtx({}, { 'acao-id': 'zz' }))
+  assert.match(sumiu.text, /^Essa ação não existe ou o resultado já foi entregue\./)
+  const args = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a3', pronta: true, ok: true, saida: '{}' } }, { servidor: 'vvpost', ferramenta: 'consultar', 'argumentos-json': '{"q":1}' })
+  await rodar('chamar-ferramenta-do-passo', args)
+  assert.deepEqual(args.pedidos[0].body.args, { servidor: 'vvpost', ferramenta: 'consultar', argumentos: { q: 1 } })
+  await assert.rejects(rodar('chamar-ferramenta-do-passo', relayCtx({}, { servidor: 'v', ferramenta: 'f', 'argumentos-json': '{' })), /não é JSON válido/)
+})
+
+test('relay: entregar espera o próximo passo e diz qual pegar; aguardar_tarefa diz quando a esteira terminou', async () => {
+  const c = relayCtx({
+    'POST /api/relay/entregar': { acao_id: 'e1', pronta: true, ok: true, saida: 'entregue' },
+    'GET /api/relay/proxima': (url, n) => (n < 2 ? { vazia: true, terminou: true } : { tarefa_id: 's2', repo: 'loja' })
+  }, { resumo: 'Filtro feito; testes passam.', 'tarefa-id': 's1' })
+  const r = await rodar('entregar', c)
+  assert.deepEqual(c.pedidos[0].body, { tarefa_id: 's1', resumo: 'Filtro feito; testes passam.', espera: 30 })
+  assert.match(c.pedidos[1].url, /exceto=s1/)
+  // Logo depois da entrega, "terminou" não vale: espera mais uma volta.
+  assert.match(r.text, /^Entregue\. A esteira abriu o próximo passo: tarefa s2 \(repositório loja\)\.\nPróximo passo: NÃO pare .*vvbuilder_pegar_tarefa\(tarefa_id='s2'\)/)
+  const fim = await rodar('aguardar-tarefa', relayCtx({ 'GET /api/relay/proxima': { vazia: true, terminou: true } }))
+  assert.match(fim.text, /terminou ou espera a pessoa\.\nPróximo passo: avise a pessoa e pare\.$/)
+  const vazia = await rodar('aguardar-tarefa', relayCtx({ 'GET /api/relay/proxima': { vazia: true, terminou: false } }))
+  assert.match(vazia.text, /A fila está vazia por enquanto.*\nPróximo passo: chame vvbuilder_aguardar_tarefa/)
+  const desistiu = relayCtx({ 'POST /api/relay/desistir': { ok: true } }, { motivo: 'O pedido contradiz o contrato.' })
+  assert.match((await rodar('desistir', desistiu)).text, /^Passo abandonado/)
+  assert.deepEqual(desistiu.pedidos[0].body, { motivo: 'O pedido contradiz o contrato.' })
+})
+
+// ---- A origem do job: a entrega volta ao repositório de onde o pedido saiu -------------------------------------------
+
+const wsLoja = {
+  open: '/',
+  shared: { state: { dir: '/home/p/loja', repo: true, top: '/home/p/loja', branch: 'main', head: 'b'.repeat(40), defaultBranch: 'main', remote: 'https://github.com/x/loja.git', name: 'loja', changes: 0 } },
+  projects: []
+}
+
+test('origem: o pedido do balão leva a pasta e o remoto do Git; sem a pasta (VVPost antigo), nada muda', async () => {
+  const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: 'b'.repeat(40) }, '/api/jobs': { id: 40 }, '/api/conversas': { id: 3 } }, 'chat.create', { repo, projects: wsLoja, text: 'Filtro', action: 'executar' })
+  await plugin.pages.console.call(c)
+  assert.deepEqual(c.pedidos.find((p) => p.url === '/api/jobs').body.origem, { caminho: '/home/p/loja', remoto: 'https://github.com/x/loja.git' })
+  const conversa = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: 'b'.repeat(40) }, '/api/conversas': { id: 3 } }, 'chat.create', { repo, projects: wsLoja, text: 'Como?', action: 'conversar' })
+  await plugin.pages.console.call(conversa)
+  assert.deepEqual(conversa.pedidos.find((p) => p.url === '/api/conversas').body.origem, { caminho: '/home/p/loja', remoto: 'https://github.com/x/loja.git' })
+  const antigo = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: 'b'.repeat(40) }, '/api/jobs': { id: 41 } }, 'chat.create', { repo, text: 'Filtro', action: 'executar' })
+  await plugin.pages.console.call(antigo)
+  assert.equal(antigo.pedidos.find((p) => p.url === '/api/jobs').body.origem, undefined)
+})
+
+test('origem: Trazer a branch e Revisar no painel Git levam path e remote; o job antigo segue pelo project', async () => {
+  const origem = { caminho: '/home/p/loja', remoto: 'https://github.com/x/loja.git', projeto: null }
+  const c = ctx({ '/api/jobs/4': { job: { id: 4, repo: 'loja', status: 'delivered', origem } } }, 'trazer', { job: 4, branch: 'vvbuilder/job-4', projeto: 'api' })
+  const r = await plugin.pages.console.call(c)
+  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4', project: 'api', path: '/home/p/loja', remote: 'https://github.com/x/loja.git' })
+  assert.match(r.message, /no repositório …\/p\/loja\./)
+  const antigo = await plugin.pages.console.call(ctx({ '/api/jobs/4': { job: { id: 4, repo: 'loja', status: 'delivered', origem: 'central' } } }, 'trazer', { job: 4, branch: 'vvbuilder/job-4', projeto: 'api' }))
+  assert.deepEqual(antigo.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4', project: 'api' })
+  const previa = { head: 'c'.repeat(40), base: 'b'.repeat(40) }
+  const rev = await plugin.pages.console.call(ctx({ '/api/jobs/5': { job: { id: 5, repo: 'loja', title: 'Filtro', status: 'awaiting_approval', origem: { caminho: 'C:\\src\\loja' }, result: { previa_vvpost: previa } } } }, 'revisar', { job: 5 }))
+  assert.equal(rev.review.path, 'C:\\src\\loja')
+  assert.equal(rev.review.remote, undefined)
+  // O balão mostra o repositório e a pasta de onde o pedido saiu.
+  const balao = await plugin.pages.console.call(ctx({ '/api/state': { agents: [] }, '/api/jobs/6': { job: { id: 6, title: 'x', status: 'running', repo: 'loja', agent: 'codex', origem }, tasks: [], events: [] }, '/api/jobs/6/canal': [] }, 'chat.thread', { id: 'job:6' }))
+  assert.match(balao.detail, /loja \(…\/p\/loja\)/)
+})
+
+test('origem: o vvbuilder_pedir leva a pasta do repositório aberto que a caixa da central leu; a central segue marcada', async () => {
+  await plugin.pages.console.call(ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: 'b'.repeat(40) }, '/api/central/caixa': [] }, 'central.inbox', { after: 0, repo, projects: wsLoja }))
+  const c = cmd({ '/api/jobs': { id: 50 } }, { texto: 'Filtro por status' })
+  await plugin.commands.pedir.run(c)
+  assert.deepEqual(c.pedidos[0].body.origem, { caminho: '/home/p/loja', remoto: 'https://github.com/x/loja.git' })
+  const outro = cmd({ '/api/jobs': { id: 51 } }, { texto: 'Filtro', repo: 'outro' })
+  await plugin.commands.pedir.run(outro)
+  assert.equal(outro.pedidos[0].body.origem, undefined)
+})
+
+test('relay: a tela do VVBuilder não tem mais o túnel nem o pareamento (ficaram na tela do MCP do VVPost)', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui', 'console.html'), 'utf8')
+  assert.doesNotMatch(html, /containers\.relay|Subir com túnel|Desligar o túnel|cartaoPareamento/)
 })

@@ -116,6 +116,8 @@ const STATUS = {
   awaiting_approval: 'aguarda aprovação', awaiting_answer: 'aguarda resposta', awaiting_production: 'aguarda produção',
   gates_failed: 'gates falharam', conversa: 'conversa', rejected: 'recusada', paused: 'pausada'
 }
+// O relay (acp-relay) não tem chave nem login: instalado, está pronto (o worker da imagem fixada não diz).
+const pronta = (a) => !!(a && a.installed && (a.configured || a.id === 'acp-relay'))
 const pill = (s) => el('span', { class: 'pill s-' + s }, STATUS[s] || s)
 const usd = (v) => (v === null || v === undefined ? '–' : '$' + Number(v).toFixed(2))
 const quando = (v) => (v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '–')
@@ -250,7 +252,7 @@ async function novaExecucao(main) {
   const estado = await get('/api/state')
   const repo = el('select', { 'aria-label': 'Repositório' }, estado.repos.map((r) => el('option', { value: r }, r)))
   const agente = el('select', { 'aria-label': 'Agente' }, el('option', { value: '' }, 'Agente padrão'),
-    (estado.agents || []).map((a) => el('option', { value: a.id, disabled: !(a.installed && a.configured) }, a.label || a.id)))
+    (estado.agents || []).map((a) => el('option', { value: a.id, disabled: !pronta(a) }, a.label || a.id)))
   const titulo = el('input', { placeholder: 'Título', 'aria-label': 'Título', style: 'flex:1' })
   const issue = el('textarea', { placeholder: 'O que fazer (a issue)', 'aria-label': 'Descrição' })
   const aprovacao = el('input', { type: 'checkbox', checked: true, id: 'aprov' })
@@ -288,6 +290,22 @@ function cartaoEventos(main, id, d) {
     el('div', { class: 'events' }, lista.slice(escondidos).map((e) =>
       el('div', {}, el('span', { class: 'muted' }, `${quando(e.at)} ${e.step || ''} `), el('pre', {}, e.text)))))
 }
+// A origem do job (VVBuilder com origem: {caminho, remoto, projeto}): a pasta do Git de onde o pedido saiu. A entrega volta
+// para lá, mesmo com outro workspace aberto no VVPost; o job antigo, sem origem, volta ao workspace aberto.
+function origemDoJob(j) {
+  const o = j && j.origem
+  return o && typeof o === 'object' && typeof o.caminho === 'string' && o.caminho.trim() ? o : null
+}
+function pastaCurta(caminho) {
+  const partes = String(caminho || '').split(/[\\/]+/).filter(Boolean)
+  return (partes.length > 2 ? '…/' : '') + partes.slice(-2).join('/')
+}
+/** O repositório do job no cabeçalho: o nome no VVBuilder e a pasta de origem (o caminho inteiro no title). */
+function repoDoJob(j) {
+  const o = origemDoJob(j)
+  if (!o) return el('span', { class: 'muted' }, j.repo || '')
+  return el('span', { class: 'muted', title: o.caminho + (o.remoto ? ' · ' + o.remoto : '') }, `${j.repo ? j.repo + ' · ' : ''}pasta ${pastaCurta(o.caminho)}`)
+}
 async function execucao(main, id) {
   const d = await get('/api/jobs/' + id)
   const j = d.job
@@ -319,7 +337,7 @@ async function execucao(main, id) {
   if (volta && podeRepo()) {
     acoes.push(el('div', { class: 'card' }, el('b', {}, `A branch ${volta.branch} está pronta para o workspace.`),
       el('p', { class: 'muted' }, 'Ela entra no Git do projeto do workspace que recebe este repositório, sem trocar a branch atual nem mexer nos arquivos. O push e o PR ficam no painel Git.'),
-      el('button', { class: 'act primary', onclick: () => trazer(id, volta.branch, j.repo) }, 'Trazer a branch')))
+      el('button', { class: 'act primary', onclick: () => trazer(id, volta.branch, j.repo, origemDoJob(j)) }, 'Trazer a branch')))
   }
   // Entregue sem voltar ao workspace: o Explorador mostra só a pasta aberta, então diz onde os arquivos ficaram.
   const entrega = j.result && j.result.delivery
@@ -334,7 +352,7 @@ async function execucao(main, id) {
       ativo ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/cancel`).catch(falha)) mostrar('execucoes', id) } }, 'Cancelar') : null,
       fim ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/retry`).catch(falha)) mostrar('execucoes', id) } }, 'Tentar de novo') : null),
     el('h2', {}, `#${j.id} ${j.title}`),
-    el('div', { class: 'row' }, pill(j.status), el('span', { class: 'muted' }, j.repo), j.agent ? el('span', { class: 'muted' }, 'agente ' + j.agent) : null,
+    el('div', { class: 'row' }, pill(j.status), repoDoJob(j), j.agent ? el('span', { class: 'muted' }, 'agente ' + j.agent) : null,
       j.current_step ? el('span', { class: 'muted' }, 'passo ' + j.current_step) : null, j.score != null ? el('span', {}, 'score ' + j.score) : null,
       pr ? el('span', {}, 'PR: ', el('code', {}, pr)) : null),
     acoes,
@@ -345,8 +363,14 @@ async function execucao(main, id) {
     cartaoEventos(main, id, d))
   if (ativo) repetir(async () => { if (aba === 'execucoes') await execucao(main, id) }, 8000)
 }
-async function trazer(id, branch, repo) {
+async function trazer(id, branch, repo, origem) {
   try {
+    // Com a origem gravada no job, a branch vai para a pasta de onde o pedido saiu (o VVPost confere o remoto dela).
+    if (origem) {
+      const r = await vvpost.repo.receive(`/api/jobs/${id}/vvpost`, { branch, path: origem.caminho, ...(origem.remoto && { remote: origem.remoto }) })
+      aviso(`Branch ${r.branch} no repositório ${pastaCurta(origem.caminho)} (${r.head.slice(0, 10)}). Troque para ela ou faça o push pelo painel Git.`, true)
+      return
+    }
     // O Git do projeto que recebe as entregas deste repositório (o aberto, se é dele); sem projeto, o da raiz.
     const { lista } = await lerDestinos()
     const doRepo = lista.filter((x) => x.nome && x.nome === repo)
@@ -458,7 +482,7 @@ async function inicio(main, projeto) {
   const cadastro = (repos || []).find((r) => r.name === nome)
   const ambienteAtual = (vvpost.context() || {}).environmentId
   const online = (estado.workers || []).filter((w) => w.online).length
-  const prontos = (estado.agents || []).filter((a) => a.installed && a.configured && a.id !== 'simulado')
+  const prontos = (estado.agents || []).filter((a) => pronta(a) && a.id !== 'simulado')
   const passos = []
 
   passos.push(passo(online > 0 && prontos.length > 0, 'VVBuilder no ar',
@@ -1146,7 +1170,7 @@ async function webhookCard() {
 async function etapasTela(main) {
   const [s, st, webhook] = await Promise.all([get('/api/settings'), get('/api/state').catch(() => ({ agents: [] })), webhookCard()])
   const atuais = (s.roteador && s.roteador.etapas) || {}
-  const prontas = (st.agents || []).filter((a) => a.installed && a.configured && a.id !== 'auto').map((a) => a.id)
+  const prontas = (st.agents || []).filter((a) => pronta(a) && a.id !== 'auto').map((a) => a.id)
   const linhas = ETAPAS.map(([id, nome]) => {
     const e = atuais[id] || {}
     const modo = el('select', { 'aria-label': 'Modo de ' + nome }, MODOS.map(([v, r]) => el('option', { value: v, selected: (e.modo || 'dificuldade') === v }, r)))
