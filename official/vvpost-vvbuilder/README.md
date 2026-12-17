@@ -135,29 +135,56 @@ VVPost). `vvpost vvbuilder` lista os comandos e `vvpost vvbuilder <comando> --he
 ## Relay no MCP do VVPost
 
 Os passos da esteira que rodam no relay (`acp-relay`) esperam numa fila do orquestrador (`/api/relay/*`), e o chat
-ligado ao MCP do VVPost pelo túnel os conduz com as ferramentas abaixo. Cada resposta termina com **Próximo passo:**,
-para o chat emendar as chamadas sem a pessoa guiar cada uma. O acesso é o pareamento do VVPost: travado, o MCP recusa
-tudo menos o `unlock` (do VVPost) e o `vvbuilder_estado_da_esteira`; liberado, vale 30 min sem uso, e cada chamada
-renova. As ações esperam o resultado até cerca de 95 s; passou disso, a resposta dá o `acao_id` para
-`vvbuilder_aguardar_resultado`.
+ligado ao MCP do VVPost pelo túnel os conduz com os comandos abaixo. Na instância do relay (VVPost 0.5.44-beta ou mais
+novo), o VVPost anuncia só o gate: `unlock`, `instrucoes`, `listar_acoes`, `esquema` e `executar`. O chat começa por
+`instrucoes`, e cada comando daqui vai por baixo, em `executar {acao: "vvbuilder_<comando>", argumentos}`. Cada resposta
+termina com **Próximo passo:**, para o chat emendar as chamadas sem a pessoa guiar cada uma. O acesso é o pareamento do
+VVPost: travado, só `unlock` e `instrucoes` respondem; liberado, vale 30 min sem uso, e cada chamada renova. As ações
+esperam o resultado até cerca de 95 s; passou disso, a resposta dá o `acao_id` para `vvbuilder_aguardar_resultado`.
+
+**O token da etapa.** `pegar-tarefa` devolve o token da etapa, o papel (Planner, Especificador, Coder, Fixer, Revisor,
+Analista, Conversa), as instruções do papel, as ações que ele permite e o formato da entrega. Toda ação da etapa leva esse
+token (pelo gate, `token_etapa` no `executar`, e o gate o põe nos argumentos); sem ele, o comando recusa na hora, e o
+orquestrador recusa de novo (403 `RELAY_TOKEN`). O papel é imposto no orquestrador, não aqui: o Planner, o Revisor e o
+Analista não escrevem nem trocam trechos (403 `RELAY_PAPEL`, com as ações permitidas), e as ferramentas MCP do passo
+seguem as regras `ferramentas` do `esteira.yaml`. Depois de entregar ou desistir, o token deixa de valer. O controller
+(quem pega as etapas) e o executor (quem faz o papel) podem ser a mesma conversa ou duas, como um subagente: o token é o
+que separa, e o executor nunca usa uma ação sem o token da etapa.
 
 | Comando | O que faz | No MCP |
 | --- | --- | --- |
-| `estado-da-esteira` | Contagens e tempos (passos esperando, o que está em andamento e há quanto tempo parado) e o próximo passo; responde antes do pareamento, para uma conferência agendada | leitura |
+| `estado-da-esteira` | Contagens e tempos (passos esperando, o que está em andamento e há quanto tempo parado), o modo do relay e o próximo passo, para uma conferência agendada | leitura |
+| `modo-relay <auto\|ligado\|desligado>` | "Só o relay opera": com o relay ativo, toda etapa com LLM sem agente escolhido vai para o chat | escrita |
 | `listar-tarefas` | Os passos que esperam o chat ou estão em andamento | leitura |
-| `pegar-tarefa [--tarefa-id] [--parte]` | Assume um passo e devolve o pedido dele, em partes de 50 mil caracteres | escrita |
+| `pegar-tarefa [--tarefa-id] [--parte]` | Assume um passo: o token, o papel, as ações e o pedido, em partes de 50 mil caracteres | escrita |
+| `instrucoes-da-etapa <token>` | O papel da etapa, o que entregar e só as ações que ele permite (`GET /api/relay/etapa`); o gate a usa em `instrucoes {token_etapa}` | leitura |
 | `listar-arquivos [caminho]`, `ler-arquivo <caminho> [--de] [--ate]`, `buscar <padrao>` | Lê o repositório do passo, no sandbox do job | leitura |
-| `escrever-arquivo <caminho> --conteudo`, `trocar-trecho <caminho> --antigo --novo` | Muda o repositório do passo | escrita |
+| `escrever-arquivo <caminho> --conteudo`, `trocar-trecho <caminho> --antigo --novo` | Muda o repositório do passo (só os papéis que escrevem) | escrita |
 | `rodar-comando <comando> [--tempo-s]` | Roda um comando na raiz do repositório (testes, build) | escrita |
-| `ferramentas-do-passo [--servidor]`, `esquema-da-ferramenta --servidor --ferramenta` | As ferramentas dos MCPs que a esteira deu ao passo (o do VVPost no sandbox) | leitura |
+| `ferramentas-do-passo [--servidor]`, `esquema-da-ferramenta --servidor --ferramenta` | As ferramentas dos MCPs que a esteira deu ao passo, filtradas pelas regras do passo | leitura |
 | `chamar-ferramenta-do-passo --servidor --ferramenta [--argumentos-json] [--tempo-s]` | Chama uma delas | escrita |
 | `aguardar-resultado <acao-id>` | O resultado de uma ação que demorou | leitura |
-| `entregar <resumo>` | Termina o passo e espera o próximo da esteira | escrita |
+| `entregar <resumo> [--resultado]` | Termina a etapa (com o JSON do papel em `resultado`, quando o formato pede: Revisor e Analista) e espera o próximo passo | escrita |
 | `aguardar-tarefa` | Espera o próximo passo entrar na fila (até cerca de 90 s) e diz quando a esteira terminou | leitura |
-| `desistir <motivo>` | Abandona o passo (a esteira registra como recusa do agente) | escrita |
+| `desistir <motivo>` | Abandona a etapa (a esteira registra como recusa do agente) | escrita |
+| `iniciar-projeto <projeto> --texto [--titulo] [--arquivos] [--pasta] [--repo]` | Abre o job principal de um projeto iniciado pelo VVPost, com os arquivos de contexto | escrita |
 
-Todas aceitam `--tarefa-id` (no MCP, `tarefa_id`); sem ele, valem para o passo em andamento. As leituras da fila não
-passam pelo cache de 5 s das outras telas.
+As ações da etapa (de `listar-arquivos` a `desistir`) exigem `--token` (no MCP, `token`); `--tarefa-id` é opcional e,
+se vier, tem que ser o do token. As leituras da fila não passam pelo cache de 5 s das outras telas.
+
+**Iniciar um projeto com contexto.** O chat manda os arquivos (zip, imagem, md, texto, html...) pelo VVPost com
+`enviar_arquivo` em partes, cria o projeto com `iniciar_projeto` (o projeto, o Git, os arquivos em `contexto/` e o commit)
+e pede o job principal com `vvbuilder_iniciar_projeto {projeto, texto, arquivos}`, passando os caminhos que
+`iniciar_projeto` devolveu. Um comando de plugin não tem o Git do workspace nem como pedir ao app o envio dos commits:
+ele marca o projeto, e a leitura seguinte do Explorador (a cada 30 s com a janela do VVPost visível) ou da caixa da central
+(com a central ligada) cadastra o repositório do projeto com a principal e o remoto certos e manda os commits dele
+primeiro. O comando espera até 45 s esses commits chegarem e abre a execução como o `pedir`, com a pasta do projeto
+gravada na origem. Sem nenhuma leitura nesse tempo (o VVPost minimizado, sem a central), ele não abre nada, diz por quê,
+e chamar de novo com a janela visível resolve. Um repositório no GitHub pelo App abre na hora.
+
+**Só o relay opera.** Com o relay ativo (`modo-relay ligado`, ou `auto` enquanto um chat chamou o relay nas últimas 2 h),
+toda etapa com LLM vai para o chat, revisão incluída, a menos que o job, o projeto ou a esteira nomeiem outro agente.
+`modo-relay desligado` volta aos agentes de sempre.
 
 O `pedir` pela CLI usa os commits que o VVBuilder já recebeu: os commits novos vão pelo VVPost aberto no workspace (o
 balão faz o envio antes de pedir). Pelo MCP, nenhum comando roda em ambiente protegido nem fora do `--allow-env` do
@@ -343,4 +370,4 @@ entrega terminada fica guardado por 5 min e o cadastro do repositório por 10 mi
 esquece o que estava guardado, para a tela seguinte já mostrar o estado novo. As permissões
 do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu, status e Histórico.
 
-Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer a branch e Revisar no painel Git) e do VVBuilder community com a fila do relay e a origem do job.
+Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer a branch e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`).

@@ -489,6 +489,56 @@ function noDoDestino(repo, projetos, opts) {
   }
 }
 
+// ---- O projeto iniciado pelo MCP (vvbuilder_iniciar_projeto) -------------------------------------------------------
+// O chat cria o projeto e o Git com o contexto pelo VVPost (iniciar_projeto) e pede o job principal por
+// vvbuilder_iniciar_projeto. Um comando não tem o Git do workspace (o ctx dele só traz args e http) nem a diretiva sync:
+// quem lê o Git e pede ao app o envio do bundle é a leitura de uma página (o Explorador, a cada 30 s com a janela
+// visível; a caixa da central, a cada 30 s com a central ligada). O comando marca o projeto aqui (o processo do plugin é
+// o mesmo para páginas e comandos); a leitura seguinte o trata como ligado, cadastra pelo repositorio() (a principal e
+// o remoto certos do Git do projeto, que o comando não sabe), manda os commits primeiro e anota o nome, o head local e a
+// origem, e o comando espera o head chegar ao orquestrador.
+
+const PENDENTE_MS = 30 * 60000
+const pendentes = new Map()
+
+const projetos = {
+  marcar(projeto) {
+    const atual = pendentes.get(projeto)
+    // O head e o visto de uma marca antiga não valem para este pedido (o contexto pode ter ganhado um commit desde
+    // então): a leitura seguinte da página os anota de novo. O nome, a origem e o github ficam.
+    const { head, visto, ...resto } = atual && atual.ate > Date.now() ? atual : {}
+    pendentes.set(projeto, { ...resto, ate: Date.now() + PENDENTE_MS })
+  },
+  estado: (projeto) => {
+    const p = pendentes.get(projeto)
+    return p && p.ate > Date.now() ? p : null
+  },
+  soltar: (projeto) => pendentes.delete(projeto)
+}
+
+const ehPendente = (d) => !!(d && d.projeto && projetos.estado(d.projeto))
+
+/** O que a leitura da página sabe do Git de cada projeto marcado, para o comando que espera. */
+function anotarPendentes(params, repo) {
+  if (!repo || !repo.nome) return
+  for (const d of destinos(params)) {
+    const p = d.nome === repo.nome && projetos.estado(d.projeto)
+    if (!p) continue
+    Object.assign(p, { nome: repo.nome, head: (d.info && d.info.head) || null, origem: origemDo(d), github: !!repo.github, visto: Date.now() })
+  }
+}
+
+/** O sync de um projeto marcado que a leitura da caixa da central ainda não pediu (o Explorador já os inclui). */
+async function syncDePendente(ctx) {
+  for (const d of destinos(ctx.params).filter(ehPendente)) {
+    if (!d.nome || !d.info) continue
+    const r = await repositorio(ctx, d).catch(() => null)
+    anotarPendentes(ctx.params, r)
+    if (precisaSync(r)) return r
+  }
+  return null
+}
+
 /**
  * Precisa mandar os commits novos: com outra branch aberta, o head local não diz nada da principal (o app confere). Com a
  * principal do VVBuilder fora do head (trazer), o envio vai com onlyNew: o app não manda nada se o workspace não a tem.
@@ -520,9 +570,12 @@ async function reposDoWorkspace(ctx) {
     const d = ds.find((x) => x.aberto) || ds.find((x) => x.git !== 'raiz') || ds[0]
     const rotulo = ds.map((x) => x.rotulo).join(', ')
     const id = d.projeto === '/' || d.git === 'raiz' ? 'repo' : 'repo-' + d.projeto
-    if (!ds.some((x) => x.aberto) && !conhecidos.has(nome)) return { id, rotulo, repo: { naoLigado: true, destino: d } }
+    // O projeto que o vvbuilder_iniciar_projeto marcou se liga como o aberto: o comando espera os commits dele.
+    const pendente = ds.some(ehPendente)
+    if (!ds.some((x) => x.aberto) && !conhecidos.has(nome) && !pendente) return { id, rotulo, repo: { naoLigado: true, destino: d } }
     const repo = await repositorio(ctx, d).catch((e) => ({ erro: e.message, destino: d }))
-    return { id, rotulo, repo }
+    if (pendente && repo && !repo.erro) anotarPendentes(ctx.params, repo)
+    return { id, rotulo, repo, ...(pendente && { pendente: true }) }
   }))
   for (const d of semGit) grupos.push({ id: d.projeto === '/' ? 'repo' : 'repo-' + d.projeto, rotulo: d.rotulo, repo: { semGit: true, destino: d } })
   return { grupos, varios }
@@ -623,7 +676,8 @@ async function explorerDoVVBuilder(ctx) {
   const out = { items }
   // O app manda um sync por vez: o primeiro Git que precisa (o aberto vem primeiro); os outros vão nas próximas leituras.
   // Com a principal do VVBuilder ainda fora do workspace, o envio iria recusado: o onlyNew faz o app não mandar nada.
-  const proximo = ws.grupos.map((g) => g.repo).find(precisaSync)
+  // O projeto marcado pelo vvbuilder_iniciar_projeto vai antes: um comando espera por ele.
+  const proximo = [...ws.grupos.filter((g) => g.pendente), ...ws.grupos.filter((g) => !g.pendente)].map((g) => g.repo).find(precisaSync)
   if (proximo) out.sync = proximo.sync
   return out
 }
@@ -1638,6 +1692,10 @@ async function centralInbox(ctx) {
     repoAberto = repo.nome
     origemAberta = origemDo(repo.destino)
   }
+  anotarPendentes(ctx.params, repo)
+  // Com o aberto em dia, o projeto que o vvbuilder_iniciar_projeto marcou manda os commits por aqui também: com a
+  // central ligada, ele fica pronto mesmo sem o Explorador na tela.
+  const pendente = precisaSync(repo) ? null : await syncDePendente(ctx)
   const itens = await json(ctx, `/api/central/caixa?desde=${after}`)
   const novos = itens.filter((m) => m.id > after)
   // A entrega aprovada entrou na principal do VVBuilder e o workspace ainda não a tem: o app traz como vvbuilder/principal
@@ -1645,7 +1703,7 @@ async function centralInbox(ctx) {
   // "pronta" com o código fora da pasta.
   const entrega = entregaParaJuntar(repo)
   return {
-    ...(precisaSync(repo) && { sync: repo.sync }),
+    ...(precisaSync(repo) ? { sync: repo.sync } : pendente && { sync: pendente.sync }),
     ...(entrega && { receive: entrega.receive }),
     cursor: itens.reduce((n, m) => Math.max(n, m.id), after),
     items: [...(entrega ? [entrega.item] : []), ...novos.map((m) => ({
@@ -1705,11 +1763,14 @@ const METODOS = {
 }
 
 // vvpost vvbuilder <comando> e as ferramentas vvbuilder_* do MCP (contributes.commands), pelo conector vvbuilder.
-const COMANDOS = require('./comandos')({ json, send, status, ROTULO, erroHttp, repoAberto: () => repoAberto, origemAberta: () => origemAberta })
+/** A espera do vvbuilder_iniciar_projeto (os testes encurtam): até 45 s, relendo o repositório a cada 2 s. */
+const TEMPOS = { prontoMs: 45000, voltaMs: 2000 }
+const COMANDOS = require('./comandos')({ json, send, status, ROTULO, erroHttp, repoAberto: () => repoAberto, origemAberta: () => origemAberta, projetos, nomeDoRepo, TEMPOS })
 
 module.exports = {
   /** Para os testes: cada um começa sem leituras guardadas. */
-  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); trazidos.clear(); repoAberto = null; origemAberta = null },
+  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); trazidos.clear(); pendentes.clear(); require('./relay')._esquecer(); repoAberto = null; origemAberta = null },
+  _tempos: TEMPOS,
   _validade: (fator) => { escala = fator },
   commands: COMANDOS,
   PEDEM_ALGUEM,
