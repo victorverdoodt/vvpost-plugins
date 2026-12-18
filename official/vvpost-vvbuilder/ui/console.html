@@ -586,6 +586,44 @@ async function ligar(d) {
   return estado
 }
 
+// pedidoDoChat:início
+// O chat ligado ao MCP do VVPost pelo túnel pede acesso com um código; o VVPost (0.5.48-beta ou mais novo) mostra esse
+// código à página do VVBuilder por vvpost.relay, sem o endereço do túnel. Aqui só se aprova ou recusa: o túnel em si
+// fica na tela do MCP do VVPost.
+const temChat = () => !!(window.vvpost && vvpost.relay && typeof vvpost.relay.status === 'function' && (vvpost.context() || {}).relay)
+const minutos = (s) => Math.max(1, Math.round((Number(s) || 0) / 60))
+/** O que o Início mostra do chat: o pedido esperando, a linha do túnel ligado, ou nada. */
+function estadoDoChat(r) {
+  if (!r || r.status === 'off') return null
+  if (r.pairing && r.pairing.code) return { tipo: 'pedido', codigo: r.pairing.code, texto: `Um chat quer usar o MCP do VVPost. Confira se o código no chat é ${r.pairing.code} antes de aprovar.` + (r.pairing.expiresInS ? ` O pedido vale por mais ${minutos(r.pairing.expiresInS)} min.` : '') }
+  const via = r.tunnel === 'devtunnel' ? 'Dev Tunnels' : r.tunnel === 'cloudflare' ? 'Cloudflare' : null
+  if (r.status === 'error') return { tipo: 'linha', erro: true, texto: 'O túnel do MCP parou com erro.' }
+  if (r.status === 'running') return { tipo: 'linha', texto: `O túnel do MCP está subindo${via ? ' (' + via + ')' : ''}.` }
+  return { tipo: 'linha', texto: `O MCP do VVPost está aberto ao chat pelo túnel${via ? ' (' + via + ')' : ''}` + (r.unlockedForS > 0 ? `, com acesso liberado por mais ${minutos(r.unlockedForS)} min.` : '.') }
+}
+// pedidoDoChat:fim
+function cartaoDoChat(r) {
+  const e = estadoDoChat(r)
+  if (!e) return null
+  const abrir = el('button', { class: 'act', onclick: () => vvpost.relay.open().catch((x) => aviso(textoDoErro(x))) }, 'Abrir o MCP')
+  if (e.tipo === 'linha') return el('div', { class: 'row', style: 'margin:0 0 10px' }, el('span', { class: e.erro ? 'warn' : 'muted' }, e.texto), abrir)
+  const responder = async (aprovar) => {
+    try {
+      const novo = await (aprovar ? vvpost.relay.approve(e.codigo) : vvpost.relay.deny(e.codigo))
+      await mostrar('inicio')
+      if (aprovar) aviso(`Chat liberado${novo && novo.unlockedForS > 0 ? ' por ' + minutos(novo.unlockedForS) + ' min' : ''}.`, true)
+    } catch (x) {
+      if (x && x.code === 'CANCELLED') return
+      if (x && x.code === 'RELAY_NO_REQUEST') { await mostrar('inicio'); return aviso('Esse pedido do chat já expirou ou foi respondido. Se o chat pedir de novo, o código novo aparece aqui.') }
+      aviso(textoDoErro(x))
+    }
+  }
+  return el('div', { class: 'card' }, el('b', { class: 'warn' }, 'Um chat pede acesso'), el('div', {}, e.texto),
+    el('div', { class: 'row', style: 'margin:8px 0 0' },
+      el('button', { class: 'act primary', onclick: () => responder(true) }, `Aprovar ${e.codigo}`),
+      el('button', { class: 'act', onclick: () => responder(false) }, 'Recusar'), abrir))
+}
+
 async function inicio(main, projeto) {
   if (projeto) destinoEscolhido = String(projeto)
   const ws = await lerDestinos()
@@ -594,10 +632,11 @@ async function inicio(main, projeto) {
   if (!fora && !lista.some((d) => d.projeto === destinoEscolhido) && destinoEscolhido !== NOVO) destinoEscolhido = (lista.find((d) => d.aberto) || lista[0] || {}).projeto || null
   const d = fora ? null : lista.find((x) => x.projeto === destinoEscolhido) || null
   const info = d && d.info
-  const [prep, repos, vivo] = await Promise.all([
+  const [prep, repos, vivo, chat] = await Promise.all([
     vvpost.call('preparo', { projects: ws.projects || null, repo: ws.info || null, ...(d && { projeto: d.projeto }) }),
     get('/api/repos').catch(() => []),
-    vvpost.call('aoVivo').catch(() => null)
+    vvpost.call('aoVivo').catch(() => null),
+    temChat() ? vvpost.relay.status().catch(() => null) : null
   ])
   const estado = prep.estado || { workers: [], agents: [], repos: [] }
   // Remoto no GitHub: com o repositório já conectado ao VVBuilder pelo GitHub App (VVBuilder em servidor), o pedido vai
@@ -748,7 +787,11 @@ async function inicio(main, projeto) {
   const meus = (projs || []).filter((p) => p.repo === nome)
   const vistos = new Set([...esperando, ...rodando].map((j) => j.id))
   const ultimas = (jobs.rows || []).filter((j) => !vistos.has(j.id))
+  // O pedido do chat fica em cima de tudo: ele expira em minutos. Um vigia leve confere o código sem redesenhar o Início.
+  const chatSlot = el('div', {}, cartaoDoChat(chat))
+  let chatAgora = JSON.stringify(estadoDoChat(chat))
   pintar(main,
+    chatSlot,
     preparoCard,
     pedidoCard,
     esperando.length ? el('div', { class: 'card' }, el('b', { class: 'warn' }, `Esperam você (${esperando.length})`), tabelaJobs(esperando)) : null,
@@ -759,6 +802,14 @@ async function inicio(main, projeto) {
       el('td', {}, '#' + j.id), el('td', {}, j.title), el('td', {}, pill(j.status)), el('td', { class: 'muted' }, quando(j.updated_at))))))) : null)
   // O destino sem Git: o Git pode nascer fora desta página (a central, o painel Git, o vvpost git init). O Início confere
   // de tempos em tempos e se redesenha quando o destino ganha Git, sem precisar trocar de aba.
+  if (temChat()) {
+    const vigia = setInterval(async () => {
+      if (aba !== 'inicio' || !chatSlot.isConnected) return clearInterval(vigia)
+      const r = await vvpost.relay.status().catch(() => null)
+      const novo = JSON.stringify(estadoDoChat(r))
+      if (chatSlot.isConnected && novo !== chatAgora) { chatAgora = novo; pintar(chatSlot, cartaoDoChat(r)) }
+    }, 5000)
+  }
   if (d && !d.nome && podeRepo()) {
     const alvoAgora = d.projeto
     repetir(async () => {

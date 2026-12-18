@@ -325,6 +325,12 @@ caixa **Pedir ao VVBuilder** (onde, o pedido, execução ou projeto, teto de cus
 projeto escolhido em uma linha, e depois **Esperam você**, **Rodando**, os projetos e as últimas execuções do
 repositório.
 
+Com o VVPost 0.5.48-beta ou mais novo, quando um chat pede acesso ao MCP pelo túnel, o Início mostra em cima **Um chat
+pede acesso**, com o código que o chat também mostra e os botões **Aprovar** (o VVPost pede a confirmação com o
+código), **Recusar** e **Abrir o MCP**. Com o túnel ligado e nenhum pedido, fica uma linha só dizendo isso. O túnel em
+si, o endereço e o token continuam só na tela do MCP do VVPost; num VVPost mais antigo, o Início fica como era e o
+código aparece no balão.
+
 O detalhe de uma execução mostra em cima a barra das etapas (Planner, Coder, Gates, Revisor, Entrega), a mesma do
 balão, com a atual em destaque e há quanto tempo ela roda, e embaixo o que fazer agora: aprovar, responder, trazer a
 branch, **Tentar de novo** numa que falhou, ou a frase dizendo que nada espera você. O Pedido, os Passos (com o nome do
