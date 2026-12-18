@@ -891,11 +891,12 @@ const tituloChat = (j) => (doRelay(j) ? RELAY_NOME + ' · ' : '') + `#${j.id} ${
  * MCP do VVPost. Vem dos eventos do job (o worker grava a linha "[acp-relay] → ler src/app.py"). */
 function logDoRelay(events) {
   const out = []
-  for (const e of events || []) {
-    const m = LINHA_DO_RELAY.exec(String(e.text || ''))
-    if (!m) continue
-    const linha = m[1].trim()
-    if (!linha || /^(sessão |fim \()/.test(linha)) continue
+  // Um JSON que o chat entregou (o resultado do passo, o guia de revisão) pode vir numa linha ou numa linha por evento:
+  // as linhas seguidas se juntam até o JSON fechar, e a mensagem mostra o resultado legível no lugar do JSON cru. Uma
+  // ação no meio (→ ou ←) encerra a junção: o que não fechou fica como aviso curto, ou como log quando é uma linha só.
+  let junto = null
+  let depoisDaMarca = false
+  const linhaDeLog = (e, linha) => {
     const acao = /^→\s+(.*)$/.exec(linha)
     const erro = /^←\s+(.*)$/.exec(linha)
     out.push({
@@ -906,7 +907,124 @@ function logDoRelay(events) {
       ...(e.at && { at: String(e.at) })
     })
   }
+  const fechar = () => {
+    if (!junto) return
+    const { e, linhas } = junto
+    junto = null
+    const lido = resultadoLegivel(linhas.join('\n'), linhas.length > 1 || linhas[0].length > 200)
+    if (!lido) return linhaDeLog(e, linhas[0])
+    out.push({ id: 'relay-' + e.id, from: 'Relay', kind: ('resultado' + (e.step ? ' · ' + e.step : '')).slice(0, 24), text: lido, ...(e.at && { at: String(e.at) }) })
+  }
+  for (const e of events || []) {
+    const m = LINHA_DO_RELAY.exec(String(e.text || ''))
+    if (!m) continue
+    const linha = m[1].trim()
+    if (!linha || /^(sessão |fim \()/.test(linha)) continue
+    if (linha === MARCA_RESULTADO) {
+      fechar()
+      depoisDaMarca = true
+      continue
+    }
+    if (junto && /^[→←]\s/.test(linha)) fechar()
+    if (junto) {
+      junto.linhas.push(linha)
+      if (resultadoLegivel(junto.linhas.join('\n'), false) || junto.linhas.length >= 200) fechar()
+      continue
+    }
+    const comeca = linha.startsWith('{') || (depoisDaMarca && linha.startsWith('['))
+    depoisDaMarca = false
+    if (comeca) {
+      junto = { e, linhas: [linha] }
+      if (resultadoLegivel(linha, false)) fechar()
+      continue
+    }
+    linhaDeLog(e, linha)
+  }
+  fechar()
   return out.slice(-200)
+}
+
+// ---- O resultado entregue em JSON, legível no balão ------------------------------------------------------------------
+// O chat do relay entrega o resultado do passo como um objeto JSON (relay_fila.py: o resumo, a marca e o JSON numa linha).
+// O guia de revisão (guia_revisao.py) tem paradas com título, resumo, atenção, trechos e arquivos; o resto vira uma lista
+// de campos. O balão mostra isso em markdown, sem o código dos trechos (está no diff e na aba Guia da execução).
+
+/** A marca antes do JSON do passo no resumo do entregar (relay_fila.MARCA_RESULTADO, passo_codigo.py). */
+const MARCA_RESULTADO = '[resultado do relay]'
+const RESULTADO_MAX = 6000
+const ATENCAO = { troca: 'uma troca', contrato: 'um contrato', produto: 'produto', risco: 'um risco aceito', acessibilidade: 'acessibilidade' }
+const NOMES = { resumo: 'Resumo', arquivos: 'Arquivos', trechos: 'Trechos', atencao: 'Atenção', bloqueantes: 'Bloqueantes', sugestoes: 'Sugestões', aprova: 'Aprova', decisao: 'Decisão', motivo: 'Motivo', riscos: 'Riscos', proximos: 'Próximos passos' }
+const rotuloDoCampo = (k) => NOMES[k] || String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+const escalar = (v) => v === true ? 'sim' : v === false ? 'não' : String(v)
+
+/** Um item de lista numa linha: um trecho como arquivo:início-fim, um arquivo com a nota, um título com o resumo. */
+function umaLinha(x) {
+  if (x == null) return ''
+  if (typeof x !== 'object') return escalar(x)
+  if (Array.isArray(x)) return x.map(umaLinha).filter(Boolean).join('; ')
+  if (x.arquivo) {
+    const onde = x.inicio != null ? `${x.arquivo}:${x.inicio}${x.fim != null && x.fim !== x.inicio ? '-' + x.fim : ''}` : String(x.arquivo)
+    const nota = x.legenda || x.nota || x.resumo || ''
+    return '`' + onde.replace(/`/g, '') + '`' + (nota ? ' ' + escalar(nota) : '')
+  }
+  const titulo = x.titulo || x.title || x.nome
+  const resto = x.resumo || x.nota || x.descricao || x.motivo
+  if (titulo) return `**${escalar(titulo)}**${resto ? ': ' + escalar(resto) : ''}`
+  return Object.entries(x).filter(([k, v]) => k !== 'codigo' && v != null && typeof v !== 'object').map(([k, v]) => `${rotuloDoCampo(k)}: ${escalar(v)}`).join('; ')
+}
+
+/** O guia de revisão em markdown: uma parada por bloco, na ordem de leitura. */
+function guiaLegivel(g) {
+  return g.paradas.map((p, n) => {
+    const linhas = [`**${n + 1}. ${escalar(p.titulo || 'Parada')}**`]
+    if (p.resumo) linhas.push(escalar(p.resumo))
+    if (p.atencao) linhas.push(`_Olhe com atenção (${ATENCAO[p.atencao.tipo] || p.atencao.tipo || 'atenção'}):_ ${escalar(p.atencao.nota || '')}`)
+    for (const t of p.trechos || []) linhas.push('- ' + umaLinha(t))
+    for (const a of p.arquivos || []) linhas.push('- ' + umaLinha(a))
+    return linhas.join('\n')
+  }).join('\n\n')
+}
+
+/** Um objeto qualquer em markdown: o título em negrito, o resumo como parágrafo, e cada campo com o seu rótulo. */
+function objetoLegivel(v) {
+  if (Array.isArray(v)) return v.map((x) => '- ' + umaLinha(x)).join('\n')
+  const linhas = []
+  const titulo = v.titulo || v.title
+  if (titulo) linhas.push(`**${escalar(titulo)}**`)
+  if (typeof v.resumo === 'string') linhas.push(v.resumo)
+  for (const [k, val] of Object.entries(v)) {
+    if (['titulo', 'title', 'codigo'].includes(k) || (k === 'resumo' && typeof val === 'string') || val == null) continue
+    if (Array.isArray(val)) {
+      if (!val.length) continue
+      linhas.push(`**${rotuloDoCampo(k)}:**\n` + val.map((x) => '- ' + umaLinha(x)).join('\n'))
+    } else if (typeof val === 'object') {
+      const um = umaLinha(val)
+      if (um) linhas.push(`**${rotuloDoCampo(k)}:** ${um}`)
+    } else linhas.push(`**${rotuloDoCampo(k)}:** ${escalar(val)}`)
+  }
+  return linhas.join('\n\n')
+}
+
+/**
+ * O texto com um resultado em JSON (depois da marca do relay, ou o texto todo) em markdown legível; null quando não é
+ * um JSON que fecha. Com `cortado`, um JSON que não fecha vira um aviso curto no lugar do JSON cru.
+ */
+function resultadoLegivel(texto, cortado) {
+  const s = String(texto || '')
+  const i = s.lastIndexOf(MARCA_RESULTADO)
+  const antes = i >= 0 ? s.slice(0, i).trim() : ''
+  const json = (i >= 0 ? s.slice(i + MARCA_RESULTADO.length) : s).trim()
+  if (!/^[{[]/.test(json)) return null
+  let v
+  try {
+    v = JSON.parse(json)
+  } catch {
+    return cortado ? [antes, '_O resultado do passo veio em JSON e chegou cortado aqui: abra a execução para ver inteiro._'].filter(Boolean).join('\n\n') : null
+  }
+  if (!v || typeof v !== 'object') return null
+  const corpo = Array.isArray(v.paradas) ? guiaLegivel(v) : objetoLegivel(v)
+  const tudo = [antes, corpo].filter(Boolean).join('\n\n')
+  return tudo.length > RESULTADO_MAX ? tudo.slice(0, RESULTADO_MAX) + '\n\n_(continua na execução)_' : tudo
 }
 
 // ---- Preparo: o que falta para a integração funcionar -------------------------------------------------------------
@@ -1246,7 +1364,7 @@ async function conversaOuExecucao(ctx) {
       me: ehVoce(m.de),
       ...(m.para && m.para !== 'todos' && { to: quem(m.para) }),
       ...(TIPO[m.tipo] && { kind: (TIPO[m.tipo] + (m.passo ? ' · ' + m.passo : '')).slice(0, 24) }),
-      text: m.texto || '',
+      text: resultadoLegivel(m.texto, false) || m.texto || '',
       at: m.criado_em,
       ...((m.anexos || []).length && { attachments: m.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12), ...(x.bytes && { size: x.bytes }) })) }),
       ...(aberta && ATIVO.includes(j.status) && { open: true }),
@@ -1792,6 +1910,7 @@ module.exports = {
   opcoesDaPergunta,
   perguntasRespondidas,
   perguntaDoPlanner,
+  resultadoLegivel,
   explorer,
   destinos,
   nomeDoRepo,
