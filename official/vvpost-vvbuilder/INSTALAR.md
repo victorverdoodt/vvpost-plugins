@@ -83,6 +83,10 @@ projeto, o Git, grava os arquivos e faz o commit, e o job principal abre com ess
 3. `executar {acao: "vvbuilder_iniciar_projeto", argumentos: {projeto, texto, arquivos}}`, com o pedido e os caminhos
    que o passo 2 devolveu (um por linha). Ele espera até 45 s o repositório do projeto chegar ao VVBuilder e abre a
    execução com o pedido e a lista dos arquivos.
+4. Sem esteira no repositório, o passo 3 não abre nada e diz o caminho: `vvbuilder_regras_da_esteira` (o formato, os
+   papéis, os plugins instalados e um exemplo), `vvbuilder_propor_esteira {yaml}` (simula, sem gravar) e
+   `vvbuilder_aplicar_esteira {proposta}`, que leva a proposta ao balão do VVBuilder, onde a pessoa clica Aplicar. Depois,
+   o passo 3 de novo. Com `sem-esteira: true`, o passo 3 abre com as regras do painel.
 
 Funciona num workspace sem Git: o passo 2 cria o Git do projeto, e não há nada a preparar no VVPost antes. Quem manda
 os commits do projeto ao VVBuilder é o VVPost aberto: desde o 0.5.45-beta, ele cadastra o repositório e manda os commits
@@ -146,6 +150,12 @@ ORQUESTRADOR (sem token de etapa)
    c. executar {acao: "vvbuilder_iniciar_projeto", argumentos: {projeto, texto: <o pedido>, arquivos: <os caminhos do
       passo b, um por linha>}}. Se ele responder que o repositório ainda não chegou, peça à pessoa para deixar a janela
       do VVPost visível e chame de novo.
+   d. Se ele responder que o repositório ainda não tem esteira: executar {acao: "vvbuilder_regras_da_esteira",
+      argumentos: {repo, objetivo: <o pedido>}}, monte o esteira.yaml para o objetivo (os plugins que o pedido precisa
+      em desenvolver.ferramentas.code e fix), executar {acao: "vvbuilder_propor_esteira", argumentos: {yaml}} até ele
+      aceitar, e executar {acao: "vvbuilder_aplicar_esteira", argumentos: {proposta}}. Diga à pessoa que a esteira
+      espera o Aplicar dela no balão do VVBuilder; chame aplicar de novo até ela aplicar ou recusar. Aplicada, repita o
+      passo c com os mesmos argumentos.
 3. O ciclo, até a esteira terminar:
    a. executar {acao: "vvbuilder_pegar_tarefa"}. Guarde o token, o papel e o pedido; se o pedido vier em partes, pegue
       as outras com parte.

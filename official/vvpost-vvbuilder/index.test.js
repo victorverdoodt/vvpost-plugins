@@ -1834,7 +1834,8 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
   assert.equal(m.version, '0.41.0')
-  assert.ok(m.contributes.commands.items.length <= 40)
+  // 42 com os três da esteira (regras, propor, aplicar): o teto só lembra que cada comando é uma ferramenta no MCP.
+  assert.ok(m.contributes.commands.items.length <= 42)
 })
 
 test('relay: estado_da_esteira diz o próximo passo (nada, pegar o que espera, retomar o largado) e o modo, sem cache', async () => {
@@ -2343,4 +2344,149 @@ test('regressão (job #7): o resultado entregue em JSON aparece legível no bal�
   assert.ok(r.messages.some((m) => m.text.startsWith('**No canal**')))
   assert.ok(r.messages.every((m) => !m.text.includes('"titulo"') && m.text !== '[resultado do relay]'))
   assert.ok(r.messages.some((m) => m.text === 'ler cena/medalhao.py'))
+})
+
+
+// ---- A esteira montada no iniciar projeto (esteira.js; Victor, 18/12) -----------------------------------------------
+
+const GUIA = (temEsteira, liberado = []) => ({
+  formato: 'versao: 1, repositorios: [...]',
+  opcoes_desenvolver: { ferramentas: 'por etapa', modo: 'codigo ou documentacao' },
+  etapas: [{ etapa: 'plan', papel: 'Planner', so_leitura: true }, { etapa: 'code', papel: 'Coder', so_leitura: false }],
+  perfis: { leitura: [] },
+  padroes: '*, plugin:<id>/*',
+  plugins: [
+    { plugin: 'vvpost-ferramenta-blender', kit: 'blender', padrao: 'plugin:vvpost-ferramenta-blender/*', ferramentas: [{ ferramenta: 'vv-blender', uso: 'render' }], workers: ['pc'], liberado_em: liberado },
+    { plugin: null, kit: 'openscad', padrao: 'openscad', ferramentas: [{ ferramenta: 'openscad', uso: 'stl' }], workers: ['pc'], liberado_em: [] }
+  ],
+  repo: { repo: 'estoque', cliente: null, tem_esteira: temEsteira, pasta_vvpost: true, desenvolver: {} },
+  modo: 'codigo'
+})
+
+function orquestradorComEsteira(guia) {
+  const o = orquestrador()
+  o.guia = guia
+  o.aplicados = []
+  o.simulados = []
+  const base = o.ctx
+  o.ctx = (extra) => {
+    const c = base(extra)
+    const enviar = c.http.send
+    c.http.send = async (req) => {
+      const path = req.url.split('?')[0]
+      if (path === '/api/esteira/regras') {
+        o.pedidos.push({ method: req.method, url: req.url })
+        const texto = JSON.stringify(o.guia)
+        return { status: 200, body: texto, json: () => JSON.parse(texto) }
+      }
+      if (path === '/api/esteira' && req.method === 'PUT') {
+        const simular = /simular=true/.test(req.url)
+        ;(simular ? o.simulados : o.aplicados).push(req.body)
+        if (/quebrado/.test(req.body)) {
+          const t = JSON.stringify({ detail: 'repositorios[0].etapas[0].desenvolver.modo: codigo ou documentacao.' })
+          return { status: 400, body: t, json: () => JSON.parse(t) }
+        }
+        const t = JSON.stringify({ simulado: simular, mudancas: [{ repo: 'estoque', novo: false, campos: { esteira: [null, {}] } }], fora_do_arquivo: ['outro'], repositorios: [{ repo: 'estoque' }] })
+        return { status: 200, body: t, json: () => JSON.parse(t) }
+      }
+      return enviar(req)
+    }
+    return c
+  }
+  return o
+}
+
+test('esteira: sem esteira, o iniciar_projeto não abre o job e diz o caminho; com sem-esteira, abre', async (t) => {
+  Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
+  t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
+  const o = orquestradorComEsteira(GUIA(false))
+  o.kinds.estoque = 'github' // o VVBuilder clona sozinho: pronto na hora
+  const r = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'Modele a peça no Blender e renderize', repo: 'estoque' } }))
+  assert.equal(r.ok, false)
+  assert.equal(r.esteira, false)
+  assert.equal(o.jobs.length, 0)
+  assert.match(r.text, /ainda não tem esteira: nada foi aberto\..*O pedido cita vvpost-ferramenta-blender, que só entra liberado na esteira\.\nPróximo passo: vvbuilder_regras_da_esteira/s)
+  assert.deepEqual(r.plugins, [{ plugin: 'vvpost-ferramenta-blender', padrao: 'plugin:vvpost-ferramenta-blender/*' }])
+  assert.match(r.exemplo, /code: \{permitir: \["relay:\*", "leitura", "contrato", "docs", "plugin:vvpost-ferramenta-blender\/\*"\]\}/)
+  plugin._esquecer()
+  const aberto = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'Modele a peça', repo: 'estoque', 'sem-esteira': true } }))
+  assert.equal(aberto.id, 60)
+})
+
+test('esteira: com esteira que não libera o plugin citado, abre e avisa; liberado, não avisa', async (t) => {
+  Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
+  t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
+  const o = orquestradorComEsteira(GUIA(true))
+  o.kinds.estoque = 'github'
+  const r = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'Renderize no blender.', repo: 'estoque' } }))
+  assert.equal(r.id, 60)
+  assert.match(r.text, /\nAtenção: o pedido cita vvpost-ferramenta-blender, que a etapa de código desta esteira não libera \(plugin:vvpost-ferramenta-blender\/\* em desenvolver\.ferramentas\.code\.permitir\)/)
+  assert.deepEqual(r.plugins_fora, [{ plugin: 'vvpost-ferramenta-blender', padrao: 'plugin:vvpost-ferramenta-blender/*' }])
+  plugin._esquecer()
+  o.guia = GUIA(true, ['spec', 'code'])
+  const ok = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'Renderize no blender.', repo: 'estoque' } }))
+  assert.doesNotMatch(ok.text, /Atenção/)
+  assert.equal(ok.plugins_fora, undefined)
+})
+
+test('esteira: regras, propor (só simula) e aplicar só pelo clique da pessoa no balão', async (t) => {
+  const espera = require('./esteira').ESPERA
+  Object.assign(espera, { ms: 40, voltaMs: 5 })
+  t.after(() => Object.assign(espera, { ms: 60000, voltaMs: 1000 }))
+  plugin._esquecer()
+  const o = orquestradorComEsteira(GUIA(false))
+  const regras = await plugin.commands['regras-da-esteira'].run(o.ctx({ args: { repo: 'estoque', objetivo: 'um render no Blender' } }))
+  assert.match(regras.text, /^Esteira de estoque: nenhuma ainda/)
+  assert.match(regras.text, /- vvpost-ferramenta-blender: vv-blender \(render\)\. Libera com plugin:vvpost-ferramenta-blender\/\*; ainda não entra em nenhuma etapa\./)
+  assert.match(regras.exemplo, /plugin:vvpost-ferramenta-blender\/\*/)
+  assert.equal(o.pedidos.find((p) => p.url.startsWith('/api/esteira/regras')).url, '/api/esteira/regras?repo=estoque')
+
+  const recusado = await plugin.commands['propor-esteira'].run(o.ctx({ args: { yaml: 'quebrado: sim' } }))
+  assert.equal(recusado.ok, false)
+  assert.match(recusado.text, /^O VVBuilder recusou o arquivo: .*modo: codigo ou documentacao\./)
+
+  const yaml = 'versao: 1\nrepositorios:\n  - repo: estoque\n    etapas:\n      - desenvolver: {agente: acp-relay}\n'
+  const prop = await plugin.commands['propor-esteira'].run(o.ctx({ args: { yaml } }))
+  assert.equal(prop.proposta, 'p1')
+  assert.match(prop.text, /^Proposta p1 válida, nada gravado\.\nMuda: estoque: esteira\.\nFicam como estão \(fora do arquivo\): outro\./)
+  assert.equal(o.aplicados.length, 0)
+  // Proposta sem pedido de aplicar não aparece no balão.
+  let lista = await plugin.pages.console.call(o.ctx({ method: 'chat.threads', params: {} }))
+  assert.ok(!lista.threads.some((x) => x.id.startsWith('esteira:')))
+
+  // Pediu: espera a pessoa e diz que espera; o balão mostra a proposta com o arquivo e Aplicar/Recusar.
+  const esperando = await plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p1' } }))
+  assert.equal(esperando.estado, 'esperando')
+  assert.equal(o.aplicados.length, 0)
+  lista = await plugin.pages.console.call(o.ctx({ method: 'chat.threads', params: {} }))
+  assert.deepEqual(lista.threads[0], { id: 'esteira:p1', title: 'Esteira para aplicar: estoque', detail: 'proposta pelo chat do relay · nada gravado ainda', badge: 'aplicar', tone: 'warning', waiting: true })
+  const conversa = await plugin.pages.console.call(o.ctx({ method: 'chat.thread', params: { id: 'esteira:p1' } }))
+  assert.match(conversa.messages[0].text, /```yaml\nversao: 1\n/)
+  assert.deepEqual(conversa.actions.map((a) => a.id), ['aplicar', 'recusar'])
+
+  // A pessoa clica Aplicar enquanto o comando espera: grava e o comando conta.
+  Object.assign(espera, { ms: 2000 })
+  const comando = plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p1' } }))
+  await dormir(15)
+  const clicou = await plugin.pages.console.call(o.ctx({ method: 'chat.action', params: { id: 'esteira:p1', action: 'aplicar' } }))
+  assert.match(clicou.message, /^Esteira aplicada/)
+  assert.deepEqual(o.aplicados, [yaml])
+  const feito = await comando
+  assert.equal(feito.estado, 'aplicada')
+  assert.match(feito.text, /Próximo passo: chame vvbuilder_iniciar_projeto de novo/)
+  lista = await plugin.pages.console.call(o.ctx({ method: 'chat.threads', params: {} }))
+  assert.ok(!lista.threads.some((x) => x.id.startsWith('esteira:')))
+  const deNovo = await plugin.pages.console.call(o.ctx({ method: 'chat.action', params: { id: 'esteira:p1', action: 'aplicar' } }))
+  assert.match(deNovo.message, /já foi aplicada/)
+  assert.equal(o.aplicados.length, 1)
+
+  // Recusar com a nota: o comando devolve a nota.
+  Object.assign(espera, { ms: 40 })
+  await plugin.commands['propor-esteira'].run(o.ctx({ args: { yaml } }))
+  await plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p2' } }))
+  await plugin.pages.console.call(o.ctx({ method: 'chat.action', params: { id: 'esteira:p2', action: 'recusar', text: 'sem o relay no fix' } }))
+  const recusada = await plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p2' } }))
+  assert.equal(recusada.estado, 'recusada')
+  assert.equal(recusada.nota, 'sem o relay no fix')
+  await assert.rejects(plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p9' } })), /não existe/)
 })

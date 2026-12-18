@@ -199,10 +199,26 @@
               "type": "boolean",
               "description": "Abre uma conversa em vez de uma execução"
             },
-            { "name": "objetivo", "type": "string", "description": "O que a frente entrega (a central precisa das quatro partes)" },
-            { "name": "pronto", "type": "string", "description": "Como saber que terminou: o comando ou o cenário que passa" },
-            { "name": "area", "type": "string", "description": "Pastas e arquivos que a frente pode mudar" },
-            { "name": "nao-tocar", "type": "string", "description": "O que fica de fora (arquivos, contrato, gates)" },
+            {
+              "name": "objetivo",
+              "type": "string",
+              "description": "O que a frente entrega (a central precisa das quatro partes)"
+            },
+            {
+              "name": "pronto",
+              "type": "string",
+              "description": "Como saber que terminou: o comando ou o cenário que passa"
+            },
+            {
+              "name": "area",
+              "type": "string",
+              "description": "Pastas e arquivos que a frente pode mudar"
+            },
+            {
+              "name": "nao-tocar",
+              "type": "string",
+              "description": "O que fica de fora (arquivos, contrato, gates)"
+            },
             {
               "name": "modo",
               "type": "string",
@@ -212,7 +228,7 @@
         },
         {
           "name": "iniciar-projeto",
-          "description": "Relay: abre o job principal de um projeto que o chat iniciou pelo VVPost (enviar_arquivo e iniciar_projeto): espera até 45 s o repositório do projeto chegar ao VVBuilder (o VVPost aberto o cadastra e manda os commits) e abre a execução como o pedir, com o pedido e os arquivos de contexto.",
+          "description": "Relay: abre o job principal de um projeto que o chat iniciou pelo VVPost (enviar_arquivo e iniciar_projeto): espera até 45 s o repositório do projeto chegar ao VVBuilder e abre a execução como o pedir, com o pedido e os arquivos de contexto. Sem esteira no repositório, não abre: devolve o caminho (regras, propor e aplicar a esteira do objetivo).",
           "access": "write",
           "effect": "start",
           "args": [
@@ -253,6 +269,56 @@
               "name": "modo",
               "type": "string",
               "description": "documentacao quando o pedido é só documentação (specs, diagramas, ADRs): o VVBuilder escreve só documentos, sem código nem testes, e os gates conferem isso. Padrão: codigo"
+            },
+            {
+              "name": "sem-esteira",
+              "type": "boolean",
+              "description": "Abre mesmo sem esteira no repositório, com as regras do painel (sem ferramenta de plugin)"
+            }
+          ]
+        },
+        {
+          "name": "regras-da-esteira",
+          "description": "As regras para montar a esteira de um repositório: o formato do esteira.yaml, as opções do desenvolver, as etapas e os papéis, os plugins instalados nos workers online (com o plugin:<id>/* e onde já entram) e a esteira que vale. Só lê.",
+          "access": "read",
+          "args": [
+            {
+              "name": "repo",
+              "type": "string",
+              "positional": true,
+              "description": "O repositório no VVBuilder (o que iniciar-projeto devolveu)"
+            },
+            {
+              "name": "objetivo",
+              "type": "string",
+              "description": "O pedido, para o exemplo trazer os plugins que ele cita"
+            }
+          ]
+        },
+        {
+          "name": "propor-esteira",
+          "description": "Valida e simula um esteira.yaml no VVBuilder, sem gravar, e guarda a proposta para a pessoa aplicar (vvbuilder_aplicar_esteira).",
+          "access": "read",
+          "args": [
+            {
+              "name": "yaml",
+              "type": "string",
+              "required": true,
+              "description": "O arquivo da esteira (versao 1, repositorios)"
+            }
+          ]
+        },
+        {
+          "name": "aplicar-esteira",
+          "description": "Leva a proposta ao balão do VVBuilder no VVPost, onde a pessoa aplica ou recusa; só o clique dela grava. Espera a resposta até 1 minuto e diz como ficou; chame de novo para saber.",
+          "access": "write",
+          "args": [
+            {
+              "name": "proposta",
+              "type": "string",
+              "required": true,
+              "positional": true,
+              "description": "O id que vvbuilder_propor_esteira devolveu"
             }
           ]
         },
