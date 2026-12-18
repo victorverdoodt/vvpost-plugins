@@ -278,47 +278,30 @@
           ]
         },
         {
-          "name": "regras-da-esteira",
-          "description": "As regras para montar a esteira de um repositório: o formato do esteira.yaml, as opções do desenvolver, as etapas e os papéis, os plugins instalados nos workers online (com o plugin:<id>/* e onde já entram) e a esteira que vale. Só lê.",
-          "access": "read",
+          "name": "montar-esteira",
+          "description": "A esteira de um repositório, em três passos: { repo, objetivo } só lê as regras (o formato do esteira.yaml, as opções do desenvolver, as etapas e os papéis, os plugins instalados nos workers online com o plugin:<id>/* e a esteira que vale) e um exemplo; { yaml } valida e simula o arquivo no VVBuilder, sem gravar, e guarda a proposta; { proposta } leva a proposta ao balão do VVBuilder no VVPost, onde a pessoa aplica ou recusa (só o clique dela grava), e espera a resposta até 1 minuto.",
+          "access": "write",
           "args": [
             {
               "name": "repo",
               "type": "string",
               "positional": true,
-              "description": "O repositório no VVBuilder (o que iniciar-projeto devolveu)"
+              "description": "O repositório no VVBuilder (o que iniciar-projeto devolveu), para ler as regras"
             },
             {
               "name": "objetivo",
               "type": "string",
               "description": "O pedido, para o exemplo trazer os plugins que ele cita"
-            }
-          ]
-        },
-        {
-          "name": "propor-esteira",
-          "description": "Valida e simula um esteira.yaml no VVBuilder, sem gravar, e guarda a proposta para a pessoa aplicar (vvbuilder_aplicar_esteira).",
-          "access": "read",
-          "args": [
+            },
             {
               "name": "yaml",
               "type": "string",
-              "required": true,
-              "description": "O arquivo da esteira (versao 1, repositorios)"
-            }
-          ]
-        },
-        {
-          "name": "aplicar-esteira",
-          "description": "Leva a proposta ao balão do VVBuilder no VVPost, onde a pessoa aplica ou recusa; só o clique dela grava. Espera a resposta até 1 minuto e diz como ficou; chame de novo para saber.",
-          "access": "write",
-          "args": [
+              "description": "O arquivo da esteira (versao 1, repositorios), para simular e guardar a proposta"
+            },
             {
               "name": "proposta",
               "type": "string",
-              "required": true,
-              "positional": true,
-              "description": "O id que vvbuilder_propor_esteira devolveu"
+              "description": "O id que a simulação devolveu, para levar ao balão"
             }
           ]
         },

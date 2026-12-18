@@ -394,8 +394,8 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
             text: `O repositório ${pronto.nome} do projeto ${projeto} chegou ao VVBuilder e ainda não tem esteira: nada foi aberto. ` +
               'Monte a esteira para o objetivo antes, para o job não rodar com as regras do painel (sem os plugins).' +
               (fora.length ? ` O pedido cita ${fora.map(est.rotuloPlugin).join(', ')}, que só entra liberado na esteira.` : '') +
-              proximo(`vvbuilder_regras_da_esteira { repo: "${pronto.nome}", objetivo } traz o formato, os plugins e um exemplo; ` +
-                'vvbuilder_propor_esteira { yaml } simula; vvbuilder_aplicar_esteira { proposta } leva ao balão do VVBuilder, onde a pessoa aplica; ' +
+              proximo(`vvbuilder_montar_esteira { repo: "${pronto.nome}", objetivo } traz o formato, os plugins e um exemplo; ` +
+                'vvbuilder_montar_esteira { yaml } simula; vvbuilder_montar_esteira { proposta } leva ao balão do VVBuilder, onde a pessoa aplica; ' +
                 'depois chame vvbuilder_iniciar_projeto de novo com os mesmos argumentos. Para abrir com as regras do painel, passe sem-esteira: true.'),
             ok: false,
             pronto: true,
@@ -423,7 +423,7 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
         const aviso = fora.length
           ? `\nAtenção: o pedido cita ${fora.map(est.rotuloPlugin).join(', ')}, que a etapa de código desta esteira não libera ` +
             `(${fora.map((p) => p.padrao).join(', ')} em desenvolver.ferramentas.code.permitir): proponha a esteira com ele ` +
-            '(vvbuilder_propor_esteira) antes do passo de código, ou o Coder fica sem a ferramenta.'
+            '(vvbuilder_montar_esteira) antes do passo de código, ou o Coder fica sem a ferramenta.'
           : ''
         return {
           ...r,

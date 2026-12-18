@@ -1875,8 +1875,8 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
   assert.equal(m.version, '0.42.0')
-  // 42 com os três da esteira (regras, propor, aplicar): o teto só lembra que cada comando é uma ferramenta no MCP.
-  assert.ok(m.contributes.commands.items.length <= 42)
+  // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
+  assert.ok(m.contributes.commands.items.length <= 40)
 })
 
 test('relay: estado_da_esteira diz o próximo passo (nada, pegar o que espera, retomar o largado) e o modo, sem cache', async () => {
@@ -2515,7 +2515,7 @@ test('esteira: sem esteira, o iniciar_projeto não abre o job e diz o caminho; c
   assert.equal(r.ok, false)
   assert.equal(r.esteira, false)
   assert.equal(o.jobs.length, 0)
-  assert.match(r.text, /ainda não tem esteira: nada foi aberto\..*O pedido cita vvpost-ferramenta-blender, que só entra liberado na esteira\.\nPróximo passo: vvbuilder_regras_da_esteira/s)
+  assert.match(r.text, /ainda não tem esteira: nada foi aberto\..*O pedido cita vvpost-ferramenta-blender, que só entra liberado na esteira\.\nPróximo passo: vvbuilder_montar_esteira/s)
   assert.deepEqual(r.plugins, [{ plugin: 'vvpost-ferramenta-blender', padrao: 'plugin:vvpost-ferramenta-blender/*' }])
   assert.match(r.exemplo, /code: \{permitir: \["relay:\*", "leitura", "contrato", "docs", "plugin:vvpost-ferramenta-blender\/\*"\]\}/)
   plugin._esquecer()
@@ -2545,18 +2545,18 @@ test('esteira: regras, propor (só simula) e aplicar só pelo clique da pessoa n
   t.after(() => Object.assign(espera, { ms: 60000, voltaMs: 1000 }))
   plugin._esquecer()
   const o = orquestradorComEsteira(GUIA(false))
-  const regras = await plugin.commands['regras-da-esteira'].run(o.ctx({ args: { repo: 'estoque', objetivo: 'um render no Blender' } }))
+  const regras = await plugin.commands['montar-esteira'].run(o.ctx({ args: { repo: 'estoque', objetivo: 'um render no Blender' } }))
   assert.match(regras.text, /^Esteira de estoque: nenhuma ainda/)
   assert.match(regras.text, /- vvpost-ferramenta-blender: vv-blender \(render\)\. Libera com plugin:vvpost-ferramenta-blender\/\*; ainda não entra em nenhuma etapa\./)
   assert.match(regras.exemplo, /plugin:vvpost-ferramenta-blender\/\*/)
   assert.equal(o.pedidos.find((p) => p.url.startsWith('/api/esteira/regras')).url, '/api/esteira/regras?repo=estoque')
 
-  const recusado = await plugin.commands['propor-esteira'].run(o.ctx({ args: { yaml: 'quebrado: sim' } }))
+  const recusado = await plugin.commands['montar-esteira'].run(o.ctx({ args: { yaml: 'quebrado: sim' } }))
   assert.equal(recusado.ok, false)
   assert.match(recusado.text, /^O VVBuilder recusou o arquivo: .*modo: codigo ou documentacao\./)
 
   const yaml = 'versao: 1\nrepositorios:\n  - repo: estoque\n    etapas:\n      - desenvolver: {agente: acp-relay}\n'
-  const prop = await plugin.commands['propor-esteira'].run(o.ctx({ args: { yaml } }))
+  const prop = await plugin.commands['montar-esteira'].run(o.ctx({ args: { yaml } }))
   assert.equal(prop.proposta, 'p1')
   assert.match(prop.text, /^Proposta p1 válida, nada gravado\.\nMuda: estoque: esteira\.\nFicam como estão \(fora do arquivo\): outro\./)
   assert.equal(o.aplicados.length, 0)
@@ -2565,7 +2565,7 @@ test('esteira: regras, propor (só simula) e aplicar só pelo clique da pessoa n
   assert.ok(!lista.threads.some((x) => x.id.startsWith('esteira:')))
 
   // Pediu: espera a pessoa e diz que espera; o balão mostra a proposta com o arquivo e Aplicar/Recusar.
-  const esperando = await plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p1' } }))
+  const esperando = await plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p1' } }))
   assert.equal(esperando.estado, 'esperando')
   assert.equal(o.aplicados.length, 0)
   lista = await plugin.pages.console.call(o.ctx({ method: 'chat.threads', params: {} }))
@@ -2576,7 +2576,7 @@ test('esteira: regras, propor (só simula) e aplicar só pelo clique da pessoa n
 
   // A pessoa clica Aplicar enquanto o comando espera: grava e o comando conta.
   Object.assign(espera, { ms: 2000 })
-  const comando = plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p1' } }))
+  const comando = plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p1' } }))
   await dormir(15)
   const clicou = await plugin.pages.console.call(o.ctx({ method: 'chat.action', params: { id: 'esteira:p1', action: 'aplicar' } }))
   assert.match(clicou.message, /^Esteira aplicada/)
@@ -2592,11 +2592,11 @@ test('esteira: regras, propor (só simula) e aplicar só pelo clique da pessoa n
 
   // Recusar com a nota: o comando devolve a nota.
   Object.assign(espera, { ms: 40 })
-  await plugin.commands['propor-esteira'].run(o.ctx({ args: { yaml } }))
-  await plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p2' } }))
+  await plugin.commands['montar-esteira'].run(o.ctx({ args: { yaml } }))
+  await plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p2' } }))
   await plugin.pages.console.call(o.ctx({ method: 'chat.action', params: { id: 'esteira:p2', action: 'recusar', text: 'sem o relay no fix' } }))
-  const recusada = await plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p2' } }))
+  const recusada = await plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p2' } }))
   assert.equal(recusada.estado, 'recusada')
   assert.equal(recusada.nota, 'sem o relay no fix')
-  await assert.rejects(plugin.commands['aplicar-esteira'].run(o.ctx({ args: { proposta: 'p9' } })), /não existe/)
+  await assert.rejects(plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p9' } })), /não existe/)
 })

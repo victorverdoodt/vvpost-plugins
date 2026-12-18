@@ -1,18 +1,18 @@
 // A esteira montada no iniciar projeto (Victor, 18/12: "receber as regras da esteira, plugins e já montar a esteira certa
-// pro objetivo"). Três comandos do MCP do VVPost:
-//   regras-da-esteira  só lê: o formato, as etapas e os papéis, os plugins instalados com o plugin:<id>/* e a esteira
-//                      que vale para o repositório (GET /api/esteira/regras do orquestrador).
-//   propor-esteira     valida e simula o arquivo (PUT /api/esteira?simular=true), sem gravar; guarda a proposta.
-//   aplicar-esteira    pede à pessoa: a proposta aparece no balão do VVBuilder com Aplicar e Recusar, como uma
-//                      execução que espera aprovação. Só o clique da pessoa grava (PUT /api/esteira); o comando espera
-//                      a resposta um pouco e diz como ficou.
+// pro objetivo"). Um comando do MCP do VVPost, montar-esteira, em três passos (um só, pelo teto de 40 comandos do VVPost):
+//   { repo, objetivo }  só lê: o formato, as etapas e os papéis, os plugins instalados com o plugin:<id>/* e a esteira
+//                       que vale para o repositório (GET /api/esteira/regras do orquestrador).
+//   { yaml }            valida e simula o arquivo (PUT /api/esteira?simular=true), sem gravar; guarda a proposta.
+//   { proposta }        pede à pessoa: a proposta aparece no balão do VVBuilder com Aplicar e Recusar, como uma
+//                       execução que espera aprovação. Só o clique da pessoa grava (PUT /api/esteira); o comando espera
+//                       a resposta um pouco e diz como ficou.
 // O iniciar-projeto lê as regras antes de abrir o job: sem esteira, devolve o caminho em vez de abrir; com esteira,
 // avisa quando o pedido cita um plugin instalado que a etapa de código não libera.
 
 const PROPOSTA_MS = 60 * 60000
 const PROPOSTAS_MAX = 20
 const YAML_MAX = 200000
-/** A espera do aplicar-esteira pela resposta da pessoa no balão (os testes encurtam). */
+/** A espera do montar-esteira { proposta } pela resposta da pessoa no balão (os testes encurtam). */
 const ESPERA = { ms: 60000, voltaMs: 1000 }
 // As palavras que não dizem qual é o plugin (vvpost-ferramenta-blender diz blender).
 const GENERICAS = new Set(['vvpost', 'ferramenta', 'ferramentas', 'plugin', 'kit', 'tool', 'tools', 'cli', 'mcp'])
@@ -129,70 +129,72 @@ module.exports = function esteira({ erroHttp }) {
     return dados
   }
 
+  async function lerRegras(ctx) {
+    const repo = String(ctx.args.repo || '').trim()
+    if (repo && !NOME.test(repo)) throw erro(`repo: nome inválido (${repo}).`)
+    const g = await regras(ctx, repo || null)
+    if (!g) throw erro('Este VVBuilder ainda não tem as regras da esteira (GET /api/esteira/regras): atualize o orquestrador.', 'HTTP_404')
+    const citados = pluginsFora(ctx.args.objetivo || '', g)
+    return {
+      text: textoDasRegras(g, repo, citados) + proximo('monte o arquivo para o objetivo e chame vvbuilder_montar_esteira { yaml }; ele só simula.'),
+      ...g,
+      exemplo: exemplo(g.repo ? g.repo.repo : repo, citados)
+    }
+  }
+
+  async function propor(ctx) {
+    const yaml = String(ctx.args.yaml || '')
+    if (!yaml.trim()) throw erro('Mande o arquivo da esteira em yaml (vvbuilder_montar_esteira { repo } traz o formato e um exemplo).')
+    if (Buffer.byteLength(yaml) > YAML_MAX) throw erro('O arquivo passa de 200 KB.')
+    const { r, dados } = await pedir(ctx, 'PUT', '/api/esteira?simular=true', yaml)
+    if (r.status === 400 || r.status === 422) {
+      const e = erroHttp('PUT', '/api/esteira', r)
+      return { ok: false, text: `O VVBuilder recusou o arquivo: ${e.message}` + proximo('corrija e chame vvbuilder_montar_esteira { yaml } de novo.') }
+    }
+    if (r.status >= 400) throw erroHttp('PUT', '/api/esteira', r)
+    limpar()
+    const id = `p${++seq}`
+    const repos = ((dados && dados.repositorios) || []).map((x) => x.repo).filter(Boolean)
+    propostas.set(id, { id, yaml, simulacao: dados, repos, estado: 'proposta', pedida: false, criada: new Date().toISOString(), ate: Date.now() + PROPOSTA_MS })
+    return {
+      ok: true,
+      proposta: id,
+      text: `Proposta ${id} válida, nada gravado.\n${resumoSimulacao(dados)}` +
+        proximo(`vvbuilder_montar_esteira { proposta: "${id}" }: a pessoa vê o arquivo no balão do VVBuilder e aplica ou recusa.`),
+      mudancas: (dados && dados.mudancas) || [],
+      fora_do_arquivo: (dados && dados.fora_do_arquivo) || []
+    }
+  }
+
+  async function aplicar(ctx) {
+    limpar()
+    const id = String(ctx.args.proposta || '').trim()
+    const p = propostas.get(id)
+    if (!p) throw erro(`Proposta ${id || '(sem id)'} não existe ou passou de uma hora: chame vvbuilder_montar_esteira { yaml } de novo.`)
+    p.pedida = true
+    const inicio = Date.now()
+    while (p.estado === 'proposta' && Date.now() - inicio + ESPERA.voltaMs <= ESPERA.ms) {
+      await new Promise((resolve) => setTimeout(resolve, ESPERA.voltaMs))
+    }
+    if (p.estado === 'aplicada') {
+      return { ok: true, estado: 'aplicada', proposta: id, text: `A pessoa aplicou a esteira ${id} no balão.\n${resumoSimulacao(p.resultado)}` + proximo('chame vvbuilder_iniciar_projeto de novo com os mesmos argumentos.') }
+    }
+    if (p.estado === 'recusada') {
+      return { ok: false, estado: 'recusada', proposta: id, ...(p.nota && { nota: p.nota }), text: `A pessoa recusou a esteira ${id}${p.nota ? `: ${p.nota}` : ''}.` + proximo('pergunte à pessoa o que mudar, ou proponha de novo.') }
+    }
+    return {
+      ok: false, estado: 'esperando', proposta: id,
+      text: `A esteira ${id} espera a pessoa no balão do VVBuilder (Aplicar ou Recusar)${p.erro ? `; a última tentativa falhou: ${p.erro}` : ''}.` +
+        proximo(`avise a pessoa e chame vvbuilder_montar_esteira { proposta: "${id}" } de novo para saber a resposta.`)
+    }
+  }
+
   const comandos = {
-    'regras-da-esteira': {
+    'montar-esteira': {
       async run(ctx) {
-        const repo = String(ctx.args.repo || '').trim()
-        if (repo && !NOME.test(repo)) throw erro(`repo: nome inválido (${repo}).`)
-        const g = await regras(ctx, repo || null)
-        if (!g) throw erro('Este VVBuilder ainda não tem as regras da esteira (GET /api/esteira/regras): atualize o orquestrador.', 'HTTP_404')
-        const citados = pluginsFora(ctx.args.objetivo || '', g)
-        return {
-          text: textoDasRegras(g, repo, citados) + proximo('monte o arquivo para o objetivo e chame vvbuilder_propor_esteira { yaml }; ele só simula.'),
-          ...g,
-          exemplo: exemplo(g.repo ? g.repo.repo : repo, citados)
-        }
-      }
-    },
-
-    'propor-esteira': {
-      async run(ctx) {
-        const yaml = String(ctx.args.yaml || '')
-        if (!yaml.trim()) throw erro('Mande o arquivo da esteira em yaml (vvbuilder_regras_da_esteira traz o formato e um exemplo).')
-        if (Buffer.byteLength(yaml) > YAML_MAX) throw erro('O arquivo passa de 200 KB.')
-        const { r, dados } = await pedir(ctx, 'PUT', '/api/esteira?simular=true', yaml)
-        if (r.status === 400 || r.status === 422) {
-          const e = erroHttp('PUT', '/api/esteira', r)
-          return { ok: false, text: `O VVBuilder recusou o arquivo: ${e.message}` + proximo('corrija e chame vvbuilder_propor_esteira de novo.') }
-        }
-        if (r.status >= 400) throw erroHttp('PUT', '/api/esteira', r)
-        limpar()
-        const id = `p${++seq}`
-        const repos = ((dados && dados.repositorios) || []).map((x) => x.repo).filter(Boolean)
-        propostas.set(id, { id, yaml, simulacao: dados, repos, estado: 'proposta', pedida: false, criada: new Date().toISOString(), ate: Date.now() + PROPOSTA_MS })
-        return {
-          ok: true,
-          proposta: id,
-          text: `Proposta ${id} válida, nada gravado.\n${resumoSimulacao(dados)}` +
-            proximo(`vvbuilder_aplicar_esteira { proposta: "${id}" }: a pessoa vê o arquivo no balão do VVBuilder e aplica ou recusa.`),
-          mudancas: (dados && dados.mudancas) || [],
-          fora_do_arquivo: (dados && dados.fora_do_arquivo) || []
-        }
-      }
-    },
-
-    'aplicar-esteira': {
-      async run(ctx) {
-        limpar()
-        const id = String(ctx.args.proposta || '').trim()
-        const p = propostas.get(id)
-        if (!p) throw erro(`Proposta ${id || '(sem id)'} não existe ou passou de uma hora: chame vvbuilder_propor_esteira de novo.`)
-        p.pedida = true
-        const inicio = Date.now()
-        while (p.estado === 'proposta' && Date.now() - inicio + ESPERA.voltaMs <= ESPERA.ms) {
-          await new Promise((resolve) => setTimeout(resolve, ESPERA.voltaMs))
-        }
-        if (p.estado === 'aplicada') {
-          return { ok: true, estado: 'aplicada', proposta: id, text: `A pessoa aplicou a esteira ${id} no balão.\n${resumoSimulacao(p.resultado)}` + proximo('chame vvbuilder_iniciar_projeto de novo com os mesmos argumentos.') }
-        }
-        if (p.estado === 'recusada') {
-          return { ok: false, estado: 'recusada', proposta: id, ...(p.nota && { nota: p.nota }), text: `A pessoa recusou a esteira ${id}${p.nota ? `: ${p.nota}` : ''}.` + proximo('pergunte à pessoa o que mudar, ou proponha de novo.') }
-        }
-        return {
-          ok: false, estado: 'esperando', proposta: id,
-          text: `A esteira ${id} espera a pessoa no balão do VVBuilder (Aplicar ou Recusar)${p.erro ? `; a última tentativa falhou: ${p.erro}` : ''}.` +
-            proximo(`avise a pessoa e chame vvbuilder_aplicar_esteira { proposta: "${id}" } de novo para saber a resposta.`)
-        }
+        if (String(ctx.args.proposta || '').trim()) return aplicar(ctx)
+        if (String(ctx.args.yaml || '').trim()) return propor(ctx)
+        return lerRegras(ctx)
       }
     }
   }

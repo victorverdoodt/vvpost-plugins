@@ -169,9 +169,7 @@ que separa, e o executor nunca usa uma ação sem o token da etapa.
 | `aguardar-tarefa` | Espera o próximo passo entrar na fila (até cerca de 90 s) e diz quando a esteira terminou | leitura |
 | `desistir <motivo>` | Abandona a etapa (a esteira registra como recusa do agente) | escrita |
 | `iniciar-projeto <projeto> --texto [--titulo] [--arquivos] [--pasta] [--repo] [--modo] [--sem-esteira]` | Abre o job principal de um projeto iniciado pelo VVPost, com os arquivos de contexto; sem esteira no repositório, devolve o caminho para montá-la | escrita |
-| `regras-da-esteira [repo] [--objetivo]` | O formato do `esteira.yaml`, as etapas e os papéis, os plugins instalados (com o `plugin:<id>/*`) e a esteira que vale | leitura |
-| `propor-esteira --yaml` | Valida e simula o arquivo no VVBuilder, sem gravar, e guarda a proposta | leitura |
-| `aplicar-esteira <proposta>` | Leva a proposta ao balão do VVBuilder: só o Aplicar da pessoa grava | escrita |
+| `montar-esteira [repo] [--objetivo] [--yaml] [--proposta]` | A esteira em três passos: com `repo`, o formato do `esteira.yaml`, as etapas e os papéis, os plugins instalados (com o `plugin:<id>/*`) e a esteira que vale; com `--yaml`, valida e simula no VVBuilder, sem gravar, e guarda a proposta; com `--proposta`, leva a proposta ao balão do VVBuilder, onde só o Aplicar da pessoa grava. Um comando só pelo teto de 40 do VVPost | escrita |
 
 **Ferramentas de plugin no worker.** Um plugin de ferramenta (`vvpost-ferramenta-blender`, `-openscad`, `-openfoam`...)
 põe um kit na imagem do worker. Com `plugin:<id>/*` (ou `plugin:<id>/<executável>`) no `permitir` da etapa em
@@ -198,8 +196,9 @@ e chamar de novo com a janela visível resolve. Um repositório no GitHub pelo A
 
 **A esteira do objetivo, no iniciar projeto.** Desde a 0.41.0, com o VVBuilder que tem `GET /api/esteira/regras`, o
 `iniciar-projeto` lê a esteira do repositório antes de abrir o job. Sem esteira, não abre nada e devolve o caminho: o
-chat lê `regras-da-esteira` (o formato, os papéis, os plugins instalados nos workers e um exemplo com os plugins que o
-pedido cita), monta o arquivo para o objetivo, simula com `propor-esteira` e chama `aplicar-esteira`. A proposta
+chat chama `montar-esteira` com o repositório (o formato, os papéis, os plugins instalados nos workers e um exemplo com
+os plugins que o pedido cita), monta o arquivo para o objetivo, simula com `montar-esteira --yaml` e leva ao balão com
+`montar-esteira --proposta`. A proposta
 aparece no balão do VVBuilder no VVPost, com o arquivo inteiro, Aplicar e Recusar; só o clique da pessoa grava. Depois o
 chat chama o `iniciar-projeto` de novo. Com `--sem-esteira`, abre com as regras do painel (sem ferramenta de plugin).
 Com esteira, abre e avisa quando o pedido cita um plugin instalado que a etapa de código não libera. Um VVBuilder sem a
