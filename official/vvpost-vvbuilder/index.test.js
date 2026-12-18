@@ -2416,3 +2416,41 @@ test('execução: nomes dos passos e o que fazer agora', () => {
   assert.match(exec, /recolhido\(id \+ ':passos'/)
   assert.equal((exec.match(/'Tentar de novo'/g) || []).length, 1)
 })
+
+test('regressão (job #7): o resultado entregue em JSON aparece legível no balão, não como JSON cru', async () => {
+  const guia = { paradas: [{ titulo: 'Modelo do medalhão', resumo: 'O .blend e os renders saíram.', atencao: { tipo: 'risco', nota: 'o retrato foi refeito' },
+    trechos: [{ arquivo: 'cena/medalhao.py', inicio: 10, fim: 42, legenda: 'a malha', codigo: 'import bpy' }], arquivos: [{ arquivo: 'renders/frente.png', nota: 'frente' }] }] }
+  const lido = plugin.resultadoLegivel('Pronto.\n\n[resultado do relay]\n' + JSON.stringify(guia), false)
+  assert.match(lido, /^Pronto\.\n\n\*\*1\. Modelo do medalhão\*\*\nO \.blend e os renders saíram\./)
+  assert.match(lido, /_Olhe com atenção \(um risco aceito\):_ o retrato foi refeito/)
+  assert.match(lido, /- `cena\/medalhao\.py:10-42` a malha/)
+  assert.match(lido, /- `renders\/frente\.png` frente/)
+  assert.doesNotMatch(lido, /import bpy|"titulo"|\{/)
+  const solto = plugin.resultadoLegivel(JSON.stringify({ titulo: 'Entrega', resumo: 'Tudo certo.', arquivos: ['a.blend', 'b.png'], aprova: true }), false)
+  assert.equal(solto, '**Entrega**\n\nTudo certo.\n\n**Arquivos:**\n- a.blend\n- b.png\n\n**Aprova:** sim')
+  assert.equal(plugin.resultadoLegivel('texto comum', false), null)
+  assert.equal(plugin.resultadoLegivel('{"cortado": ', false), null)
+  assert.match(plugin.resultadoLegivel('{"cortado": ', true), /chegou cortado/)
+
+  // No log do relay: a marca some, o JSON numa linha ou espalhado em várias vira uma mensagem "resultado".
+  const job = { id: 7, title: 'Medalhão', status: 'running', repo: 'elfa', agent: 'acp-relay', current_step: 'code' }
+  const linhas = JSON.stringify(guia, null, 2).split('\n')
+  const events = [
+    { id: 1, step: 'code', at: '2026-12-17T10:00:00Z', kind: 'log', text: '[acp-relay] → vv-blender.render' },
+    { id: 2, step: 'code', at: '2026-12-17T10:01:00Z', kind: 'log', text: '[acp-relay] [resultado do relay]' },
+    { id: 3, step: 'code', at: '2026-12-17T10:01:01Z', kind: 'log', text: '[acp-relay] ' + JSON.stringify({ titulo: 'Entrega', resumo: 'ok' }) },
+    ...linhas.map((l, i) => ({ id: 10 + i, step: 'code', at: '2026-12-17T10:02:00Z', kind: 'log', text: '[acp-relay] ' + l })),
+    { id: 99, step: 'code', at: '2026-12-17T10:03:00Z', kind: 'log', text: '[acp-relay] → ler cena/medalhao.py' }
+  ]
+  const r = await plugin.pages.console.call(ctx({
+    '/api/state': { workers: [{ online: true }], agents: [{ id: 'acp-relay', installed: true, configured: true }] },
+    '/api/jobs/7': { job, tasks: [], events },
+    '/api/jobs/7/canal': [{ id: 50, de: 'relay', para: 'todos', tipo: 'nota', texto: JSON.stringify({ titulo: 'No canal', resumo: 'legível' }), criado_em: '2026-12-17T10:04:00Z' }],
+    '/api/jobs/7/logs': []
+  }, 'chat.thread', { id: 'job:7' }))
+  const textos = r.messages.map((m) => [m.kind, m.text.split('\n')[0]])
+  assert.deepEqual(textos.filter(([k]) => /resultado/.test(k)), [['resultado · code', '**Entrega**'], ['resultado · code', '**1. Modelo do medalhão**']])
+  assert.ok(r.messages.some((m) => m.text.startsWith('**No canal**')))
+  assert.ok(r.messages.every((m) => !m.text.includes('"titulo"') && m.text !== '[resultado do relay]'))
+  assert.ok(r.messages.some((m) => m.text === 'ler cena/medalhao.py'))
+})
