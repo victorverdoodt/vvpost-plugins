@@ -696,7 +696,9 @@ test('chat.threads: workspace fora do Git e balão vazio ganha o passo que expli
   assert.equal(r.create, undefined)
   const passo = r.setup.find((s) => s.id === 'repositorio')
   assert.equal(passo.done, false)
-  assert.match(passo.detail, /repositório Git/)
+  // Pelo relay nada falta, e para o balão o passo leva ao Preparo, onde iniciar o Git é um clique (sem terminal).
+  assert.match(passo.detail, /Pelo chat \(relay\) não precisa/)
+  assert.deepEqual(passo.action, { label: 'Iniciar o Git no Preparo', route: 'inicio' })
   // Com repositório, a caixa de pedido volta e o passo some.
   const comRepo = await plugin.pages.console.call(ctx(vazio, 'chat.threads', { repo: { name: 'loja', head: 'abc' } }))
   assert.ok(comRepo.create)
@@ -705,6 +707,28 @@ test('chat.threads: workspace fora do Git e balão vazio ganha o passo que expli
   const comLista = await plugin.pages.console.call(ctx({ ...fila, '/api/state': pronto, '/api/conversas': [] }, 'chat.threads', { repo: null }))
   assert.ok(comLista.threads.length > 0)
   assert.equal(comLista.setup.find((s) => s.id === 'repositorio'), undefined)
+})
+
+test('instalação: depois do Subir o conector liga sozinho, uma vez por subida', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('// ligarSozinho:início'), html.indexOf('// ligarSozinho:fim'))
+  const deveLigarSozinho = new Function(`${trecho}; return deveLigarSozinho`)()
+  const subiu = {
+    connector: { id: 'vvbuilder', exists: false },
+    status: { url: 'http://127.0.0.1:8090', services: [{ name: 'orchestrator', state: 'running' }], op: { kind: 'up', running: false, startedAt: 1000 } }
+  }
+  assert.equal(deveLigarSozinho(subiu, ''), true)
+  // Já tentou nesta subida: não repete (uma falha não vira laço).
+  assert.equal(deveLigarSozinho(subiu, '1000'), false)
+  // Ainda subindo, com erro, sem endereço, nada rodando, conector já existe ou a última operação foi outra: não liga.
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, op: { ...subiu.status.op, running: true } } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, op: { ...subiu.status.op, error: 'x' } } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, url: null } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, services: [{ state: 'exited' }] } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, connector: { id: 'vvbuilder', exists: true } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, op: { ...subiu.status.op, kind: 'stop' } } }, ''), false)
+  // A tela chama o connect da página quando deve.
+  assert.match(html, /if \(deveLigarSozinho\(d, ligouNaSubida\)\)[\s\S]{0,120}vvpost\.containers\.connect\(\)/)
 })
 
 test('chat.thread: a pergunta do Planner gravada como objeto ({text, asked, pacote}) aparece pelo texto', async () => {
@@ -1759,7 +1783,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.40.0')
+  assert.equal(m.version, '0.40.1')
   assert.ok(m.contributes.commands.items.length <= 40)
 })
 

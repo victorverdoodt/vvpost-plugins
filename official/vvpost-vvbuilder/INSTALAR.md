@@ -32,8 +32,8 @@ Regras para o agente que segue este roteiro:
 ## 2. O plugin e o VVBuilder no ar
 
 1. No VVPost, em **Extensões e Plugins**, instale o **VVBuilder** (`vvpost-vvbuilder`).
-2. Na página do VVBuilder, aba **Instalação**, clique em **Subir** e espere os serviços ficarem no ar. Depois, **Ligar o
-   conector nesta máquina** cria o conector `vvbuilder` no workspace aberto.
+2. Na página do VVBuilder, aba **Instalação**, clique em **Subir** e espere os serviços ficarem no ar. Quando sobem, o
+   conector `vvbuilder` do workspace aberto liga sozinho nesta máquina (sem segundo clique).
 
 ## 3. O túnel do MCP
 
@@ -84,10 +84,15 @@ projeto, o Git, grava os arquivos e faz o commit, e o job principal abre com ess
    que o passo 2 devolveu (um por linha). Ele espera até 45 s o repositório do projeto chegar ao VVBuilder e abre a
    execução com o pedido e a lista dos arquivos.
 
-Quem manda os commits do projeto ao VVBuilder é o VVPost aberto: a leitura do Explorador (a cada 30 s, com a janela do
-VVPost visível) ou a caixa da central (com a central ligada) cadastra o repositório e manda os commits. Com o VVPost
-minimizado e sem a central, o passo 3 responde que o repositório não chegou e não abre nada: deixe a janela visível e
-chame de novo.
+Funciona num workspace sem Git: o passo 2 cria o Git do projeto, e não há nada a preparar no VVPost antes. Quem manda
+os commits do projeto ao VVBuilder é o VVPost aberto: desde o 0.5.45-beta, ele cadastra o repositório e manda os commits
+enquanto o passo 3 espera, mesmo minimizado. Num VVPost mais antigo, isso só acontece com a janela visível (a leitura do
+Explorador, a cada 30 s) ou com a central ligada; sem elas, o passo 3 responde que o repositório não chegou: deixe a
+janela visível e chame de novo.
+
+No balão do VVBuilder, um workspace sem Git e sem projeto mostra o passo "Workspace num repositório Git". Pelo chat ele não
+falta: é só para pedir pelo balão, e o botão leva ao Preparo, onde Iniciar o Git é um clique. O pedido de acesso do chat
+(Aprovar) aparece no balão mesmo com esse passo pendente, desde o VVPost 0.5.47-beta; num mais antigo, aprove em MCP & IA.
 
 ## 7. O ciclo das etapas
 

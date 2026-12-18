@@ -1913,8 +1913,23 @@ const LINKS = [
   ['Rancher Desktop', 'https://rancherdesktop.io', 'gratuito, inclusive para empresas; escolha o motor dockerd (moby) na instalação'],
   ['Docker Desktop', 'https://www.docker.com/products/docker-desktop/', 'gratuito para uso pessoal e empresas pequenas']
 ]
-const PASSO = { 'apagar os dados': 'apagando os dados antigos', detectar: 'detectando o Docker', conferir: 'conferindo o Compose', 'baixar as imagens': 'baixando as imagens', 'ler o grupo do socket': 'lendo o grupo do socket', subir: 'subindo os contêineres', parar: 'parando', remover: 'removendo', pronto: 'pronto' }
+const PASSO = { 'apagar os dados': 'apagando os dados antigos', detectar: 'detectando o Docker', conferir: 'conferindo o Compose', 'baixar as imagens': 'baixando as imagens', 'ler o grupo do socket': 'lendo o grupo do socket', subir: 'subindo os contêineres', 'ligar o conector': 'ligando o conector', parar: 'parando', remover: 'removendo', pronto: 'pronto' }
 const ESTADO_SERVICO = { running: 'rodando', exited: 'parado', created: 'criado', restarting: 'reiniciando', paused: 'pausado', dead: 'parado com erro' }
+
+// ligarSozinho:início
+/**
+ * Depois do Subir, o conector desta máquina liga sozinho: a subida terminou sem erro, há contêiner rodando, o estado traz o
+ * endereço da porta e o workspace ainda não tem o conector. Uma vez por subida (startedAt), para uma falha não virar laço;
+ * o VVPost 0.5.47 ou mais novo já liga ao fim da subida, e aí o conector chega aqui existindo.
+ */
+function deveLigarSozinho(d, tentado) {
+  const st = d && d.status
+  const op = st && st.op
+  return !!(d && d.connector && !d.connector.exists && st && st.url && op && op.kind === 'up' && !op.running && !op.error &&
+    (st.services || []).some((x) => x.state === 'running') && tentado !== String(op.startedAt))
+}
+// ligarSozinho:fim
+let ligouNaSubida = ''
 
 async function instalacao(main) {
   if (!temInstalacao()) {
@@ -1922,7 +1937,15 @@ async function instalacao(main) {
       el('p', { class: 'muted' }, 'Este VVPost ainda não sobe contêineres pelos plugins (precisa do 0.5.9 ou mais novo). No terminal: git clone do vvbuilder-community, ./setup.sh --local e docker compose -f docker-compose.local.yml up -d.')))
     return
   }
-  const d = await vvpost.containers.status()
+  let d = await vvpost.containers.status()
+  if (deveLigarSozinho(d, ligouNaSubida)) {
+    ligouNaSubida = String(d.status.op.startedAt)
+    try {
+      await vvpost.containers.connect()
+      aviso('Conector vvbuilder ligado nesta máquina.', true)
+      d = await vvpost.containers.status()
+    } catch (e) { aviso(textoDoErro(e)) }
+  }
   const { runtime: r, status: st, spec, connector } = d
   const op = st.op
   const rodando = st.services.filter((x) => x.state === 'running').length

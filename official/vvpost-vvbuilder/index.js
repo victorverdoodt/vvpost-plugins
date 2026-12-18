@@ -492,8 +492,9 @@ function noDoDestino(repo, projetos, opts) {
 // ---- O projeto iniciado pelo MCP (vvbuilder_iniciar_projeto) -------------------------------------------------------
 // O chat cria o projeto e o Git com o contexto pelo VVPost (iniciar_projeto) e pede o job principal por
 // vvbuilder_iniciar_projeto. Um comando não tem o Git do workspace (o ctx dele só traz args e http) nem a diretiva sync:
-// quem lê o Git e pede ao app o envio do bundle é a leitura de uma página (o Explorador, a cada 30 s com a janela
-// visível; a caixa da central, a cada 30 s com a central ligada). O comando marca o projeto aqui (o processo do plugin é
+// quem lê o Git e pede ao app o envio do bundle é a leitura de uma página. Desde o VVPost 0.5.45, o app faz essa leitura
+// (a do Explorador) enquanto o comando espera, sem janela visível; antes, só o Explorador a cada 30 s com a janela
+// visível ou a caixa da central. O comando marca o projeto aqui (o processo do plugin é
 // o mesmo para páginas e comandos); a leitura seguinte o trata como ligado, cadastra pelo repositorio() (a principal e
 // o remoto certos do Git do projeto, que o comando não sabe), manda os commits primeiro e anota o nome, o head local e a
 // origem, e o comando espera o head chegar ao orquestrador.
@@ -988,8 +989,11 @@ async function chatThreads(ctx) {
   // Sem repositório e sem nada na lista, o balão ficaria vazio e mudo: um passo de preparo diz o que falta. Com conversas,
   // o passo não entra (um passo pendente esconde a lista); a página da execução conta onde a entrega ficou.
   if (!create && !threads.length && setup) {
+    // Pelo chat (relay) nada falta: o iniciar_projeto do MCP do VVPost cria o projeto com o Git dele. O passo é só para
+    // pedir pelo balão, e o botão leva ao Preparo, onde iniciar o Git é um clique.
     setup.push({ id: 'repositorio', label: destino && destino.projeto !== '/' ? `Projeto ${destino.rotulo} num repositório Git` : 'Workspace num repositório Git', done: false,
-      detail: 'O VVBuilder trabalha sobre o histórico commitado do projeto e devolve a branch para ele. Ponha o projeto aberto num repositório Git (Preparo do VVBuilder ou a árvore Workspace do Explorador) ou abra no VVPost um projeto que já tenha Git.' })
+      detail: 'Pelo chat (relay) não precisa: peça lá e o VVPost cria o projeto com o Git dele. Para pedir aqui pelo balão, o VVBuilder precisa do projeto num Git, porque trabalha no histórico commitado e devolve a branch para ele: no Preparo, Iniciar o Git é um clique.',
+      action: { label: 'Iniciar o Git no Preparo', route: 'inicio' } })
   }
   return { threads, ...(setup && { setup }), ...(create && { create }) }
 }

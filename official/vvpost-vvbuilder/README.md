@@ -31,8 +31,9 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
   gera as senhas uma vez, escolhe outra porta se a 8090 estiver ocupada (só em `127.0.0.1`) e mostra o progresso.
   **Parar** e **Remover** mantêm os dados. **Apagar tudo e começar do zero** (pede um segundo clique) apaga as
   execuções, os repositórios cadastrados, os projetos, o banco e o `.env`; depois é só **Subir** e escolher as CLIs.
-- **Ligar o conector nesta máquina** cria o conector `vvbuilder` no workspace aberto; **Usar este endereço** liga a um
-  VVBuilder que já roda em outro lugar.
+- Quando o **Subir** termina com os serviços no ar, o conector `vvbuilder` do workspace aberto liga sozinho nesta máquina
+  (desde a 0.40.1). **Ligar o conector nesta máquina** fica para um workspace aberto depois; **Usar este endereço** liga
+  a um VVBuilder que já roda em outro lugar.
 - **Agentes com o login desta máquina** (VVPost 0.5.10-beta ou mais novo) lista o Claude Code, o Codex, o Gemini, o
   Copilot e o OpenCode, com o que já tem login na sua pasta de usuário. Marque os que o VVBuilder deve usar e **Salvar
   e subir de novo**: a pasta de login vai montada no sandbox e o VVBuilder usa a sua assinatura sem chave de API. A
