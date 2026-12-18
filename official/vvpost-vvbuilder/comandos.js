@@ -382,8 +382,9 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
             ...(pronto.nome && { repo: pronto.nome })
           }
         }
-        // A esteira antes do job (Victor, 18/12): sem esteira, o chat monta a do objetivo e a pessoa aplica no balão; com
-        // ela, o aviso do plugin que o pedido cita e o código não libera. O VVBuilder sem a rota segue como antes.
+        // A esteira é opcional (Victor, 18/12): sem esteira no repositório, nada abre até a pessoa escolher entre criar a
+        // esteira (montar-esteira, aplicada no balão) e seguir sem (sem-esteira: true, as regras do painel). Com esteira, o
+        // aviso do plugin que o pedido cita e o código não libera. O VVBuilder sem a rota segue como antes.
         const semEsteira = ctx.args['sem-esteira'] === true || ctx.args.sem_esteira === true
         let guia = null
         try { guia = await est.regras(ctx, pronto.nome) } catch { guia = null }
@@ -392,14 +393,17 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
           projetos.soltar(projeto)
           return {
             text: `O repositório ${pronto.nome} do projeto ${projeto} chegou ao VVBuilder e ainda não tem esteira: nada foi aberto. ` +
-              'Monte a esteira para o objetivo antes, para o job não rodar com as regras do painel (sem os plugins).' +
+              'A esteira é opcional, e a escolha é da pessoa: se o pedido da central já diz o modo da esteira, siga ele; senão, pergunte em uma linha ' +
+              'se ela quer criar a esteira (as etapas com gates e revisão) ou seguir sem.' +
               (fora.length ? ` O pedido cita ${fora.map(est.rotuloPlugin).join(', ')}, que só entra liberado na esteira.` : '') +
-              proximo(`vvbuilder_montar_esteira { repo: "${pronto.nome}", objetivo } traz o formato, os plugins e um exemplo; ` +
+              proximo(`Seguir sem: chame vvbuilder_iniciar_projeto de novo com os mesmos argumentos e sem-esteira: true (abre com as regras do painel, sem ferramenta de plugin). ` +
+                `Criar esteira: vvbuilder_montar_esteira { repo: "${pronto.nome}", objetivo } traz o formato, os plugins e um exemplo; ` +
                 'vvbuilder_montar_esteira { yaml } simula; vvbuilder_montar_esteira { proposta } leva ao balão do VVBuilder, onde a pessoa aplica; ' +
-                'depois chame vvbuilder_iniciar_projeto de novo com os mesmos argumentos. Para abrir com as regras do painel, passe sem-esteira: true.'),
+                'depois chame vvbuilder_iniciar_projeto de novo com os mesmos argumentos.'),
             ok: false,
             pronto: true,
             esteira: false,
+            opcoes: [{ id: 'esteira:com', rotulo: 'Criar esteira' }, { id: 'esteira:sem', rotulo: 'Seguir sem' }],
             projeto,
             repo: pronto.nome,
             exemplo: est.exemplo(pronto.nome, fora),

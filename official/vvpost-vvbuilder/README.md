@@ -168,7 +168,7 @@ que separa, e o executor nunca usa uma ação sem o token da etapa.
 | `entregar <resumo> [--resultado]` | Termina a etapa (com o JSON do papel em `resultado`, quando o formato pede: Revisor e Analista) e espera o próximo passo | escrita |
 | `aguardar-tarefa` | Espera o próximo passo entrar na fila (até cerca de 90 s) e diz quando a esteira terminou | leitura |
 | `desistir <motivo>` | Abandona a etapa (a esteira registra como recusa do agente) | escrita |
-| `iniciar-projeto <projeto> --texto [--titulo] [--arquivos] [--pasta] [--repo] [--modo] [--sem-esteira]` | Abre o job principal de um projeto iniciado pelo VVPost, com os arquivos de contexto; sem esteira no repositório, devolve o caminho para montá-la | escrita |
+| `iniciar-projeto <projeto> --texto [--titulo] [--arquivos] [--pasta] [--repo] [--modo] [--sem-esteira]` | Abre o job principal de um projeto iniciado pelo VVPost, com os arquivos de contexto; sem esteira no repositório, devolve as duas escolhas (criar a esteira ou seguir sem) | escrita |
 | `montar-esteira [repo] [--objetivo] [--yaml] [--proposta]` | A esteira em três passos: com `repo`, o formato do `esteira.yaml`, as etapas e os papéis, os plugins instalados (com o `plugin:<id>/*`) e a esteira que vale; com `--yaml`, valida e simula no VVBuilder, sem gravar, e guarda a proposta; com `--proposta`, leva a proposta ao balão do VVBuilder, onde só o Aplicar da pessoa grava. Um comando só pelo teto de 40 do VVPost | escrita |
 
 **Ferramentas de plugin no worker.** Um plugin de ferramenta (`vvpost-ferramenta-blender`, `-openscad`, `-openfoam`...)
@@ -195,7 +195,9 @@ gravada na origem. Sem nenhuma leitura nesse tempo (o VVPost minimizado, sem a c
 e chamar de novo com a janela visível resolve. Um repositório no GitHub pelo App abre na hora.
 
 **A esteira do objetivo, no iniciar projeto.** Desde a 0.41.0, com o VVBuilder que tem `GET /api/esteira/regras`, o
-`iniciar-projeto` lê a esteira do repositório antes de abrir o job. Sem esteira, não abre nada e devolve o caminho: o
+`iniciar-projeto` lê a esteira do repositório antes de abrir o job. Sem esteira, não abre nada e devolve as duas
+escolhas da pessoa (desde a 0.44.0, a esteira é opcional): seguir sem, com `--sem-esteira` (o padrão do VVPost
+0.5.53-beta quando ela não quer esteira), ou criar a esteira do objetivo. Para criar, o
 chat chama `montar-esteira` com o repositório (o formato, os papéis, os plugins instalados nos workers e um exemplo com
 os plugins que o pedido cita), monta o arquivo para o objetivo, simula com `montar-esteira --yaml` e leva ao balão com
 `montar-esteira --proposta`. A proposta
@@ -423,4 +425,4 @@ entrega terminada fica guardado por 5 min e o cadastro do repositório por 10 mi
 esquece o que estava guardado, para a tela seguinte já mostrar o estado novo. As permissões
 do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu, status e Histórico.
 
-Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer para o projeto e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`; as ferramentas de plugin no relay, da 0.40.0, precisam do VVBuilder v0.44.0; a 0.42.0 sobe as imagens para a v0.45.0; a 0.43.0, para a v0.46.0, que traz `GET /api/relay/vigia` para a campainha do VVPost 0.5.51-beta ou mais novo).
+Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer para o projeto e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`; as ferramentas de plugin no relay, da 0.40.0, precisam do VVBuilder v0.44.0; a 0.42.0 sobe as imagens para a v0.45.0; a 0.43.0, para a v0.46.0, que traz `GET /api/relay/vigia` para a campainha do VVPost 0.5.51-beta ou mais novo; a 0.44.0 torna a esteira opcional no `iniciar-projeto`, e o VVPost 0.5.53-beta ou mais novo manda o modo da esteira em cada pedido do relay).

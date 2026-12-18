@@ -1874,7 +1874,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.43.0')
+  assert.equal(m.version, '0.44.0')
   // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
   assert.ok(m.contributes.commands.items.length <= 40)
 })
@@ -2523,7 +2523,7 @@ function orquestradorComEsteira(guia) {
   return o
 }
 
-test('esteira: sem esteira, o iniciar_projeto não abre o job e diz o caminho; com sem-esteira, abre', async (t) => {
+test('esteira: sem esteira, o iniciar_projeto não abre o job e oferece criar a esteira ou seguir sem; com sem-esteira, abre', async (t) => {
   Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
   t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
   const o = orquestradorComEsteira(GUIA(false))
@@ -2532,7 +2532,8 @@ test('esteira: sem esteira, o iniciar_projeto não abre o job e diz o caminho; c
   assert.equal(r.ok, false)
   assert.equal(r.esteira, false)
   assert.equal(o.jobs.length, 0)
-  assert.match(r.text, /ainda não tem esteira: nada foi aberto\..*O pedido cita vvpost-ferramenta-blender, que só entra liberado na esteira\.\nPróximo passo: vvbuilder_montar_esteira/s)
+  assert.match(r.text, /ainda não tem esteira: nada foi aberto\. A esteira é opcional, e a escolha é da pessoa.*O pedido cita vvpost-ferramenta-blender, que só entra liberado na esteira\.\nPróximo passo: Seguir sem: .*sem-esteira: true.*Criar esteira: vvbuilder_montar_esteira/s)
+  assert.deepEqual(r.opcoes.map((x) => x.id), ['esteira:com', 'esteira:sem'])
   assert.deepEqual(r.plugins, [{ plugin: 'vvpost-ferramenta-blender', padrao: 'plugin:vvpost-ferramenta-blender/*' }])
   assert.match(r.exemplo, /code: \{permitir: \["relay:\*", "leitura", "contrato", "docs", "plugin:vvpost-ferramenta-blender\/\*"\]\}/)
   plugin._esquecer()
