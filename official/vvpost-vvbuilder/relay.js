@@ -301,6 +301,19 @@ module.exports = function relay({ erroHttp }) {
   return {
     'estado-da-esteira': {
       async run(ctx) {
+        // A vigia do VVPost (a campainha): GET /api/relay/vigia espera a próxima etapa sem contar como uso do relay e
+        // devolve só se uma etapa espera e qual. Um VVBuilder sem a rota (404) não tem vigia: nada de cair em outra rota,
+        // que contaria como uso e deixaria o relay ativo para sempre. O chat não precisa dela.
+        if (ctx.args && ctx.args.vigia === true) {
+          const espera = Math.max(1, Math.min(ESPERA_S, Math.floor(Number(ctx.args.espera) || 25)))
+          const campainha = ctx.args.campainha === true ? '&campainha=1' : ''
+          const { status, dados } = await pedir(ctx, 'GET', `/api/relay/vigia?espera=${espera}${campainha}`, undefined, [404])
+          if (status === 404) return { text: 'Vigia: este VVBuilder não tem a vigia do relay (v0.46.0 ou mais novo).', esperando: false, suportada: false }
+          const tarefa = dados && dados.esperando === true && dados.tarefa_id !== undefined && dados.tarefa_id !== null ? String(dados.tarefa_id) : ''
+          return tarefa
+            ? { text: `Vigia: a etapa ${tarefa} espera o relay.`, esperando: true, tarefa_id: tarefa, suportada: true }
+            : { text: 'Vigia: nenhuma etapa espera o relay.', esperando: false, suportada: true }
+        }
         const { dados } = await pedir(ctx, 'GET', '/api/relay/estado')
         const e = { esperando: Number((dados && dados.esperando) || 0), em_andamento: (dados && dados.em_andamento) || [], ultima_atividade_ha_min: dados ? dados.ultima_atividade_ha_min ?? null : null }
         // "Só o relay opera" (relay_modo): com o relay ativo, toda etapa com LLM sem agente escolhido vem para o chat.
