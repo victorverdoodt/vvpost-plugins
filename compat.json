@@ -1,9 +1,9 @@
 {
   "compatibility": [
     {
-      "vvpost": "0.5.41-beta",
+      "vvpost": "0.5.47-beta",
       "channel": "release",
-      "checkedAt": "2026-12-17T04:20:22.739Z",
+      "checkedAt": "2026-12-18T04:20:10.974Z",
       "results": {
         "vvpost-driver-mongodb@1.0.1": "ok",
         "vvpost-driver-mysql@1.0.1": "ok",
@@ -19,26 +19,26 @@
         "vvpost-extractor-php@2.4.0": "ok",
         "vvpost-extractor-python@2.4.0": "ok",
         "vvpost-extractor-ruby@2.4.0": "ok",
-        "vvpost-ferramenta-aero@0.1.0": "ok",
-        "vvpost-ferramenta-blender@0.1.0": "ok",
-        "vvpost-ferramenta-midia@0.1.0": "ok",
-        "vvpost-ferramenta-openfoam@0.1.0": "ok",
-        "vvpost-ferramenta-openscad@0.3.0": "vvpost-plugin.json: /contributes: campo desconhecido \"renderers\"",
-        "vvpost-ferramenta-plano-corte@0.1.0": "ok",
-        "vvpost-ferramenta-re@0.1.0": "ok",
-        "vvpost-ferramenta-remotion@0.1.0": "ok",
+        "vvpost-ferramenta-aero@0.1.1": "ok",
+        "vvpost-ferramenta-blender@0.1.2": "ok",
+        "vvpost-ferramenta-midia@0.1.1": "ok",
+        "vvpost-ferramenta-openfoam@0.1.1": "ok",
+        "vvpost-ferramenta-openscad@0.3.1": "ok",
+        "vvpost-ferramenta-plano-corte@0.1.1": "ok",
+        "vvpost-ferramenta-re@0.1.1": "ok",
+        "vvpost-ferramenta-remotion@0.1.1": "ok",
         "vvpost-vvbuilder-claude-code@1.0.0": "ok",
         "vvpost-vvbuilder-codex@1.0.0": "ok",
         "vvpost-vvbuilder-copilot@1.0.0": "ok",
         "vvpost-vvbuilder-gemini@1.0.0": "ok",
         "vvpost-vvbuilder-opencode@1.0.0": "ok",
-        "vvpost-vvbuilder@0.36.0": "ok"
+        "vvpost-vvbuilder@0.41.0": "ok"
       }
     },
     {
-      "vvpost": "0.5.41-beta",
+      "vvpost": "0.5.47-beta",
       "channel": "next",
-      "checkedAt": "2026-12-17T04:20:30.494Z",
+      "checkedAt": "2026-12-18T04:20:11.440Z",
       "results": {
         "vvpost-driver-mongodb@1.0.1": "ok",
         "vvpost-driver-mysql@1.0.1": "ok",
@@ -54,20 +54,20 @@
         "vvpost-extractor-php@2.4.0": "ok",
         "vvpost-extractor-python@2.4.0": "ok",
         "vvpost-extractor-ruby@2.4.0": "ok",
-        "vvpost-ferramenta-aero@0.1.0": "ok",
-        "vvpost-ferramenta-blender@0.1.0": "ok",
-        "vvpost-ferramenta-midia@0.1.0": "ok",
-        "vvpost-ferramenta-openfoam@0.1.0": "ok",
-        "vvpost-ferramenta-openscad@0.3.0": "ok",
-        "vvpost-ferramenta-plano-corte@0.1.0": "ok",
-        "vvpost-ferramenta-re@0.1.0": "ok",
-        "vvpost-ferramenta-remotion@0.1.0": "ok",
+        "vvpost-ferramenta-aero@0.1.1": "ok",
+        "vvpost-ferramenta-blender@0.1.2": "ok",
+        "vvpost-ferramenta-midia@0.1.1": "ok",
+        "vvpost-ferramenta-openfoam@0.1.1": "ok",
+        "vvpost-ferramenta-openscad@0.3.1": "ok",
+        "vvpost-ferramenta-plano-corte@0.1.1": "ok",
+        "vvpost-ferramenta-re@0.1.1": "ok",
+        "vvpost-ferramenta-remotion@0.1.1": "ok",
         "vvpost-vvbuilder-claude-code@1.0.0": "ok",
         "vvpost-vvbuilder-codex@1.0.0": "ok",
         "vvpost-vvbuilder-copilot@1.0.0": "ok",
         "vvpost-vvbuilder-gemini@1.0.0": "ok",
         "vvpost-vvbuilder-opencode@1.0.0": "ok",
-        "vvpost-vvbuilder@0.36.0": "ok"
+        "vvpost-vvbuilder@0.41.0": "ok"
       }
     }
   ]
