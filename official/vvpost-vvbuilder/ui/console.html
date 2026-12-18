@@ -363,11 +363,24 @@ async function execucao(main, id) {
     cartaoEventos(main, id, d))
   if (ativo) repetir(async () => { if (aba === 'execucoes') await execucao(main, id) }, 8000)
 }
+// receberJob:início
+// A branch do job vem só com o que ele fez, sobre a principal do VVBuilder. A pasta que não tem essa principal (o commit
+// inicial ou um item juntado que ela nunca trouxe) recusa o bundle por falta de pré-requisito: aí vem com o histórico.
+async function receberJob(id, opcoes) {
+  const url = `/api/jobs/${id}/vvpost`
+  try {
+    return await vvpost.repo.receive(url, opcoes)
+  } catch (e) {
+    if (!/prerequisite|pré-requisito|não serve/i.test(String((e && e.message) || e))) throw e
+    return await vvpost.repo.receive(url + '?completo=1', opcoes)
+  }
+}
+// receberJob:fim
 async function trazer(id, branch, repo, origem) {
   try {
     // Com a origem gravada no job, a branch vai para a pasta de onde o pedido saiu (o VVPost confere o remoto dela).
     if (origem) {
-      const r = await vvpost.repo.receive(`/api/jobs/${id}/vvpost`, { branch, path: origem.caminho, ...(origem.remoto && { remote: origem.remoto }) })
+      const r = await receberJob(id, { branch, path: origem.caminho, ...(origem.remoto && { remote: origem.remoto }) })
       aviso(`Branch ${r.branch} no repositório ${pastaCurta(origem.caminho)} (${r.head.slice(0, 10)}). Troque para ela ou faça o push pelo painel Git.`, true)
       return
     }
@@ -376,7 +389,7 @@ async function trazer(id, branch, repo, origem) {
     const doRepo = lista.filter((x) => x.nome && x.nome === repo)
     const d = doRepo.find((x) => x.aberto) || doRepo[0]
     const doProjeto = d && d.projeto !== '/' && d.git !== 'raiz'
-    const r = await vvpost.repo.receive(`/api/jobs/${id}/vvpost`, { branch, ...(doProjeto && { project: d.projeto }) })
+    const r = await receberJob(id, { branch, ...(doProjeto && { project: d.projeto }) })
     aviso(`Branch ${r.branch} no ${doProjeto ? 'Git do projeto ' + d.rotulo : 'workspace'} (${r.head.slice(0, 10)}). Troque para ela ou faça o push pelo painel Git.`, true)
   } catch (e) { falha(e) }
 }

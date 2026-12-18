@@ -124,7 +124,7 @@ test('explorer: com outra branch aberta, manda a principal que o orquestrador j�
 
 test('trazer: pede ao app a branch do job', async () => {
   const r = await plugin.pages.console.call(ctx({}, 'trazer', { job: 4, branch: 'vvbuilder/job-4' }))
-  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4' })
+  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost?completo=1', branch: 'vvbuilder/job-4' })
 })
 
 test('chat.threads: o que espera você primeiro, depois o que roda e as conversas abertas', async () => {
@@ -731,6 +731,25 @@ test('instalação: depois do Subir o conector liga sozinho, uma vez por subida'
   assert.match(html, /if \(deveLigarSozinho\(d, ligouNaSubida\)\)[\s\S]{0,120}vvpost\.containers\.connect\(\)/)
 })
 
+test('Trazer a branch: sem a principal do VVBuilder na pasta, a página pede a branch com o histórico', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('// receberJob:início'), html.indexOf('// receberJob:fim'))
+  const urls = []
+  const comErro = (msg) => ({ repo: { receive: async (url) => { urls.push(url); if (!url.includes('completo')) throw new Error(msg); return { branch: 'vvbuilder/job-6', head: 'f'.repeat(40) } } } })
+  const falta = 'vvpost.repo.receive: o bundle não serve para este repositório (error: Repository lacks these prerequisite commits: error: 89a76726c2f9e8ce41b3da923eaeba7c57ba8a04)'
+  let receberJob = new Function('vvpost', `${trecho}; return receberJob`)(comErro(falta))
+  assert.equal((await receberJob(6, { branch: 'vvbuilder/job-6' })).branch, 'vvbuilder/job-6')
+  assert.deepEqual(urls, ['/api/jobs/6/vvpost', '/api/jobs/6/vvpost?completo=1'])
+  // Outro erro não vira segunda tentativa.
+  urls.length = 0
+  receberJob = new Function('vvpost', `${trecho}; return receberJob`)(comErro('a pasta não é um repositório Git'))
+  await assert.rejects(receberJob(6, { branch: 'vvbuilder/job-6' }), /não é um repositório/)
+  assert.deepEqual(urls, ['/api/jobs/6/vvpost'])
+  // Os dois botões de Trazer a branch da página passam por ela.
+  assert.equal((html.match(/await receberJob\(id, \{ branch/g) || []).length, 2)
+  assert.doesNotMatch(html, /repo\.receive\(`\/api\/jobs\/\$\{id\}\/vvpost`/)
+})
+
 test('chat.thread: a pergunta do Planner gravada como objeto ({text, asked, pacote}) aparece pelo texto', async () => {
   const texto = 'Este job parte de qual base? (a) integrar antes; (b) montar sobre o job #1; (c) do zero.'
   const c = ctx({
@@ -1023,7 +1042,7 @@ test('explorer por projeto: liga o aberto e os já conhecidos, manda os commits 
   const entrega = r2.items.find((i) => i.id === 'terminadas').items[0]
   assert.deepEqual(entrega.action.params, { job: 4, branch: 'vvbuilder/job-4', projeto: 'site' })
   const t = await plugin.pages.console.call(ctx({}, 'trazer', entrega.action.params))
-  assert.deepEqual(t.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4', project: 'site' })
+  assert.deepEqual(t.receive, { url: '/api/jobs/4/vvpost?completo=1', branch: 'vvbuilder/job-4', project: 'site' })
 })
 
 test('pedido num projeto que usa o Git da raiz: vai ao repositório da raiz com a pasta do projeto no pedido', async () => {
@@ -2096,10 +2115,10 @@ test('origem: Trazer a branch e Revisar no painel Git levam path e remote; o job
   const origem = { caminho: '/home/p/loja', remoto: 'https://github.com/x/loja.git', projeto: null }
   const c = ctx({ '/api/jobs/4': { job: { id: 4, repo: 'loja', status: 'delivered', origem } } }, 'trazer', { job: 4, branch: 'vvbuilder/job-4', projeto: 'api' })
   const r = await plugin.pages.console.call(c)
-  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4', project: 'api', path: '/home/p/loja', remote: 'https://github.com/x/loja.git' })
+  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost?completo=1', branch: 'vvbuilder/job-4', project: 'api', path: '/home/p/loja', remote: 'https://github.com/x/loja.git' })
   assert.match(r.message, /no repositório …\/p\/loja\./)
   const antigo = await plugin.pages.console.call(ctx({ '/api/jobs/4': { job: { id: 4, repo: 'loja', status: 'delivered', origem: 'central' } } }, 'trazer', { job: 4, branch: 'vvbuilder/job-4', projeto: 'api' }))
-  assert.deepEqual(antigo.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4', project: 'api' })
+  assert.deepEqual(antigo.receive, { url: '/api/jobs/4/vvpost?completo=1', branch: 'vvbuilder/job-4', project: 'api' })
   const previa = { head: 'c'.repeat(40), base: 'b'.repeat(40) }
   const rev = await plugin.pages.console.call(ctx({ '/api/jobs/5': { job: { id: 5, repo: 'loja', title: 'Filtro', status: 'awaiting_approval', origem: { caminho: 'C:\\src\\loja' }, result: { previa_vvpost: previa } } } }, 'revisar', { job: 5 }))
   assert.equal(rev.review.path, 'C:\\src\\loja')

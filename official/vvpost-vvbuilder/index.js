@@ -758,7 +758,9 @@ async function trazer(ctx) {
   const d = await json(ctx, '/api/jobs/' + id).catch(() => null)
   const onde = ondeDoJob(d && d.job)
   const em = onde.path ? ` ${pastaCurta(onde.path)}` : p.projeto ? ' do projeto ' + p.projeto : ''
-  return { receive: { url: `/api/jobs/${id}/vvpost`, branch: String(p.branch), ...projeto, ...onde }, message: `A branch ${p.branch} está no repositório${em}. Troque para ela ou faça o push pelo painel Git.` }
+  // completo=1: a branch com todo o histórico, porque o app não tenta de novo e a pasta pode não ter a principal do
+  // VVBuilder (o commit inicial ou um item juntado que ela nunca trouxe), que o bundle só do job pede.
+  return { receive: { url: `/api/jobs/${id}/vvpost?completo=1`, branch: String(p.branch), ...projeto, ...onde }, message: `A branch ${p.branch} está no repositório${em}. Troque para ela ou faça o push pelo painel Git.` }
 }
 
 // ---- Revisão no painel Git -----------------------------------------------------------------------------------------
