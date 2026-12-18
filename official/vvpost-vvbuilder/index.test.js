@@ -893,6 +893,20 @@ test('pedir: usa o único repositório; com vários, pede --repo; --conversar ab
   assert.equal((await plugin.commands.pedir.run(v)).conversa, 2)
 })
 
+test('pedir e iniciar-projeto: modo documentacao vai ao orquestrador; código é o padrão e outro modo é recusado', async () => {
+  const d = cmd({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 22 } }, { texto: 'Crie a documentação SDD do protótipo', modo: 'documentação' })
+  await plugin.commands.pedir.run(d)
+  assert.equal(d.pedidos[1].body.modo, 'documentacao')
+  const c = cmd({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 23 } }, { texto: 'Implemente o filtro', modo: 'codigo' })
+  await plugin.commands.pedir.run(c)
+  assert.equal('modo' in c.pedidos[1].body, false)
+  await assert.rejects(plugin.commands.pedir.run(cmd({ '/api/repos': [{ name: 'demo' }] }, { texto: 'x', modo: 'outro' })), /modo: "documentacao"/)
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
+  const args = (nome) => m.contributes.commands.items.find((x) => x.name === nome).args.map((a) => a.name)
+  assert.ok(args('pedir').includes('modo'))
+  assert.ok(args('iniciar-projeto').includes('modo'))
+})
+
 test('brief da central (C10): sem as quatro partes falha antes; com elas nas seções do texto passa e mostra as irmãs', async () => {
   const central = (respostas, args) => Object.assign(cmd(respostas, args), { origin: 'central' })
   const falta = central({ '/api/repos': [{ name: 'demo' }] }, { texto: 'API de salas', objetivo: 'salas' })

@@ -48,6 +48,14 @@ function tituloDe(texto, dado) {
   return String(dado || (linha.length > 80 ? linha.slice(0, 77).trimEnd() + '...' : linha)).padEnd(3, '.').slice(0, 200)
 }
 
+/** O modo da execução: "documentacao" (o pedido é só documentação) ou nada (a esteira de sempre). */
+function modoDe(args) {
+  const v = String((args && args.modo) || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  if (!v || v === 'codigo') return undefined
+  if (v === 'documentacao' || v === 'docs') return 'documentacao'
+  throw erro(`modo: "documentacao" para um pedido só de documentação, ou nada (recebi ${args.modo}).`)
+}
+
 /** Os caminhos dos arquivos de contexto: os que iniciar_projeto devolveu, um por linha ou num JSON de lista. */
 function listaDeArquivos(valor) {
   if (valor === undefined || valor === null || valor === '') return []
@@ -99,7 +107,7 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
    * Abre a execução como o pedir (o brief da central, a origem, as frentes irmãs): o pedir e o iniciar-projeto passam
    * pelo mesmo caminho, para o projeto iniciado pelo MCP abrir o job principal igual a um pedido.
    */
-  async function abrirExecucao(ctx, { repo, texto, titulo, origem, args }) {
+  async function abrirExecucao(ctx, { repo, texto, titulo, origem, args, modo }) {
     const central = quem(ctx) === 'central'
     const { corpo, faltam } = brief(texto, args || ctx.args)
     if (central && faltam.length) {
@@ -111,7 +119,9 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
       repo,
       // O "central" marca quem pediu (os tetos e o disjuntor da central no orquestrador) e ocupa o campo origem: a
       // frente da central vai sem a pasta até o orquestrador aceitar as duas coisas juntas.
-      ...(central ? { origem: 'central' } : origem && { origem })
+      ...(central ? { origem: 'central' } : origem && { origem }),
+      // Só documentação: o orquestrador põe o escopo nos passos e troca a suíte pela conferência dos documentos.
+      ...(modo === 'documentacao' && { modo })
     })
     const irmas = (r && Array.isArray(r.irmas) && r.irmas) || []
     const sobre = (r && Array.isArray(r.sobreposicoes) && r.sobreposicoes) || []
@@ -342,7 +352,7 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
           const r = await send(ctx, 'POST', '/api/conversas', { repo, titulo, mensagem: texto, por: quem(ctx), ...(origem && { origem }) })
           return { text: `Conversa #${r && r.id} aberta em ${repo}: ${titulo}.`, conversa: r && r.id, repo }
         }
-        return abrirExecucao(ctx, { repo, texto, titulo, origem })
+        return abrirExecucao(ctx, { repo, texto, titulo, origem, modo: modoDe(ctx.args) })
       }
     },
 
@@ -380,7 +390,7 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
         ].join('\n\n')
         let r
         try {
-          r = await abrirExecucao(ctx, { repo: pronto.nome, texto: corpo, titulo: tituloDe(texto, ctx.args.titulo), origem: pronto.origem, args: {} })
+          r = await abrirExecucao(ctx, { repo: pronto.nome, texto: corpo, titulo: tituloDe(texto, ctx.args.titulo), origem: pronto.origem, args: {}, modo: modoDe(ctx.args) })
         } finally {
           projetos.soltar(projeto)
         }

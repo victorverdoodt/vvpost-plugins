@@ -168,7 +168,7 @@ que separa, e o executor nunca usa uma ação sem o token da etapa.
 | `entregar <resumo> [--resultado]` | Termina a etapa (com o JSON do papel em `resultado`, quando o formato pede: Revisor e Analista) e espera o próximo passo | escrita |
 | `aguardar-tarefa` | Espera o próximo passo entrar na fila (até cerca de 90 s) e diz quando a esteira terminou | leitura |
 | `desistir <motivo>` | Abandona a etapa (a esteira registra como recusa do agente) | escrita |
-| `iniciar-projeto <projeto> --texto [--titulo] [--arquivos] [--pasta] [--repo]` | Abre o job principal de um projeto iniciado pelo VVPost, com os arquivos de contexto | escrita |
+| `iniciar-projeto <projeto> --texto [--titulo] [--arquivos] [--pasta] [--repo] [--modo]` | Abre o job principal de um projeto iniciado pelo VVPost, com os arquivos de contexto | escrita |
 
 **Ferramentas de plugin no worker.** Um plugin de ferramenta (`vvpost-ferramenta-blender`, `-openscad`, `-openfoam`...)
 põe um kit na imagem do worker. Com `plugin:<id>/*` (ou `plugin:<id>/<executável>`) no `permitir` da etapa em
@@ -192,6 +192,10 @@ ele marca o projeto, e a leitura seguinte do Explorador (a cada 30 s com a janel
 primeiro. O comando espera até 45 s esses commits chegarem e abre a execução como o `pedir`, com a pasta do projeto
 gravada na origem. Sem nenhuma leitura nesse tempo (o VVPost minimizado, sem a central), ele não abre nada, diz por quê,
 e chamar de novo com a janela visível resolve. Um repositório no GitHub pelo App abre na hora.
+
+**Pedido só de documentação.** Com `modo: "documentacao"` no `pedir` ou no `iniciar-projeto` (desde a 0.40.1, com
+o VVBuilder que tem o modo), o VVBuilder escreve só documentos (specs, diagramas, ADRs): o escopo vai no prompt de cada
+passo e os gates conferem que nada além de documentos mudou, em vez de rodar os testes e o contrato do app.
 
 **Só o relay opera.** Com o relay ativo (`modo-relay ligado`, ou `auto` enquanto um chat chamou o relay nas últimas 2 h),
 toda etapa com LLM vai para o chat, revisão incluída, a menos que o job, o projeto ou a esteira nomeiem outro agente.
