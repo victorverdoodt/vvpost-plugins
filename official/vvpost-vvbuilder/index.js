@@ -1109,7 +1109,8 @@ async function chatThreads(ctx) {
     json(ctx, '/api/conversas?limit=20').catch(() => []),
     terminadasRecentes(ctx)
   ])
-  const threads = []
+  // A esteira que o chat do relay propôs e pediu para aplicar (esteira.js): espera a pessoa, antes de tudo.
+  const threads = [...ESTEIRA.threads()]
   const resultado = ({ job: j, nova }) => ({
     id: 'job:' + j.id,
     title: tituloChat(j),
@@ -1340,6 +1341,8 @@ function reacoes(messages) {
 }
 
 async function chatThread(ctx) {
+  const proposta = /^esteira:(p\d+)$/.exec(String((ctx.params && ctx.params.id) || ''))
+  if (proposta) return ESTEIRA.thread(proposta[1])
   try {
     return await conversaOuExecucao(ctx)
   } catch (e) {
@@ -1500,6 +1503,8 @@ async function chatSend(ctx) {
 
 async function chatAction(ctx) {
   const p = ctx.params || {}
+  const proposta = /^esteira:(p\d+)$/.exec(String(p.id || ''))
+  if (proposta) return ESTEIRA.acao(ctx, proposta[1], String(p.action || ''), p.text)
   const a = alvo(p.id)
   const texto = String(p.text || '').trim()
   const acao = String(p.action || '')
@@ -1907,6 +1912,8 @@ function entregaParaJuntar(repo) {
   }
 }
 
+const ESTEIRA = require('./esteira')({ erroHttp })
+
 const METODOS = {
   aoVivo,
   'central.inbox': centralInbox,
@@ -1940,7 +1947,7 @@ const COMANDOS = require('./comandos')({ json, send, status, ROTULO, erroHttp, r
 
 module.exports = {
   /** Para os testes: cada um começa sem leituras guardadas. */
-  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); trazidos.clear(); pendentes.clear(); require('./relay')._esquecer(); repoAberto = null; origemAberta = null },
+  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); trazidos.clear(); pendentes.clear(); require('./relay')._esquecer(); require('./esteira')._esquecer(); repoAberto = null; origemAberta = null },
   _tempos: TEMPOS,
   _validade: (fator) => { escala = fator },
   commands: COMANDOS,

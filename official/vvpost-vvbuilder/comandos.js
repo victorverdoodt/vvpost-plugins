@@ -91,6 +91,7 @@ function gatesDe(r) {
 }
 
 module.exports = function comandos({ json, send, status, ROTULO, repoAberto, origemAberta, erroHttp, projetos, nomeDoRepo, TEMPOS }) {
+  const est = require('./esteira')({ erroHttp })
   const rotulo = (s) => ROTULO[s] || s
   const linhaDe = (j) => `#${j.id}  ${rotulo(j.status).padEnd(17)} ${j.title || ''}${j.repo ? `  (${j.repo})` : ''}`
   const resumo = (j) => ({ id: j.id, titulo: j.title || '', estado: j.status, rotulo: rotulo(j.status), repo: j.repo || null, passo: j.current_step || null, atualizado: j.updated_at || null })
@@ -183,6 +184,7 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
 
   return {
     ...require('./relay')({ erroHttp }),
+    ...est.comandos,
 
     status: {
       async run(ctx) {
@@ -380,6 +382,30 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
             ...(pronto.nome && { repo: pronto.nome })
           }
         }
+        // A esteira antes do job (Victor, 18/12): sem esteira, o chat monta a do objetivo e a pessoa aplica no balão; com
+        // ela, o aviso do plugin que o pedido cita e o código não libera. O VVBuilder sem a rota segue como antes.
+        const semEsteira = ctx.args['sem-esteira'] === true || ctx.args.sem_esteira === true
+        let guia = null
+        try { guia = await est.regras(ctx, pronto.nome) } catch { guia = null }
+        const fora = guia ? est.pluginsFora(texto, guia) : []
+        if (guia && guia.repo && !guia.repo.tem_esteira && !semEsteira) {
+          projetos.soltar(projeto)
+          return {
+            text: `O repositório ${pronto.nome} do projeto ${projeto} chegou ao VVBuilder e ainda não tem esteira: nada foi aberto. ` +
+              'Monte a esteira para o objetivo antes, para o job não rodar com as regras do painel (sem os plugins).' +
+              (fora.length ? ` O pedido cita ${fora.map(est.rotuloPlugin).join(', ')}, que só entra liberado na esteira.` : '') +
+              proximo(`vvbuilder_regras_da_esteira { repo: "${pronto.nome}", objetivo } traz o formato, os plugins e um exemplo; ` +
+                'vvbuilder_propor_esteira { yaml } simula; vvbuilder_aplicar_esteira { proposta } leva ao balão do VVBuilder, onde a pessoa aplica; ' +
+                'depois chame vvbuilder_iniciar_projeto de novo com os mesmos argumentos. Para abrir com as regras do painel, passe sem-esteira: true.'),
+            ok: false,
+            pronto: true,
+            esteira: false,
+            projeto,
+            repo: pronto.nome,
+            exemplo: est.exemplo(pronto.nome, fora),
+            ...(fora.length && { plugins: fora.map((p) => ({ plugin: est.rotuloPlugin(p), padrao: p.padrao })) })
+          }
+        }
         const lista = arquivos.length ? arquivos.slice(0, MAX_ARQUIVOS).map((a) => `- ${a}`) : []
         const corpo = [
           texto,
@@ -394,9 +420,15 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
         } finally {
           projetos.soltar(projeto)
         }
+        const aviso = fora.length
+          ? `\nAtenção: o pedido cita ${fora.map(est.rotuloPlugin).join(', ')}, que a etapa de código desta esteira não libera ` +
+            `(${fora.map((p) => p.padrao).join(', ')} em desenvolver.ferramentas.code.permitir): proponha a esteira com ele ` +
+            '(vvbuilder_propor_esteira) antes do passo de código, ou o Coder fica sem a ferramenta.'
+          : ''
         return {
           ...r,
-          text: r.text.split('\n')[0].replace(/\.$/, '') + ` (projeto ${projeto}, ${arquivos.length || 'os'} arquivo(s) de contexto em ${pasta}/).` +
+          ...(fora.length && { plugins_fora: fora.map((p) => ({ plugin: est.rotuloPlugin(p), padrao: p.padrao })) }),
+          text: r.text.split('\n')[0].replace(/\.$/, '') + ` (projeto ${projeto}, ${arquivos.length || 'os'} arquivo(s) de contexto em ${pasta}/).` + aviso +
             proximo('com o relay ativo, o primeiro passo (Planner) entra na fila: volte a instrucoes sem token, ou chame vvbuilder_aguardar_tarefa ' +
               `e depois vvbuilder_pegar_tarefa; sem o relay, acompanhe com vvbuilder_job(id=${r.id}).`),
           projeto,
