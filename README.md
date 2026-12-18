@@ -56,7 +56,7 @@ _Maintained by the VVPost team in [`official/`](official), built and signed by t
 - **[Ferramenta Aero (AeroSandbox + NeuralFoil)](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-aero)** by [@victorverdoodt](https://github.com/victorverdoodt): AeroSandbox e NeuralFoil sem tela no worker do VVBuilder, com o vv-aero: polar de perfil, polar e estabilidade do avião, STL para o CFD e motor + hélice, em JSON.  
   `v0.1.1` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta Blender](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-blender)** by [@victorverdoodt](https://github.com/victorverdoodt): Blender 4.2 LTS sem tela no worker do VVBuilder, com o vv-blender: render de malhas em PNG (cor ou traço) e scripts Python do Blender.  
-  `v0.1.1` · 🔒 ✍️ · Apache-2.0
+  `v0.1.2` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta Mídia](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-midia)** by [@victorverdoodt](https://github.com/victorverdoodt): ffmpeg, tesseract, faster-whisper e Piper sem rede no worker do VVBuilder; o MCP midia usa a camada quando ela está na imagem.  
   `v0.1.1` · 🔒 ✍️ · Apache-2.0
 - **[Ferramenta OpenFOAM](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-openfoam)** by [@victorverdoodt](https://github.com/victorverdoodt): OpenFOAM sem tela no worker do VVBuilder, com o vv-foam: caso externo a partir de um STL, malha, coeficientes, polar em alfa e cortes em PNG, em JSON.  
@@ -86,7 +86,7 @@ _Maintained by the VVPost team in [`official/`](official), built and signed by t
 - **[SQL Server](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md)** by [@victorverdoodt](https://github.com/victorverdoodt): Driver do SQL Server: consulta SQL com parâmetros :nome no banco do conector, só leitura quando o comando só lê, com limite de linhas e dados pessoais mascarados.  
   `v1.0.1` · 🌐 🔑 ✍️ · Apache-2.0
 - **[VVBuilder](https://github.com/victorverdoodt/vvbuilder-community)** by [@victorverdoodt](https://github.com/victorverdoodt): Liga o VVBuilder community ao VVPost: chat das execuções no balão, esteira no Explorador, regras nos Documentos, "Pedir ao VVBuilder", estado na barra de status e os gates no Histórico.  
-  `v0.40.1` · 🔒 ✍️ · Apache-2.0
+  `v0.41.0` · 🔒 ✍️ · Apache-2.0
 
 ## How it works
 
