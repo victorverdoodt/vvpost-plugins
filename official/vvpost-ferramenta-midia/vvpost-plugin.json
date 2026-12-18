@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-midia",
   "name": "Ferramenta Mídia",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Medir, ler e narrar mídia sem rede no worker do VVBuilder: ffmpeg/ffprobe, tesseract (por, eng), vv-transcrever (faster-whisper) e vv-falar (Piper, voz pt-BR). O MCP midia do worker usa essas ferramentas quando a camada está na imagem. Não sabe de domínio.",
   "author": "VVPost",
   "main": "index.js",

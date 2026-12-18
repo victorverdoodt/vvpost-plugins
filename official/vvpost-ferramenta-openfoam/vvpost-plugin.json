@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-openfoam",
   "name": "Ferramenta OpenFOAM",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "OpenFOAM (ESI v2512) sem tela no worker do VVBuilder, com o vv-foam: caso de escoamento externo a partir de um STL, malha pelo snappyHexMesh, simpleFoam com k-omega SST, coeficientes, y+, polar em alfa com uma malha só e cortes do campo em PNG, tudo em JSON. Não sabe de domínio: os kits (aeromodelos, drones, projéteis, carenagens) o usam pela regra deles e trazem os próprios modelos de caso.",
   "author": "VVPost",
   "main": "index.js",

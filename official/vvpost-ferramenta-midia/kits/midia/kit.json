@@ -1,7 +1,8 @@
 {
   "id": "midia",
+  "plugin": "vvpost-ferramenta-midia",
   "nome": "Mídia",
-  "versao": "0.1.0",
+  "versao": "0.1.1",
   "descricao": "Medir, ler e narrar mídia sem rede: ffmpeg/ffprobe, tesseract (por, eng), faster-whisper e Piper, com Pillow, NumPy, SciPy e OpenCV em /opt/video/bin/python.",
   "ferramentas": {
     "ffmpeg": "converte e corta vídeo e imagem",

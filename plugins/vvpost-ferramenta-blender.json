@@ -23,6 +23,16 @@
       "vvpost": ">=0.5.22-beta",
       "artifactSha256": "7d39afb598e0e8c580d5b18b2c469dce0d0ef4e9957606927796f4fdc777804c",
       "contributes": {}
+    },
+    {
+      "version": "0.1.1",
+      "commit": "989a29491b54ea17d0cdb19697e0e4177ecec295",
+      "path": "official/vvpost-ferramenta-blender",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.22-beta",
+      "artifactSha256": "8c52aee86d9891136228bbce91fe6258db30ab5e35d9c6623670b8d8b2d3dcda",
+      "contributes": {}
     }
   ]
 }

@@ -23,6 +23,16 @@
       "vvpost": ">=0.5.31-beta",
       "artifactSha256": "8ee6dbc8f75c7adbe19759c826e05b05e2c51606b3dbf3dd0949c8b916cb677b",
       "contributes": {}
+    },
+    {
+      "version": "0.1.1",
+      "commit": "989a29491b54ea17d0cdb19697e0e4177ecec295",
+      "path": "official/vvpost-ferramenta-openfoam",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.31-beta",
+      "artifactSha256": "594844826d45de621158592f58b2cd115f26d9557e6f6bdb1a6536c321049d7e",
+      "contributes": {}
     }
   ]
 }

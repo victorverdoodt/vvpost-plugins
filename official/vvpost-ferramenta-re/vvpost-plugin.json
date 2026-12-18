@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-re",
   "name": "Ferramenta re (Ghidra e oráculo de projeto)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Engenharia reversa no worker do VVBuilder: o Ghidra 12.1 headless com o JDK 21 e o oráculo de projeto, um serviço por projeto com o Ghidra já analisado e o C gerado da recompilação, que os agentes consultam pelo MCP oraculo (ghidra e recomp) em vez de abrir o Ghidra no próprio sandbox. Não sabe de plataforma: os kits (PlayStation 1, por exemplo) a estendem com carregadores do Ghidra, emulador e as ferramentas deles.",
   "author": "VVPost",
   "main": "index.js",

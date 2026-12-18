@@ -23,6 +23,16 @@
       "vvpost": ">=0.5.31-beta",
       "artifactSha256": "dd57ded72940dd9de38d6c703c316f8b498914ba8dc8a9abd6bdb0c2ee37303d",
       "contributes": {}
+    },
+    {
+      "version": "0.1.1",
+      "commit": "989a29491b54ea17d0cdb19697e0e4177ecec295",
+      "path": "official/vvpost-ferramenta-aero",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.31-beta",
+      "artifactSha256": "be161f65cd803282e5a7ac979a08615af315713f6a7ac55c6b1d02c044af3c04",
+      "contributes": {}
     }
   ]
 }

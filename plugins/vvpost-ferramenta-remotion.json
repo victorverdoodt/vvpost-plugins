@@ -23,6 +23,16 @@
       "vvpost": ">=0.5.22-beta",
       "artifactSha256": "87c8a975bf2e831fd1713e2bbdd5cb47bb9a27b0b7168505028357f8c8fe751c",
       "contributes": {}
+    },
+    {
+      "version": "0.1.1",
+      "commit": "989a29491b54ea17d0cdb19697e0e4177ecec295",
+      "path": "official/vvpost-ferramenta-remotion",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.22-beta",
+      "artifactSha256": "1335c279c0e657da03841b556a6950fafa7edcc4315e307769d3da21a37eeb19",
+      "contributes": {}
     }
   ]
 }

@@ -2,7 +2,7 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-blender",
   "name": "Ferramenta Blender",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Blender 4.2 LTS sem tela no worker do VVBuilder, com o vv-blender: render de malhas (STL, OBJ, PLY, glTF) em PNG pelo Cycles na CPU, em cor ou traço, e scripts Python do Blender. Não sabe de domínio: os kits o usam pela regra deles.",
   "author": "VVPost",
   "main": "index.js",

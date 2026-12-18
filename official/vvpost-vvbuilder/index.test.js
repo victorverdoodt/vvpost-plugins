@@ -1279,6 +1279,7 @@ test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets'
   // os commits com onlyNew (VVPost 0.5.24-beta); a 0.30.0 marca o effect dos comandos para as travas da central (0.5.26-beta);
   // a 0.38.0 traz as ferramentas do relay, que o chat chama pelo MCP do VVPost no modo relay (0.5.42-beta).
   // A 0.39.0 segue nela: o gate do relay (VVPost 0.5.44-beta) chama os mesmos comandos, e sem o gate eles valem direto.
+  // A 0.40.0 também: a imagem do ler vai em imagens, e um VVPost que ainda não a mostra ignora o campo.
   assert.equal(m.engines.vvpost, '>=0.5.42-beta')
 })
 
@@ -1758,7 +1759,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.39.0')
+  assert.equal(m.version, '0.40.0')
   assert.ok(m.contributes.commands.items.length <= 40)
 })
 
@@ -1863,6 +1864,38 @@ test('relay: instrucoes_da_etapa lê a etapa pelo token e mostra só as ações 
   const sem = relayCtx({}, {})
   assert.equal((await rodar('instrucoes-da-etapa', sem)).codigo, 'SEM_TOKEN')
   assert.equal(sem.pedidos.length, 0)
+})
+
+test('relay: a etapa lista as ferramentas de plugin do worker que a esteira libera e diz como chamar pelo servidor kit', async () => {
+  const kits = [{ ferramenta: 'vv-blender', plugin: 'vvpost-ferramenta-blender', uso: 'render: o PNG de uma cena | script: roda um .py' }]
+  const r = await rodar('instrucoes-da-etapa', relayCtx({ 'GET /api/relay/etapa': { tarefa_id: 's1', ...etapaCode, acoes: { ...etapaCode.acoes, ferramentas_do_passo: { permitir: null, bloquear: [], kits } } } }, { token: 'tk' }))
+  assert.match(r.text, /Ferramentas de plugin no worker: vv-blender \(vvpost-ferramenta-blender\): render: o PNG de uma cena \| script: roda um \.py\. /)
+  assert.match(r.text, /vvbuilder_chamar_ferramenta_do_passo\(servidor='kit', ferramenta='executar', argumentos_json='\{"ferramenta": "vv-blender", "argumentos": \[\.\.\.\]\}'\)/)
+  // Sem kits liberados, ou sem mcp_chamar no papel, a linha não aparece.
+  const sem = await rodar('instrucoes-da-etapa', relayCtx({ 'GET /api/relay/etapa': { tarefa_id: 's1', ...etapaCode } }, { token: 'tk' }))
+  assert.doesNotMatch(sem.text, /Ferramentas de plugin/)
+  const semChamar = await rodar('instrucoes-da-etapa', relayCtx({ 'GET /api/relay/etapa': { tarefa_id: 's1', papel: 'Revisor', acoes: { relay: ['ler'], ferramentas_do_passo: { kits } } } }, { token: 'tk' }))
+  assert.doesNotMatch(semChamar.text, /Ferramentas de plugin/)
+})
+
+test('relay: o ler de uma imagem devolve o texto sem o base64 e a imagem em imagens; o que não é imagem fica como texto', async () => {
+  const png = Buffer.from('\x89PNG fake').toString('base64')
+  const saida = `imagem: render.png (9 bytes, sha256 abc)\n[vvrelay:imagem]data:image/png;base64,${png}`
+  const r = await rodar('ler-arquivo', relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a1', pronta: true, ok: true, saida } }, { caminho: 'render.png', token: 'tk' }))
+  assert.deepEqual(r.imagens, [{ mimeType: 'image/png', data: png }])
+  assert.match(r.text, /^imagem: render\.png \(9 bytes, sha256 abc\) \(a imagem vai junto, para você ver\)\nPróximo passo: /)
+  assert.doesNotMatch(r.text, /base64/)
+  // Também na espera (aguardar_resultado).
+  const ag = await rodar('aguardar-resultado', relayCtx({ 'GET /api/relay/acoes/a2': { acao_id: 'a2', pronta: true, ok: true, saida } }, { 'acao-id': 'a2', token: 'tk' }))
+  assert.deepEqual(ag.imagens, [{ mimeType: 'image/png', data: png }])
+  // Tipo fora da lista, base64 quebrado ou marca sem dados: o texto fica como veio e sem imagens.
+  for (const s of [`x\n[vvrelay:imagem]data:image/svg+xml;base64,${png}`, 'x\n[vvrelay:imagem]data:image/png;base64,@@', 'x\n[vvrelay:imagem]']) {
+    const o = await rodar('ler-arquivo', relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a1', pronta: true, ok: true, saida: s } }, { caminho: 'a', token: 'tk' }))
+    assert.equal('imagens' in o, false)
+    assert.ok(o.text.startsWith(s))
+  }
+  const bin = await rodar('ler-arquivo', relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a1', pronta: true, ok: true, saida: 'binário: cena.glb (40 bytes, sha256 d1): fica no repositório do job e vai na entrega' } }, { caminho: 'cena.glb', token: 'tk' }))
+  assert.equal('imagens' in bin, false)
 })
 
 test('relay: as ações da etapa levam o token; sem token, recusa local; o 403 do papel diz as permitidas', async () => {

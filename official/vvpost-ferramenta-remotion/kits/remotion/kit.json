@@ -1,7 +1,8 @@
 {
   "id": "remotion",
+  "plugin": "vvpost-ferramenta-remotion",
   "nome": "Remotion",
-  "versao": "0.1.0",
+  "versao": "0.1.1",
   "descricao": "Remotion sem rede, com o Chromium do Playwright da imagem e fontes livres (Inter, Noto, DejaVu) só para o render.",
   "ferramentas": {
     "remotion": "renderiza um projeto Remotion: remotion render src/index.ts <composicao> saida.mp4 --browser-executable /opt/pw-browsers/chromium... (o projeto acha os pacotes pelo NODE_PATH=$VV_REMOTION)"
