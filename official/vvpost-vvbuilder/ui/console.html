@@ -53,6 +53,10 @@
   #aviso { display:none; margin:12px; }
   #aviso.on { display:block; }
   a { color:var(--accent); }
+  .etapas { display:flex; gap:4px; margin:4px 0 12px; } .etapa { flex:1; min-width:0; padding:4px 6px 0; border-top:3px solid var(--line); font-size:12px; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .etapa.done { border-color:var(--ok); color:var(--muted); } .etapa.current { border-color:var(--accent); color:var(--fg); font-weight:600; } .etapa.failed { border-color:var(--err); color:var(--err); font-weight:600; }
+  details.card > summary { cursor:pointer; list-style-position:inside; } details.card > summary > b { display:inline; } details.card[open] > summary { margin-bottom:6px; }
+  .agora { border-left:3px solid var(--accent); } .agora.parou { border-left-color:var(--err); } .agora.espera { border-left-color:var(--warn); }
 </style>
 </head>
 <body>
@@ -128,7 +132,7 @@ function textoDoErro(e) {
   if (e instanceof TypeError && !/fetch failed|network|Failed to fetch/i.test(e.message || '')) {
     console.warn('vvpost-vvbuilder: resposta fora do contrato', e)
     return 'O VVBuilder respondeu num formato que esta versão do plugin não reconhece (faltou um campo na resposta). ' +
-      'Confira se o VVBuilder e o plugin estão em versões compatíveis: na aba Instalação, suba de novo com as imagens da versão do plugin.'
+      'Confira se o VVBuilder e o plugin estão em versões compatíveis: em Configurar › Instalação, suba de novo com as imagens da versão do plugin.'
   }
   return (e && e.message) || String(e)
 }
@@ -195,7 +199,7 @@ function repetir(fn, ms) {
       quedas++
       caiuEm = caiuEm || new Date()
       // Uma queda só (já repetida) não vale aviso; a partir da segunda seguida, sim, sem o código cru.
-      if (quedas >= 2) aviso(`Sem resposta do VVBuilder desde ${caiuEm.toLocaleTimeString('pt-BR', { timeStyle: 'short' })}: tentando de novo a cada ${Math.round(ms / 1000)} s. Se não voltar, confira a aba Instalação.`)
+      if (quedas >= 2) aviso(`Sem resposta do VVBuilder desde ${caiuEm.toLocaleTimeString('pt-BR', { timeStyle: 'short' })}: tentando de novo a cada ${Math.round(ms / 1000)} s. Se não voltar, confira em Configurar › Instalação.`)
     } finally { ocupada = false }
   }
   timer = setInterval(leitura, ms)
@@ -256,7 +260,7 @@ async function execucoes(main) {
   const busca = el('input', { type: 'search', placeholder: 'Título ou #número', value: filtro.q, 'aria-label': 'Buscar',
     onchange: (e) => { filtro.q = e.target.value; filtro.page = 0; mostrar('execucoes') } })
   const linhas = d.rows.map((j) => el('tr', { class: 'click', tabindex: 0, onclick: () => mostrar('execucoes', j.id), onkeydown: (e) => e.key === 'Enter' && mostrar('execucoes', j.id) },
-    el('td', {}, '#' + j.id), el('td', {}, j.title), el('td', {}, j.repo), el('td', {}, pill(j.status), j.current_step ? el('div', { class: 'muted' }, j.current_step) : null),
+    el('td', {}, '#' + j.id), el('td', {}, j.title), el('td', {}, j.repo), el('td', {}, pill(j.status), j.current_step ? el('div', { class: 'muted', title: j.current_step }, nomeDoPasso(j.current_step)) : null),
     el('td', {}, j.score ?? '–'), el('td', {}, usd(j.cost_usd)), el('td', {}, quando(j.updated_at))))
   const paginas = Math.max(1, Math.ceil(d.total / d.size))
   pintar(main, 
@@ -293,6 +297,25 @@ async function novaExecucao(main) {
 // Os Eventos de uma execução: os últimos 200 por padrão, com o filtro por passo (plan, spec, code...) e o botão que mostra
 // todos desde o começo. O filtro vale para a execução aberta e volta ao padrão ao abrir outra.
 const LIMITE_EVENTOS = 200
+// nomeDoPasso:início
+// O passo da esteira com o nome do papel ("code-1" vira "Coder 1", "critique-1-r2" vira "Revisor 1"); o nome cru fica na dica.
+const NOME_DO_PASSO = [[/^(plan|discover|replan|fluxo)/, 'Planner'], [/^spec/, 'Spec'], [/^(code|external)/, 'Coder'], [/^fix/, 'Fixer'],
+  [/^(gates|smoke)/, 'Gates'], [/^evidence/, 'Provas'], [/^auditoria/, 'Auditoria'], [/^(critique|score)/, 'Revisor'], [/^review/, 'Revisão'],
+  [/^deliver/, 'Entrega'], [/^release/, 'Release'], [/^production/, 'Produção'], [/^docs/, 'Documentação']]
+function nomeDoPasso(key) {
+  const k = String(key || '').trim()
+  const achado = NOME_DO_PASSO.find(([re]) => re.test(k))
+  if (!achado) return k
+  const n = /^[a-z_]+-(\d+)(?:-|$)/i.exec(k)
+  return n ? `${achado[1]} ${n[1]}` : achado[1]
+}
+// nomeDoPasso:fim
+// Os cartões recolhidos da execução (Pedido, Passos, Eventos) ficam abertos entre uma repintura e outra.
+const abertos = new Set()
+function recolhido(chave, titulo, ...corpo) {
+  return el('details', { class: 'card', open: abertos.has(chave), ontoggle: (e) => (e.currentTarget.open ? abertos.add(chave) : abertos.delete(chave)) },
+    el('summary', {}, el('b', {}, titulo)), corpo)
+}
 let filtroEventos = { job: null, passo: '', todos: false }
 const passoBase = (step) => String(step || '').replace(/-\d+$/, '')
 function cartaoEventos(main, id, d) {
@@ -302,14 +325,14 @@ function cartaoEventos(main, id, d) {
   const escondidos = filtroEventos.todos ? 0 : Math.max(0, lista.length - LIMITE_EVENTOS)
   const mudar = (x) => { filtroEventos = { ...filtroEventos, ...x }; execucao(main, id) }
   const sel = el('select', { 'aria-label': 'Passo dos eventos', onchange: () => mudar({ passo: sel.value }) },
-    el('option', { value: '' }, 'Todos os passos'), passos.map((p) => el('option', { value: p }, p)))
+    el('option', { value: '' }, 'Todos os passos'), passos.map((p) => el('option', { value: p }, nomeDoPasso(p))))
   sel.value = filtroEventos.passo
-  return el('div', { class: 'card' },
-    el('div', { class: 'row' }, el('b', {}, 'Eventos'), sel,
+  return recolhido(id + ':eventos', `Eventos (${d.events.length})`,
+    el('div', { class: 'row' }, sel,
       escondidos ? el('button', { class: 'act', onclick: () => mudar({ todos: true }) }, `Mostrar os ${escondidos} anteriores`) : null,
       filtroEventos.todos && lista.length > LIMITE_EVENTOS ? el('button', { class: 'act', onclick: () => mudar({ todos: false }) }, `Só os últimos ${LIMITE_EVENTOS}`) : null),
     el('div', { class: 'events' }, lista.slice(escondidos).map((e) =>
-      el('div', {}, el('span', { class: 'muted' }, `${quando(e.at)} ${e.step || ''} `), el('pre', {}, e.text)))))
+      el('div', {}, el('span', { class: 'muted', title: e.step || '' }, `${quando(e.at)} ${nomeDoPasso(e.step)} `), el('pre', {}, e.text)))))
 }
 // A origem do job (VVBuilder com origem: {caminho, remoto, projeto}): a pasta do Git de onde o pedido saiu. A entrega volta
 // para lá, mesmo com outro workspace aberto no VVPost; o job antigo, sem origem, volta ao workspace aberto.
@@ -327,13 +350,56 @@ function repoDoJob(j) {
   if (!o) return el('span', { class: 'muted' }, j.repo || '')
   return el('span', { class: 'muted', title: o.caminho + (o.remoto ? ' · ' + o.remoto : '') }, `${j.repo ? j.repo + ' · ' : ''}pasta ${pastaCurta(o.caminho)}`)
 }
+// Há quanto tempo, em palavras curtas ("há 4 min", "há 2 h", "há 3 dias").
+function haQuanto(v) {
+  const s = Math.max(0, (Date.now() - new Date(v).getTime()) / 1000)
+  if (!Number.isFinite(s)) return ''
+  if (s < 60) return 'agora'
+  if (s < 3600) return `há ${Math.round(s / 60)} min`
+  if (s < 86400) return `há ${Math.round(s / 3600)} h`
+  return `há ${Math.round(s / 86400)} dias`
+}
+// A barra das etapas (Planner, Coder, Gates, Revisor, Entrega), a mesma do balão: a página pede ao processo do plugin
+// (pages.console.call "etapas"), que lê as tarefas do job do mesmo jeito. VVBuilder sem tarefas ainda: sem barra.
+function barraDeEtapas(lista) {
+  if (!lista || !lista.length) return null
+  return el('div', { class: 'etapas', role: 'list', 'aria-label': 'Etapas da execução' }, lista.map((e) =>
+    el('div', { class: 'etapa ' + e.state, role: 'listitem', title: e.state === 'current' && e.since ? 'desde ' + quando(e.since) : '' },
+      e.state === 'done' ? '✓ ' : e.state === 'failed' ? '✗ ' : '', e.label,
+      e.state === 'current' && e.since ? el('span', { class: 'muted' }, ' ' + haQuanto(e.since)) : null)))
+}
+// agoraDaExecucao:início
+// O que fazer agora numa execução sem pergunta, aprovação ou entrega na mesa: uma frase e, quando há, o botão da vez.
+// tipo: 'parou' (falhou, com Tentar de novo), 'espera' (alguém fora daqui) ou 'rodando' (nada a fazer).
+function agoraDaExecucao(j, tasks, etapaAtual) {
+  const onde = etapaAtual ? ` em ${etapaAtual}` : ''
+  if (['failed', 'error', 'gates_failed'].includes(j.status)) {
+    const erro = [...(tasks || [])].reverse().find((t) => t.error)
+    return { tipo: 'parou', titulo: j.status === 'gates_failed' ? `Os gates falharam${onde}.` : `A execução parou${onde}.`,
+      texto: erro ? erro.error : 'Veja os Eventos para o motivo.', tentar: true }
+  }
+  if (j.status === 'cancelled') return { tipo: 'parou', titulo: 'Execução cancelada.', texto: 'Tentar de novo começa do ponto em que ela parou.', tentar: true }
+  if (j.status === 'rejected') return { tipo: 'parou', titulo: 'Execução recusada na aprovação.', texto: '' }
+  if (j.status === 'awaiting_production') return { tipo: 'espera', titulo: 'Espera a liberação para produção.', texto: 'A liberação fica no balão do VVBuilder, no canto do VVPost.' }
+  if (j.status === 'queued') return { tipo: 'rodando', titulo: 'Na fila: nada para você agora.', texto: 'Ela começa quando um worker ficar livre.' }
+  if (['running', 'paused'].includes(j.status)) {
+    return { tipo: 'rodando', titulo: `Rodando${onde}: nada para você agora.`, texto: 'A conversa dos agentes, ao vivo, fica no balão do VVBuilder, no canto do VVPost.' }
+  }
+  return null
+}
+// agoraDaExecucao:fim
 async function execucao(main, id) {
   const d = await get('/api/jobs/' + id)
   const j = d.job
+  const etapasDoJob = await vvpost.call('etapas', {
+    job: { id: j.id, status: j.status, current_step: j.current_step, updated_at: j.updated_at },
+    tasks: d.tasks.map((t) => ({ key: t.key, claimed_at: t.claimed_at, created_at: t.created_at }))
+  }).catch(() => [])
+  const atual = (etapasDoJob.find((e) => e.state === 'current' || e.state === 'failed') || {}).label || nomeDoPasso(j.current_step)
   const nota = el('textarea', { placeholder: 'Comentário (obrigatório para pedir mudança)', 'aria-label': 'Comentário' })
   const acoes = []
   if (j.status === 'awaiting_approval') {
-    acoes.push(el('div', { class: 'card' }, el('b', {}, 'Esta execução espera a sua aprovação.'), nota,
+    acoes.push(el('div', { class: 'card agora espera' }, el('b', {}, 'Esta execução espera a sua aprovação.'), nota,
       el('div', { class: 'row' },
         el('button', { class: 'act primary', onclick: () => decidir(id, { approved: true, note: nota.value }) }, 'Aprovar'),
         el('button', { class: 'act', onclick: () => decidir(id, { approved: false, changes: true, note: nota.value }) }, 'Pedir mudança'),
@@ -345,42 +411,48 @@ async function execucao(main, id) {
     const q = await vvpost.call('pergunta', { job: id }).catch(() => ({ texto: '', opcoes: [] }))
     const resp = el('textarea', { placeholder: 'Resposta ao Planner (ou um comentário junto da opção)', 'aria-label': 'Resposta' })
     const responder = async (texto) => { if (await post(`/api/jobs/${id}/answer`, { answer: texto }).catch(falha)) mostrar('execucoes', id) }
-    acoes.push(el('div', { class: 'card' }, el('b', {}, 'O Planner fez uma pergunta.'), el('pre', {}, q.texto || ''),
+    acoes.push(el('div', { class: 'card agora espera' }, el('b', {}, 'O Planner fez uma pergunta.'), el('pre', {}, q.texto || ''),
       q.opcoes.length ? el('div', { class: 'row' }, q.opcoes.map((o) => el('button', { class: 'act', title: o.texto,
         onclick: () => responder(`(${o.letra}) ${o.texto}` + (resp.value.trim() ? `\n\n${resp.value.trim()}` : '')) }, `(${o.letra}) ${o.texto.length > 70 ? o.texto.slice(0, 69) + '…' : o.texto}`))) : null,
       resp,
       el('button', { class: 'act primary', onclick: () => resp.value.trim() ? responder(resp.value) : aviso('Escreva a resposta na caixa ou escolha uma opção.') }, 'Responder')))
   }
   const ativo = ['queued', 'running', 'awaiting_approval', 'awaiting_answer'].includes(j.status)
-  const fim = ['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)
   const pr = j.result && j.result.delivery && j.result.delivery.pr_url
   const volta = j.result && j.result.delivery && j.result.delivery.vvpost
   if (volta && podeRepo()) {
-    acoes.push(el('div', { class: 'card' }, el('b', {}, `A branch ${volta.branch} está pronta para o workspace.`),
-      el('p', { class: 'muted' }, 'Ela entra no Git do projeto do workspace que recebe este repositório, sem trocar a branch atual nem mexer nos arquivos. O push e o PR ficam no painel Git.'),
+    acoes.push(el('div', { class: 'card agora' }, el('b', {}, `Entregue: a branch ${volta.branch} está pronta para o projeto.`),
+      el('p', { class: 'muted' }, 'Ela entra no Git do projeto sem trocar a branch atual nem mexer nos arquivos. O push e o PR ficam no painel Git.'),
       el('button', { class: 'act primary', onclick: () => trazer(id, volta.branch, j.repo, origemDoJob(j)) }, 'Trazer a branch')))
   }
   // Entregue sem voltar ao workspace: o Explorador mostra só a pasta aberta, então diz onde os arquivos ficaram.
   const entrega = j.result && j.result.delivery
   if (entrega && ['delivered', 'done'].includes(j.status) && !(volta && podeRepo())) {
-    acoes.push(el('div', { class: 'card' }, el('b', {}, 'Os arquivos desta entrega não estão na pasta aberta no VVPost.'),
+    acoes.push(el('div', { class: 'card agora' }, el('b', {}, 'Entregue fora da pasta aberta no VVPost.'),
       el('p', { class: 'muted' }, volta
         ? `A branch ${volta.branch} está pronta, mas o workspace aberto não é um repositório Git. Abra no VVPost a pasta do repositório ${j.repo} para trazer a branch.`
-        : `Eles ficaram no repositório ${j.repo}${entrega.branch ? ', na branch ' + entrega.branch : ''}${entrega.pr_url ? ' (PR ' + entrega.pr_url + ')' : ''}, não no workspace. Para a entrega voltar à pasta e aparecer no Explorador, peça a execução com o workspace num repositório Git aberto no VVPost.`)))
+        : `Os arquivos ficaram no repositório ${j.repo}${entrega.branch ? ', na branch ' + entrega.branch : ''}${entrega.pr_url ? ' (PR ' + entrega.pr_url + ')' : ''}. Para a entrega voltar à pasta e aparecer no Explorador, peça a execução com o projeto num repositório Git aberto no VVPost.`)))
   }
-  repintar(main, 
-    el('div', { class: 'row' }, el('button', { class: 'act', onclick: () => mostrar('execucoes') }, '← Execuções'),
-      ativo ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/cancel`).catch(falha)) mostrar('execucoes', id) } }, 'Cancelar') : null,
-      fim ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/retry`).catch(falha)) mostrar('execucoes', id) } }, 'Tentar de novo') : null),
-    el('h2', {}, `#${j.id} ${j.title}`),
+  if (!acoes.length) {
+    const a = agoraDaExecucao(j, d.tasks, atual)
+    if (a) {
+      acoes.push(el('div', { class: 'card agora ' + a.tipo }, el('b', {}, a.titulo), a.texto ? el('p', { class: 'muted nota' }, a.texto) : null,
+        a.tentar ? el('div', { class: 'row', style: 'margin:8px 0 0' }, el('button', { class: 'act primary', onclick: async () => { if (await post(`/api/jobs/${id}/retry`).catch(falha)) mostrar('execucoes', id) } }, 'Tentar de novo')) : null))
+    }
+  }
+  const primeira = String(j.issue || '').trim().split('\n')[0]
+  repintar(main,
+    el('div', { class: 'row topo' }, el('button', { class: 'act', onclick: () => mostrar('execucoes') }, '← Execuções'),
+      ativo ? el('button', { class: 'act', onclick: async () => { if (await post(`/api/jobs/${id}/cancel`).catch(falha)) mostrar('execucoes', id) } }, 'Cancelar execução') : null),
+    el('h2', { style: 'margin:4px 0' }, `#${j.id} ${j.title}`),
     el('div', { class: 'row' }, pill(j.status), repoDoJob(j), j.agent ? el('span', { class: 'muted' }, 'agente ' + j.agent) : null,
-      j.current_step ? el('span', { class: 'muted' }, 'passo ' + j.current_step) : null, j.score != null ? el('span', {}, 'score ' + j.score) : null,
-      pr ? el('span', {}, 'PR: ', el('code', {}, pr)) : null),
+      j.score != null ? el('span', { class: 'muted' }, 'score ' + j.score) : null, j.cost_usd != null ? el('span', { class: 'muted' }, usd(j.cost_usd)) : null,
+      pr ? el('span', { class: 'muted' }, 'PR ', el('code', {}, pr)) : null),
+    barraDeEtapas(etapasDoJob),
     acoes,
-    el('div', { class: 'card' }, el('b', {}, 'Pedido'), el('pre', {}, j.issue || '')),
-    el('div', { class: 'card' }, el('b', {}, 'Passos'), el('table', {}, el('tbody', {}, d.tasks.map((t) => el('tr', {},
-      el('td', {}, t.key), el('td', {}, pill(t.status)), el('td', { class: 'muted' }, t.worker || ''), el('td', { class: 'err' }, t.error || '')))))),
-    el('p', { class: 'muted' }, 'A conversa desta execução (os agentes entre si, perguntas e mensagens) fica no chat do VVBuilder, no balão do canto do VVPost.'),
+    recolhido(id + ':pedido', primeira ? `Pedido: ${primeira.length > 80 ? primeira.slice(0, 79) + '…' : primeira}` : 'Pedido', el('pre', {}, j.issue || '')),
+    recolhido(id + ':passos', `Passos (${d.tasks.length})`, el('table', {}, el('tbody', {}, d.tasks.map((t) => el('tr', {},
+      el('td', { title: t.key }, nomeDoPasso(t.key)), el('td', {}, pill(t.status)), el('td', { class: 'muted' }, t.worker || ''), el('td', { class: 'err' }, t.error || '')))))),
     cartaoEventos(main, id, d))
   if (ativo) repetir(async () => { if (aba === 'execucoes') await execucao(main, id) }, 8000)
 }
@@ -422,21 +494,22 @@ async function decidir(id, corpo) {
 async function aoVivo(main) {
   const desenhar = async () => {
     const d = await vvpost.call('aoVivo')
-    const tabela = (rows) => rows.length ? el('table', {}, el('tbody', {}, rows.map((j) => el('tr', { class: 'click', onclick: () => mostrar('execucoes', j.id) },
-      el('td', {}, '#' + j.id), el('td', {}, j.title), el('td', {}, j.repo), el('td', {}, pill(j.status)), el('td', { class: 'muted' }, j.current_step || '')))))
-      : el('p', { class: 'muted' }, 'Nada agora.')
-    pintar(main, 
+    const online = d.workers.filter((w) => w.online).length
+    const linha = (j) => el('tr', { class: 'click', tabindex: 0, onclick: () => mostrar('execucoes', j.id), onkeydown: (e) => e.key === 'Enter' && mostrar('execucoes', j.id) },
+      el('td', {}, '#' + j.id), el('td', {}, j.title), el('td', { class: 'muted' }, j.repo), el('td', {}, pill(j.status)),
+      el('td', { class: 'muted', title: j.current_step || '' }, nomeDoPasso(j.current_step)))
+    const tabela = (rows, vazio) => rows.length ? el('table', {}, el('tbody', {}, rows.map(linha))) : el('p', { class: 'muted nota' }, vazio)
+    repintar(main,
       el('div', { class: 'grid' },
-        el('div', { class: 'card stat' }, el('b', {}, d.workers.filter((w) => w.online).length), 'workers online'),
+        el('div', { class: 'card stat' }, el('b', { class: d.esperando.length ? 'warn' : '' }, d.esperando.length), 'esperam você'),
         el('div', { class: 'card stat' }, el('b', {}, d.rodando.length), 'rodando ou na fila'),
-        el('div', { class: 'card stat' }, el('b', { class: d.esperando.length ? 'warn' : '' }, d.esperando.length), 'esperam alguém')),
-      el('div', { class: 'card' }, el('b', {}, 'Esperam alguém'), tabela(d.esperando)),
-      el('div', { class: 'card' }, el('b', {}, 'Rodando'), tabela(d.rodando)),
-      el('div', { class: 'card' }, el('b', {}, 'Workers e agentes'),
-        el('div', {}, d.workers.length ? d.workers.map((w) => el('div', {}, el('span', { class: w.online ? 'ok' : 'muted' }, w.online ? '● ' : '○ '), w.name, el('span', { class: 'muted' }, ' visto ' + quando(w.last_seen))))
-          : el('p', { class: 'muted' }, 'Nenhum worker ligado: suba o VVBuilder em Configurar › Instalação.')),
-        el('div', { class: 'row' }, d.agentes.map((a) => el('span', { class: 'pill ' + (a.pronto ? 'ok' : 'muted'), title: a.nota || '' }, a.label || a.id)))),
-      el('p', { class: 'muted' }, 'Atualiza a cada 10 s.'))
+        el('div', { class: 'card stat' }, el('b', { class: online ? '' : 'warn' }, online), online === 1 ? 'worker no ar' : 'workers no ar')),
+      el('div', { class: 'card' }, el('b', {}, 'Esperam você'), tabela(d.esperando, 'Nada esperando você.')),
+      el('div', { class: 'card' }, el('b', {}, 'Rodando'), tabela(d.rodando, 'Nada rodando agora.')),
+      recolhido('aovivo:workers', `Workers e agentes (${online} no ar)`,
+        d.workers.length ? d.workers.map((w) => el('div', {}, el('span', { class: w.online ? 'ok' : 'muted' }, w.online ? '● ' : '○ '), w.name, el('span', { class: 'muted' }, ' visto ' + quando(w.last_seen))))
+          : el('p', { class: 'muted nota' }, 'Nenhum worker ligado: suba o VVBuilder em Configurar › Instalação.'),
+        el('div', { class: 'row', style: 'margin:8px 0 0' }, d.agentes.map((a) => el('span', { class: 'pill ' + (a.pronto ? 'ok' : 'muted'), title: a.nota || '' }, a.label || a.id)))))
   }
   await desenhar()
   // 10 s: a página divide com o balão, o Explorador e a barra de status o limite de 120 requisições por minuto do VVPost,
@@ -1061,7 +1134,7 @@ async function benchFormulario() {
   prontos.length ? prontos.map((a, i) => el('div', { class: 'row' },
     el('label', {}, el('input', { type: 'checkbox', 'data-agent': a.id, checked: i < 2 }), ' ', a.label || a.id),
     el('input', { 'data-model': a.id, 'aria-label': 'Modelo de ' + (a.label || a.id), placeholder: a.id === 'auto' ? 'o roteador escolhe por passo' : 'modelo (vazio = o padrão da CLI)', disabled: a.id === 'auto' })))
-    : el('p', { class: 'err' }, 'Nenhuma CLI pronta nos workers. Confira os logins na aba Instalação.'),
+    : el('p', { class: 'err' }, 'Nenhuma CLI pronta nos workers. Confira os agentes em Configurar › Instalação.'),
   el('p', { class: 'muted' }, `Casos (conjunto ${conjunto.versao})`),
   (conjunto.casos || []).map((c) => el('div', {}, el('label', {}, el('input', { type: 'checkbox', 'data-caso': c.id, checked: true }), ' ', c.titulo, el('span', { class: 'muted' }, ` ${c.nivel} · ${c.categoria}`)))),
   el('div', { class: 'row' },
@@ -1070,7 +1143,7 @@ async function benchFormulario() {
     el('label', {}, 'Teto (US$) ', el('input', { name: 'teto', type: 'number', min: 0, step: 0.5, placeholder: 'sem teto', style: 'width:90px' })),
     el('label', {}, 'Passo de plano ', el('select', { name: 'plano' }, el('option', { value: '' }, 'o das regras'), el('option', { value: 'sempre' }, 'sempre'), el('option', { value: 'nunca' }, 'nunca')))),
   el('div', { class: 'row' }, el('input', { name: 'nota', maxlength: 300, placeholder: 'Nota (ex.: depois da troca do prompt do Fixer)', style: 'flex:1' })),
-  el('p', { class: 'muted nota' }, 'Cada caso vira um job sem revisão humana e sem a memória do repositório. O gasto conta nas cotas da aba Contas e regras.'),
+  el('p', { class: 'muted nota' }, 'Cada caso vira um job sem revisão humana e sem a memória do repositório. O gasto conta nas cotas, em Agentes e contas.'),
   el('div', { class: 'row' }, el('button', { class: 'act primary', type: 'submit', disabled: !prontos.length }, 'Rodar'), el('button', { class: 'act', type: 'button', onclick: fechar }, 'Fechar')))
   pintar(alvo, form)
 }
@@ -1178,7 +1251,7 @@ async function webhookCard() {
   let w
   try { w = await get('/api/webhook-espera') } catch (e) {
     if (/HTTP 404/.test(e.message || '')) return el('div', { class: 'card' }, el('b', {}, 'Aviso quando a execução espera você'),
-      el('p', { class: 'muted' }, 'Atualize o VVBuilder para a 0.20 ou mais nova (aba Instalação) para mandar um webhook quando uma execução esperar você.'))
+      el('p', { class: 'muted' }, 'Atualize o VVBuilder para a 0.20 ou mais nova (em Configurar › Instalação) para mandar um webhook quando uma execução esperar você.'))
     throw e
   }
   const modelo = el('select', { 'aria-label': 'Modelo do webhook' }, Object.entries(MODELOS_WEBHOOK).map(([v, m]) => el('option', { value: v, selected: v === (w.configurado ? 'outro' : 'discord') }, m.nome)))

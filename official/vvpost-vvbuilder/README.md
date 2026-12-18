@@ -311,6 +311,12 @@ caixa **Pedir ao VVBuilder** (onde, o pedido, execução ou projeto, teto de cus
 projeto escolhido em uma linha, e depois **Esperam você**, **Rodando**, os projetos e as últimas execuções do
 repositório.
 
+O detalhe de uma execução mostra em cima a barra das etapas (Planner, Coder, Gates, Revisor, Entrega), a mesma do
+balão, com a atual em destaque e há quanto tempo ela roda, e embaixo o que fazer agora: aprovar, responder, trazer a
+branch, **Tentar de novo** numa que falhou, ou a frase dizendo que nada espera você. O Pedido, os Passos (com o nome do
+papel: "Coder 1", "Gates 2") e os Eventos ficam recolhidos, e continuam abertos quando a tela se atualiza. O **Ao vivo**
+mostra o que espera você e o que roda, com o passo pelo nome, e os workers num cartão recolhido.
+
 - **Projeto de destino**: a lista dos projetos do workspace, cada um com o Git dele (o da raiz, um próprio ou um do
   conector), o aberto no VVPost primeiro. A execução e o projeto do VVBuilder trabalham no Git do projeto escolhido e a
   entrega volta para ele; num projeto que usa o Git da raiz, o pedido diz a pasta do projeto. **+ Projeto novo no

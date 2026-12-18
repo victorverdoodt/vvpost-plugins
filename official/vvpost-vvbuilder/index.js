@@ -607,7 +607,7 @@ function foraDoAr() {
   return {
     id: 'fora-do-ar',
     label: 'VVBuilder fora do ar',
-    detail: 'O orquestrador não respondeu: a pilha está parada ou reiniciando. Suba de novo na aba Instalação; o Explorador volta sozinho.',
+    detail: 'O orquestrador não respondeu: a pilha está parada ou reiniciando. Suba de novo em Configurar › Instalação; o Explorador volta sozinho.',
     badge: 'fora',
     tone: 'warning',
     route: 'instalacao'
@@ -1070,6 +1070,14 @@ function etapas(j, tasks) {
     const since = j.status === 'awaiting_approval' ? j.updated_at : desde(i)
     return { label: e.label, state: 'current', ...(since && { since: String(since) }) }
   })
+}
+
+/** As etapas para a página (pages.console.call "etapas"): a mesma barra do balão no detalhe da execução. */
+function etapasDaPagina(ctx) {
+  const p = (ctx && ctx.params) || {}
+  const job = p.job && typeof p.job === 'object' ? p.job : null
+  if (!job) return []
+  return etapas(job, Array.isArray(p.tasks) ? p.tasks : []) || []
 }
 
 // ---- O agora da execução (chat.thread em live) -----------------------------------------------------------------------
@@ -1783,6 +1791,7 @@ const METODOS = {
   explorer,
   destinos: destinosDaPagina,
   preparo: preparoDaPagina,
+  etapas: etapasDaPagina,
   trazer,
   trazerPrincipal,
   revisar,
