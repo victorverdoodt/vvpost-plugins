@@ -454,10 +454,10 @@ function noDoDestino(repo, projetos, opts) {
   const itens = []
   // Num Git sem commit o app não faz o receive do Explorador: a página do VVBuilder traz (vvpost.repo.receive).
   const trazerAcao = repo.trazer && head
-    ? { label: 'Trazer a principal', method: 'trazerPrincipal', params: { nome: repo.nome, ...(repo.destino && repo.destino.projeto !== '/' && { projeto: repo.destino.projeto }) } }
+    ? { label: 'Trazer para o projeto', method: 'trazerPrincipal', params: { nome: repo.nome, ...(repo.destino && repo.destino.projeto !== '/' && { projeto: repo.destino.projeto }) } }
     : null
   if (repo.trazer) {
-    itens.push({ id: 'principal', label: 'Trazer a principal do VVBuilder', detail: `${repo.principal} ${String(repo.estado.head).slice(0, 10)}: o que o VVBuilder juntou; chega como vvbuilder/principal`,
+    itens.push({ id: 'principal', label: 'Entrega nova na principal do VVBuilder', detail: `${repo.principal} ${String(repo.estado.head).slice(0, 10)}: o que o VVBuilder juntou; Trazer para o projeto junta na branch atual`,
       tone: 'warning', badge: 'trazer', ...(trazerAcao ? { action: trazerAcao } : { route: rota }) })
   }
   const doRepo = projetos.filter((p) => p.repo === repo.nome)
@@ -492,8 +492,9 @@ function noDoDestino(repo, projetos, opts) {
 // ---- O projeto iniciado pelo MCP (vvbuilder_iniciar_projeto) -------------------------------------------------------
 // O chat cria o projeto e o Git com o contexto pelo VVPost (iniciar_projeto) e pede o job principal por
 // vvbuilder_iniciar_projeto. Um comando não tem o Git do workspace (o ctx dele só traz args e http) nem a diretiva sync:
-// quem lê o Git e pede ao app o envio do bundle é a leitura de uma página (o Explorador, a cada 30 s com a janela
-// visível; a caixa da central, a cada 30 s com a central ligada). O comando marca o projeto aqui (o processo do plugin é
+// quem lê o Git e pede ao app o envio do bundle é a leitura de uma página. Desde o VVPost 0.5.45, o app faz essa leitura
+// (a do Explorador) enquanto o comando espera, sem janela visível; antes, só o Explorador a cada 30 s com a janela
+// visível ou a caixa da central. O comando marca o projeto aqui (o processo do plugin é
 // o mesmo para páginas e comandos); a leitura seguinte o trata como ligado, cadastra pelo repositorio() (a principal e
 // o remoto certos do Git do projeto, que o comando não sabe), manda os commits primeiro e anota o nome, o head local e a
 // origem, e o comando espera o head chegar ao orquestrador.
@@ -586,7 +587,7 @@ async function reposDoWorkspace(ctx) {
 /**
  * A seção do VVBuilder no Explorador do VVPost (contributes.pages[].explorer), na ordem do trabalho: os Gits do
  * workspace (cada um com o estado no VVBuilder, a principal para trazer e os projetos dele, ou o setup que falta), o que
- * espera você, o que roda, as últimas entregas (com "Trazer a branch" nas que voltam ao VVPost), todos os projetos e a
+ * espera você, o que roda, as últimas entregas (com "Trazer para o projeto" nas que voltam ao VVPost), todos os projetos e a
  * configuração (esteira e gates, etapas e CLIs, uso). As conversas e a esteira também estão no chat do balão.
  */
 async function explorer(ctx) {
@@ -634,7 +635,7 @@ async function explorerDoVVBuilder(ctx) {
       if (!volta) return item
       const destino = destinoDoRepo(ctx.params, j.repo || (d.job && d.job.repo))
       const projeto = destino && destino.projeto !== '/' && destino.git !== 'raiz' ? { projeto: destino.projeto } : {}
-      return { ...item, action: { label: 'Trazer a branch ' + volta.branch, method: 'trazer', params: { job: j.id, branch: volta.branch, ...projeto } } }
+      return { ...item, action: { label: 'Trazer para o projeto', method: 'trazer', params: { job: j.id, branch: volta.branch, ...projeto } } }
     })
   )
   // O que cada execução rodando já mexeu: só as linhas novas do log do passo (o resto fica guardado), no máximo 5.
@@ -688,14 +689,17 @@ function destinosDaPagina(ctx) {
   return destinos({ projects: p.projects, repo: p.repo })
 }
 
-/** "Trazer a principal": o que o VVBuilder juntou chega ao Git do projeto como vvbuilder/principal, sem trocar a branch atual. */
+/**
+ * "Trazer para o projeto" da principal: o que o VVBuilder juntou chega ao Git do projeto como vvbuilder/principal e,
+ * no mesmo clique (merge), entra na branch atual com merge de verdade. Um VVPost antes do 0.5.47-beta só traz a branch.
+ */
 async function trazerPrincipal(ctx) {
   const p = ctx.params || {}
   // O VVPost põe em params.repo o Git do workspace (objeto) por cima do que a ação manda: o nome vem em params.nome.
   const nome = nomeDoRepo({ name: p.nome || (typeof p.repo === 'string' ? p.repo : '') })
   if (!nome) throw Object.assign(new Error('trazerPrincipal: nome é obrigatório'), { code: 'BAD_PARAMS' })
   return {
-    receive: { url: `/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, branch: PRINCIPAL, ...(p.projeto && { project: String(p.projeto) }) },
+    receive: { url: `/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, branch: PRINCIPAL, ...(p.projeto && { project: String(p.projeto) }), merge: true },
     message: `A principal do VVBuilder está em ${PRINCIPAL}. Clique em Juntar na branch atual e o Explorador mostra a entrega.`
   }
 }
@@ -744,7 +748,9 @@ async function comandoDe(ctx, id) {
 }
 
 /**
- * "Trazer a branch" de uma entrega: o app traz a branch do job para o repositório (receive), sem trocar a atual. Com a
+ * "Trazer para o projeto" de uma entrega: o app traz a branch do job para o repositório (receive) e, no mesmo clique
+ * (merge), a junta na branch atual com merge de verdade, também sem ancestral comum: a doc feita na pasta e o código
+ * feito no VVBuilder se encontram, e as mudanças sem commit voltam depois. Um VVPost antes do 0.5.47-beta só traz. Com a
  * origem gravada no job, vai a pasta (path) e o remoto (remote) de onde o pedido saiu: o app traz para lá, mesmo com
  * outro workspace aberto. O job antigo, sem origem, segue pelo projeto do workspace aberto.
  */
@@ -757,7 +763,9 @@ async function trazer(ctx) {
   const d = await json(ctx, '/api/jobs/' + id).catch(() => null)
   const onde = ondeDoJob(d && d.job)
   const em = onde.path ? ` ${pastaCurta(onde.path)}` : p.projeto ? ' do projeto ' + p.projeto : ''
-  return { receive: { url: `/api/jobs/${id}/vvpost`, branch: String(p.branch), ...projeto, ...onde }, message: `A branch ${p.branch} está no repositório${em}. Troque para ela ou faça o push pelo painel Git.` }
+  // completo=1: a branch com todo o histórico, porque o app não tenta de novo e a pasta pode não ter a principal do
+  // VVBuilder (o commit inicial ou um item juntado que ela nunca trouxe), que o bundle só do job pede.
+  return { receive: { url: `/api/jobs/${id}/vvpost?completo=1`, branch: String(p.branch), ...projeto, ...onde, merge: true }, message: `A branch ${p.branch} está no repositório${em}. Clique em Juntar na branch atual, ou troque para ela pelo painel Git.` }
 }
 
 // ---- Revisão no painel Git -----------------------------------------------------------------------------------------
@@ -831,7 +839,7 @@ async function revisaoAcao(ctx) {
   const decisao = (corpo) => send(ctx, 'POST', `/api/jobs/${id}/decision`, { by: 'vvpost', note: comNotas, ...corpo })
   if (p.action === 'aprovar') {
     await decisao({ approved: true })
-    return { message: `#${id} aprovada depois do diff. Quando a entrega terminar, Trazer a branch aparece no chat e no Explorador.` }
+    return { message: `#${id} aprovada depois do diff. Quando a entrega terminar, Trazer para o projeto aparece no chat e no Explorador.` }
   }
   if (p.action === 'pedir-mudanca') {
     if (!texto && !notas.length) throw Object.assign(new Error('Pedir mudança precisa do comentário ou de uma nota no diff.'), { code: 'BAD_PARAMS' })
@@ -883,11 +891,12 @@ const tituloChat = (j) => (doRelay(j) ? RELAY_NOME + ' · ' : '') + `#${j.id} ${
  * MCP do VVPost. Vem dos eventos do job (o worker grava a linha "[acp-relay] → ler src/app.py"). */
 function logDoRelay(events) {
   const out = []
-  for (const e of events || []) {
-    const m = LINHA_DO_RELAY.exec(String(e.text || ''))
-    if (!m) continue
-    const linha = m[1].trim()
-    if (!linha || /^(sessão |fim \()/.test(linha)) continue
+  // Um JSON que o chat entregou (o resultado do passo, o guia de revisão) pode vir numa linha ou numa linha por evento:
+  // as linhas seguidas se juntam até o JSON fechar, e a mensagem mostra o resultado legível no lugar do JSON cru. Uma
+  // ação no meio (→ ou ←) encerra a junção: o que não fechou fica como aviso curto, ou como log quando é uma linha só.
+  let junto = null
+  let depoisDaMarca = false
+  const linhaDeLog = (e, linha) => {
     const acao = /^→\s+(.*)$/.exec(linha)
     const erro = /^←\s+(.*)$/.exec(linha)
     out.push({
@@ -898,7 +907,124 @@ function logDoRelay(events) {
       ...(e.at && { at: String(e.at) })
     })
   }
+  const fechar = () => {
+    if (!junto) return
+    const { e, linhas } = junto
+    junto = null
+    const lido = resultadoLegivel(linhas.join('\n'), linhas.length > 1 || linhas[0].length > 200)
+    if (!lido) return linhaDeLog(e, linhas[0])
+    out.push({ id: 'relay-' + e.id, from: 'Relay', kind: ('resultado' + (e.step ? ' · ' + e.step : '')).slice(0, 24), text: lido, ...(e.at && { at: String(e.at) }) })
+  }
+  for (const e of events || []) {
+    const m = LINHA_DO_RELAY.exec(String(e.text || ''))
+    if (!m) continue
+    const linha = m[1].trim()
+    if (!linha || /^(sessão |fim \()/.test(linha)) continue
+    if (linha === MARCA_RESULTADO) {
+      fechar()
+      depoisDaMarca = true
+      continue
+    }
+    if (junto && /^[→←]\s/.test(linha)) fechar()
+    if (junto) {
+      junto.linhas.push(linha)
+      if (resultadoLegivel(junto.linhas.join('\n'), false) || junto.linhas.length >= 200) fechar()
+      continue
+    }
+    const comeca = linha.startsWith('{') || (depoisDaMarca && linha.startsWith('['))
+    depoisDaMarca = false
+    if (comeca) {
+      junto = { e, linhas: [linha] }
+      if (resultadoLegivel(linha, false)) fechar()
+      continue
+    }
+    linhaDeLog(e, linha)
+  }
+  fechar()
   return out.slice(-200)
+}
+
+// ---- O resultado entregue em JSON, legível no balão ------------------------------------------------------------------
+// O chat do relay entrega o resultado do passo como um objeto JSON (relay_fila.py: o resumo, a marca e o JSON numa linha).
+// O guia de revisão (guia_revisao.py) tem paradas com título, resumo, atenção, trechos e arquivos; o resto vira uma lista
+// de campos. O balão mostra isso em markdown, sem o código dos trechos (está no diff e na aba Guia da execução).
+
+/** A marca antes do JSON do passo no resumo do entregar (relay_fila.MARCA_RESULTADO, passo_codigo.py). */
+const MARCA_RESULTADO = '[resultado do relay]'
+const RESULTADO_MAX = 6000
+const ATENCAO = { troca: 'uma troca', contrato: 'um contrato', produto: 'produto', risco: 'um risco aceito', acessibilidade: 'acessibilidade' }
+const NOMES = { resumo: 'Resumo', arquivos: 'Arquivos', trechos: 'Trechos', atencao: 'Atenção', bloqueantes: 'Bloqueantes', sugestoes: 'Sugestões', aprova: 'Aprova', decisao: 'Decisão', motivo: 'Motivo', riscos: 'Riscos', proximos: 'Próximos passos' }
+const rotuloDoCampo = (k) => NOMES[k] || String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+const escalar = (v) => v === true ? 'sim' : v === false ? 'não' : String(v)
+
+/** Um item de lista numa linha: um trecho como arquivo:início-fim, um arquivo com a nota, um título com o resumo. */
+function umaLinha(x) {
+  if (x == null) return ''
+  if (typeof x !== 'object') return escalar(x)
+  if (Array.isArray(x)) return x.map(umaLinha).filter(Boolean).join('; ')
+  if (x.arquivo) {
+    const onde = x.inicio != null ? `${x.arquivo}:${x.inicio}${x.fim != null && x.fim !== x.inicio ? '-' + x.fim : ''}` : String(x.arquivo)
+    const nota = x.legenda || x.nota || x.resumo || ''
+    return '`' + onde.replace(/`/g, '') + '`' + (nota ? ' ' + escalar(nota) : '')
+  }
+  const titulo = x.titulo || x.title || x.nome
+  const resto = x.resumo || x.nota || x.descricao || x.motivo
+  if (titulo) return `**${escalar(titulo)}**${resto ? ': ' + escalar(resto) : ''}`
+  return Object.entries(x).filter(([k, v]) => k !== 'codigo' && v != null && typeof v !== 'object').map(([k, v]) => `${rotuloDoCampo(k)}: ${escalar(v)}`).join('; ')
+}
+
+/** O guia de revisão em markdown: uma parada por bloco, na ordem de leitura. */
+function guiaLegivel(g) {
+  return g.paradas.map((p, n) => {
+    const linhas = [`**${n + 1}. ${escalar(p.titulo || 'Parada')}**`]
+    if (p.resumo) linhas.push(escalar(p.resumo))
+    if (p.atencao) linhas.push(`_Olhe com atenção (${ATENCAO[p.atencao.tipo] || p.atencao.tipo || 'atenção'}):_ ${escalar(p.atencao.nota || '')}`)
+    for (const t of p.trechos || []) linhas.push('- ' + umaLinha(t))
+    for (const a of p.arquivos || []) linhas.push('- ' + umaLinha(a))
+    return linhas.join('\n')
+  }).join('\n\n')
+}
+
+/** Um objeto qualquer em markdown: o título em negrito, o resumo como parágrafo, e cada campo com o seu rótulo. */
+function objetoLegivel(v) {
+  if (Array.isArray(v)) return v.map((x) => '- ' + umaLinha(x)).join('\n')
+  const linhas = []
+  const titulo = v.titulo || v.title
+  if (titulo) linhas.push(`**${escalar(titulo)}**`)
+  if (typeof v.resumo === 'string') linhas.push(v.resumo)
+  for (const [k, val] of Object.entries(v)) {
+    if (['titulo', 'title', 'codigo'].includes(k) || (k === 'resumo' && typeof val === 'string') || val == null) continue
+    if (Array.isArray(val)) {
+      if (!val.length) continue
+      linhas.push(`**${rotuloDoCampo(k)}:**\n` + val.map((x) => '- ' + umaLinha(x)).join('\n'))
+    } else if (typeof val === 'object') {
+      const um = umaLinha(val)
+      if (um) linhas.push(`**${rotuloDoCampo(k)}:** ${um}`)
+    } else linhas.push(`**${rotuloDoCampo(k)}:** ${escalar(val)}`)
+  }
+  return linhas.join('\n\n')
+}
+
+/**
+ * O texto com um resultado em JSON (depois da marca do relay, ou o texto todo) em markdown legível; null quando não é
+ * um JSON que fecha. Com `cortado`, um JSON que não fecha vira um aviso curto no lugar do JSON cru.
+ */
+function resultadoLegivel(texto, cortado) {
+  const s = String(texto || '')
+  const i = s.lastIndexOf(MARCA_RESULTADO)
+  const antes = i >= 0 ? s.slice(0, i).trim() : ''
+  const json = (i >= 0 ? s.slice(i + MARCA_RESULTADO.length) : s).trim()
+  if (!/^[{[]/.test(json)) return null
+  let v
+  try {
+    v = JSON.parse(json)
+  } catch {
+    return cortado ? [antes, '_O resultado do passo veio em JSON e chegou cortado aqui: abra a execução para ver inteiro._'].filter(Boolean).join('\n\n') : null
+  }
+  if (!v || typeof v !== 'object') return null
+  const corpo = Array.isArray(v.paradas) ? guiaLegivel(v) : objetoLegivel(v)
+  const tudo = [antes, corpo].filter(Boolean).join('\n\n')
+  return tudo.length > RESULTADO_MAX ? tudo.slice(0, RESULTADO_MAX) + '\n\n_(continua na execução)_' : tudo
 }
 
 // ---- Preparo: o que falta para a integração funcionar -------------------------------------------------------------
@@ -949,7 +1075,8 @@ async function chatThreads(ctx) {
     json(ctx, '/api/conversas?limit=20').catch(() => []),
     terminadasRecentes(ctx)
   ])
-  const threads = []
+  // A esteira que o chat do relay propôs e pediu para aplicar (esteira.js): espera a pessoa, antes de tudo.
+  const threads = [...ESTEIRA.threads()]
   const resultado = ({ job: j, nova }) => ({
     id: 'job:' + j.id,
     title: tituloChat(j),
@@ -988,8 +1115,11 @@ async function chatThreads(ctx) {
   // Sem repositório e sem nada na lista, o balão ficaria vazio e mudo: um passo de preparo diz o que falta. Com conversas,
   // o passo não entra (um passo pendente esconde a lista); a página da execução conta onde a entrega ficou.
   if (!create && !threads.length && setup) {
+    // Pelo chat (relay) nada falta: o iniciar_projeto do MCP do VVPost cria o projeto com o Git dele. O passo é só para
+    // pedir pelo balão, e o botão leva ao Preparo, onde iniciar o Git é um clique.
     setup.push({ id: 'repositorio', label: destino && destino.projeto !== '/' ? `Projeto ${destino.rotulo} num repositório Git` : 'Workspace num repositório Git', done: false,
-      detail: 'O VVBuilder trabalha sobre o histórico commitado do projeto e devolve a branch para ele. Ponha o projeto aberto num repositório Git (Preparo do VVBuilder ou a árvore Workspace do Explorador) ou abra no VVPost um projeto que já tenha Git.' })
+      detail: 'Pelo chat (relay) não precisa: peça lá e o VVPost cria o projeto com o Git dele. Para pedir aqui pelo balão, o VVBuilder precisa do projeto num Git, porque trabalha no histórico commitado e devolve a branch para ele: no Preparo, Iniciar o Git é um clique.',
+      action: { label: 'Iniciar o Git no Preparo', route: 'inicio' } })
   }
   return { threads, ...(setup && { setup }), ...(create && { create }) }
 }
@@ -1171,6 +1301,8 @@ function reacoes(messages) {
 }
 
 async function chatThread(ctx) {
+  const proposta = /^esteira:(p\d+)$/.exec(String((ctx.params && ctx.params.id) || ''))
+  if (proposta) return ESTEIRA.thread(proposta[1])
   try {
     return await conversaOuExecucao(ctx)
   } catch (e) {
@@ -1235,7 +1367,7 @@ async function conversaOuExecucao(ctx) {
       me: ehVoce(m.de),
       ...(m.para && m.para !== 'todos' && { to: quem(m.para) }),
       ...(TIPO[m.tipo] && { kind: (TIPO[m.tipo] + (m.passo ? ' · ' + m.passo : '')).slice(0, 24) }),
-      text: m.texto || '',
+      text: resultadoLegivel(m.texto, false) || m.texto || '',
       at: m.criado_em,
       ...((m.anexos || []).length && { attachments: m.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12), ...(x.bytes && { size: x.bytes }) })) }),
       ...(aberta && ATIVO.includes(j.status) && { open: true }),
@@ -1278,7 +1410,7 @@ async function conversaOuExecucao(ctx) {
   }
   if (['queued', 'running', 'paused'].includes(j.status)) actions.push({ id: 'cancelar', label: 'Cancelar', confirm: 'Clique de novo para cancelar' })
   if (['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) actions.push({ id: 'tentar', label: 'Tentar de novo' })
-  if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
+  if (volta) actions.push({ id: 'trazer', label: 'Trazer para o projeto', primary: true })
   const steps = etapas(j, d.tasks)
   const live = await agoraDoJob(ctx, j).catch(() => undefined)
   // No relay, o balão acompanha o que o chat faz (o log do passo) e não tem caixa de escrever: a conversa é no chat.
@@ -1331,6 +1463,8 @@ async function chatSend(ctx) {
 
 async function chatAction(ctx) {
   const p = ctx.params || {}
+  const proposta = /^esteira:(p\d+)$/.exec(String(p.id || ''))
+  if (proposta) return ESTEIRA.acao(ctx, proposta[1], String(p.action || ''), p.text)
   const a = alvo(p.id)
   const texto = String(p.text || '').trim()
   const acao = String(p.action || '')
@@ -1738,6 +1872,8 @@ function entregaParaJuntar(repo) {
   }
 }
 
+const ESTEIRA = require('./esteira')({ erroHttp })
+
 const METODOS = {
   aoVivo,
   'central.inbox': centralInbox,
@@ -1769,7 +1905,7 @@ const COMANDOS = require('./comandos')({ json, send, status, ROTULO, erroHttp, r
 
 module.exports = {
   /** Para os testes: cada um começa sem leituras guardadas. */
-  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); trazidos.clear(); pendentes.clear(); require('./relay')._esquecer(); repoAberto = null; origemAberta = null },
+  _esquecer: () => { esquecerLeituras(); cadastrados.clear(); agoras.clear(); trazidos.clear(); pendentes.clear(); require('./relay')._esquecer(); require('./esteira')._esquecer(); repoAberto = null; origemAberta = null },
   _tempos: TEMPOS,
   _validade: (fator) => { escala = fator },
   commands: COMANDOS,
@@ -1781,6 +1917,7 @@ module.exports = {
   opcoesDaPergunta,
   perguntasRespondidas,
   perguntaDoPlanner,
+  resultadoLegivel,
   explorer,
   destinos,
   nomeDoRepo,

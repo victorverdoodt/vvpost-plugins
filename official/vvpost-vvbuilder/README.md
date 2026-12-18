@@ -31,8 +31,9 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
   gera as senhas uma vez, escolhe outra porta se a 8090 estiver ocupada (só em `127.0.0.1`) e mostra o progresso.
   **Parar** e **Remover** mantêm os dados. **Apagar tudo e começar do zero** (pede um segundo clique) apaga as
   execuções, os repositórios cadastrados, os projetos, o banco e o `.env`; depois é só **Subir** e escolher as CLIs.
-- **Ligar o conector nesta máquina** cria o conector `vvbuilder` no workspace aberto; **Usar este endereço** liga a um
-  VVBuilder que já roda em outro lugar.
+- Quando o **Subir** termina com os serviços no ar, o conector `vvbuilder` do workspace aberto liga sozinho nesta máquina
+  (desde a 0.41.0). **Ligar o conector nesta máquina** fica para um workspace aberto depois; **Usar este endereço** liga
+  a um VVBuilder que já roda em outro lugar.
 - **Agentes com o login desta máquina** (VVPost 0.5.10-beta ou mais novo) lista o Claude Code, o Codex, o Gemini, o
   Copilot e o OpenCode, com o que já tem login na sua pasta de usuário. Marque os que o VVBuilder deve usar e **Salvar
   e subir de novo**: a pasta de login vai montada no sandbox e o VVBuilder usa a sua assinatura sem chave de API. A
@@ -103,7 +104,7 @@ de um erro 404.
   (VVPost 0.5.12-beta ou mais novo), com o botão de subir de novo. O ao vivo se atualiza a cada 10 s e o balão a cada
   15 s, dentro do limite de requisições por minuto da página.
 - Ações conforme o estado: revisar no painel Git, aprovar, pedir mudança (com o comentário), recusar, responder ao Planner, cancelar, tentar de
-  novo, **Assumir no terminal** e **Trazer a branch**; na conversa, virar execução e encerrar. Recusar, cancelar,
+  novo, **Assumir no terminal** e **Trazer para o projeto**; na conversa, virar execução e encerrar. Recusar, cancelar,
   encerrar e aprovar sem ter lido o diff pedem um segundo clique.
 
 ## Na CLI e no MCP do VVPost
@@ -167,7 +168,8 @@ que separa, e o executor nunca usa uma ação sem o token da etapa.
 | `entregar <resumo> [--resultado]` | Termina a etapa (com o JSON do papel em `resultado`, quando o formato pede: Revisor e Analista) e espera o próximo passo | escrita |
 | `aguardar-tarefa` | Espera o próximo passo entrar na fila (até cerca de 90 s) e diz quando a esteira terminou | leitura |
 | `desistir <motivo>` | Abandona a etapa (a esteira registra como recusa do agente) | escrita |
-| `iniciar-projeto <projeto> --texto [--titulo] [--arquivos] [--pasta] [--repo]` | Abre o job principal de um projeto iniciado pelo VVPost, com os arquivos de contexto | escrita |
+| `iniciar-projeto <projeto> --texto [--titulo] [--arquivos] [--pasta] [--repo] [--modo] [--sem-esteira]` | Abre o job principal de um projeto iniciado pelo VVPost, com os arquivos de contexto; sem esteira no repositório, devolve o caminho para montá-la | escrita |
+| `montar-esteira [repo] [--objetivo] [--yaml] [--proposta]` | A esteira em três passos: com `repo`, o formato do `esteira.yaml`, as etapas e os papéis, os plugins instalados (com o `plugin:<id>/*`) e a esteira que vale; com `--yaml`, valida e simula no VVBuilder, sem gravar, e guarda a proposta; com `--proposta`, leva a proposta ao balão do VVBuilder, onde só o Aplicar da pessoa grava. Um comando só pelo teto de 40 do VVPost | escrita |
 
 **Ferramentas de plugin no worker.** Um plugin de ferramenta (`vvpost-ferramenta-blender`, `-openscad`, `-openfoam`...)
 põe um kit na imagem do worker. Com `plugin:<id>/*` (ou `plugin:<id>/<executável>`) no `permitir` da etapa em
@@ -191,6 +193,20 @@ ele marca o projeto, e a leitura seguinte do Explorador (a cada 30 s com a janel
 primeiro. O comando espera até 45 s esses commits chegarem e abre a execução como o `pedir`, com a pasta do projeto
 gravada na origem. Sem nenhuma leitura nesse tempo (o VVPost minimizado, sem a central), ele não abre nada, diz por quê,
 e chamar de novo com a janela visível resolve. Um repositório no GitHub pelo App abre na hora.
+
+**A esteira do objetivo, no iniciar projeto.** Desde a 0.41.0, com o VVBuilder que tem `GET /api/esteira/regras`, o
+`iniciar-projeto` lê a esteira do repositório antes de abrir o job. Sem esteira, não abre nada e devolve o caminho: o
+chat chama `montar-esteira` com o repositório (o formato, os papéis, os plugins instalados nos workers e um exemplo com
+os plugins que o pedido cita), monta o arquivo para o objetivo, simula com `montar-esteira --yaml` e leva ao balão com
+`montar-esteira --proposta`. A proposta
+aparece no balão do VVBuilder no VVPost, com o arquivo inteiro, Aplicar e Recusar; só o clique da pessoa grava. Depois o
+chat chama o `iniciar-projeto` de novo. Com `--sem-esteira`, abre com as regras do painel (sem ferramenta de plugin).
+Com esteira, abre e avisa quando o pedido cita um plugin instalado que a etapa de código não libera. Um VVBuilder sem a
+rota segue como antes.
+
+**Pedido só de documentação.** Com `modo: "documentacao"` no `pedir` ou no `iniciar-projeto` (desde a 0.41.0, com
+o VVBuilder que tem o modo), o VVBuilder escreve só documentos (specs, diagramas, ADRs): o escopo vai no prompt de cada
+passo e os gates conferem que nada além de documentos mudou, em vez de rodar os testes e o contrato do app.
 
 **Só o relay opera.** Com o relay ativo (`modo-relay ligado`, ou `auto` enquanto um chat chamou o relay nas últimas 2 h),
 toda etapa com LLM vai para o chat, revisão incluída, a menos que o job, o projeto ou a esteira nomeiem outro agente.
@@ -230,8 +246,8 @@ Antes de aprovar, leia o diff no painel Git do VVPost, e não um resumo em texto
 job (o que ele fez até ali); numa execução que aguarda aprovação, **Revisar no painel Git** (no chat, ou no botão direito
 do item em **Esperam você**) abre o painel Git na revisão: os commits e o diff lado a lado de cada arquivo contra a
 branch principal. Aprovar, pedir mudança (com o comentário) e recusar ficam ali mesmo. A prévia fica numa ref escondida
-do workspace, não numa branch, e some quando a revisão fecha; depois da entrega, **Trazer a branch** traz a branch como
-antes. A decisão vale só para a prévia que você leu: se o job andou, a revisão pede para abrir de novo.
+do workspace, não numa branch, e some quando a revisão fecha; depois da entrega, **Trazer para o projeto** traz a branch e a
+junta na atual. A decisão vale só para a prévia que você leu: se o job andou, a revisão pede para abrir de novo.
 
 Para pedir uma mudança num ponto exato, clique no número da linha no diff e escreva a nota: ela fica presa ao arquivo e
 à linha, e as notas bastam para **Pedir mudança** sem o comentário. Cada nota chega ao Fixer com o arquivo, a linha e o
@@ -262,8 +278,11 @@ A seção **VVBuilder**, relida a cada 30 s. Com a pilha parada ou reiniciando, 
   outros ficam **ainda não ligado** até o primeiro pedido nele, para o VVBuilder não receber o histórico de um projeto
   em que ninguém pediu nada. Clicar num nó abre o Preparo com aquele projeto escolhido;
 - **Esperam você**, **Rodando** e **Terminadas**, com o estado escrito à direita de cada execução (aprovar, rodando,
-  entregue, falhou...), e não só na cor da bolinha. Numa execução entregue, **Trazer a branch** cria
-  `vvbuilder/job-<id>` sem trocar a branch atual; o push e o PR ficam no painel Git do VVPost. A prévia de **Revisar
+  entregue, falhou...), e não só na cor da bolinha. Numa execução entregue, **Trazer para o projeto** traz
+  `vvbuilder/job-<id>` e, no mesmo clique, a junta na branch atual com merge de verdade (desde a 0.41.0, com o VVPost
+  0.5.47-beta): também sem ancestral comum, quando a doc foi escrita na pasta e o código ficou no VVBuilder; as mudanças
+  sem commit voltam depois do merge, e um conflito fica no painel Git com o aviso dos arquivos. Num VVPost mais antigo,
+  o botão só traz a branch, e o **Juntar na branch atual** do balão faz o resto. O push e o PR ficam no painel Git do VVPost. A prévia de **Revisar
   no painel Git** abre no mesmo Git. Os dois vão ao repositório de onde o pedido saiu: o job grava a pasta e o remoto
   do Git aberto no VVPost na hora do pedido (`origem`), e o VVPost abre o Git dessa pasta, confere o remoto e recusa
   com uma mensagem clara se ela não existe mais ou é outro repositório, em vez de trazer para o workspace aberto agora.
@@ -312,8 +331,8 @@ execuções do repositório embaixo.
   marcados: a entrega deles não volta à pasta.
 - **Git do workspace**: num VVPost sem projetos, fora do Git, mostra o caminho pelo painel Git (Inicializar repositório) ou **Começar vazio**,
   que cria no VVBuilder um repositório com o primeiro commit para você trazer. Os projetos rodam no repositório do
-  workspace sem GitHub: cada item entregue é juntado na principal do VVBuilder, que você traz com **Trazer a
-  principal** (precisa do vvbuilder-community 0.17.0 ou mais novo).
+  workspace sem GitHub: cada item entregue é juntado na principal do VVBuilder, que você traz e junta na branch atual com
+  **Trazer para o projeto** (precisa do vvbuilder-community 0.17.0 ou mais novo).
 - **Ambiente dos cenários**: os gates do VVBuilder rodam os cenários no ambiente do VVPost escolhido no topo da tela
   (**Usar este ambiente**), sem outro cadastro.
 - **Contas e regras** (vvbuilder-community 0.18.3 ou mais novo): os limites dos planos por fornecedor, com quanto
@@ -380,4 +399,4 @@ entrega terminada fica guardado por 5 min e o cadastro do repositório por 10 mi
 esquece o que estava guardado, para a tela seguinte já mostrar o estado novo. As permissões
 do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu, status e Histórico.
 
-Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer a branch e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`; as ferramentas de plugin no relay, da 0.40.0, precisam do VVBuilder v0.44.0).
+Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer para o projeto e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`; as ferramentas de plugin no relay, da 0.40.0, precisam do VVBuilder v0.44.0).

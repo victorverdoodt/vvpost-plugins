@@ -55,7 +55,7 @@ const fila = {
 }
 const repo = { name: 'loja', branch: 'main', head: 'b'.repeat(40), defaultBranch: 'main', remote: 'https://github.com/x/loja.git', changes: 0 }
 
-test('explorer: o repositório do workspace, a esteira com "Trazer a branch" nas entregas, projetos e uso', async () => {
+test('explorer: o repositório do workspace, a esteira com "Trazer para o projeto" nas entregas, projetos e uso', async () => {
   const c = ctx({ ...fila, '/api/repos/vvpost': { id: 1 }, '/api/repos/loja/vvpost': { head: 'a'.repeat(40) } }, 'explorer', { repo })
   const r = await plugin.pages.console.call(c)
   const de = (id) => r.items.find((i) => i.id === id)
@@ -72,7 +72,7 @@ test('explorer: o repositório do workspace, a esteira com "Trazer a branch" nas
   assert.deepEqual(de('terminadas').items.map((i) => i.badge), ['gate falhou', 'entregue'])
   assert.equal(de('projetos').items[0].badge, 'ativo')
   assert.deepEqual(de('terminadas').items[0].action, { label: 'Assumir no terminal', method: 'assumir', params: { job: 3 } })
-  assert.deepEqual(de('terminadas').items[1].action, { label: 'Trazer a branch vvbuilder/job-4', method: 'trazer', params: { job: 4, branch: 'vvbuilder/job-4' } })
+  assert.deepEqual(de('terminadas').items[1].action, { label: 'Trazer para o projeto', method: 'trazer', params: { job: 4, branch: 'vvbuilder/job-4' } })
   assert.equal(de('projetos').items[0].route, 'projetos/2')
   assert.ok(c.urls.every((u) => u.startsWith('/api/')), 'só URLs relativas ao conector')
 })
@@ -86,7 +86,7 @@ test('explorer: repositório em dia não pede sync; sem Git no workspace, o nó 
   assert.match(semGit.items[0].detail, /Inicializar repositório/)
 })
 
-test('explorer: a principal que o VVBuilder juntou vira "Trazer a principal", sem mandar o workspace por cima', async () => {
+test('explorer: a principal que o VVBuilder juntou vira "Trazer para o projeto", sem mandar o workspace por cima', async () => {
   const outro = 'c'.repeat(40)
   const projetos = [{ id: 2, repo: 'loja', objetivo: 'Checkout com Pix', status: 'executando', feitos: 1, total: 4 }, { id: 3, repo: 'outro', objetivo: 'x', status: 'concluido', feitos: 1, total: 1 }]
   const c = ctx({ ...fila, '/api/projetos': projetos, '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: outro, origem: 'vvbuilder', default_branch: 'main' } }, 'explorer', { repo })
@@ -96,7 +96,7 @@ test('explorer: a principal que o VVBuilder juntou vira "Trazer a principal", se
   assert.deepEqual(r.sync, { url: '/api/repos/loja/vvpost', ref: 'main', since: outro, onlyNew: true })
   const ws = r.items[0]
   assert.equal(ws.badge, 'trazer')
-  assert.deepEqual(ws.items[0].action, { label: 'Trazer a principal', method: 'trazerPrincipal', params: { nome: 'loja' } })
+  assert.deepEqual(ws.items[0].action, { label: 'Trazer para o projeto', method: 'trazerPrincipal', params: { nome: 'loja' } })
   // Regressão (teste do zero até a entrega, 14/12): o nó do repositório tem o selo "trazer" e só abria o Início, que já
   // estava aberto: o clique nele parecia não fazer nada. Agora ele traz a principal, como o item de dentro.
   assert.deepEqual(ws.action, ws.items[0].action)
@@ -104,7 +104,7 @@ test('explorer: a principal que o VVBuilder juntou vira "Trazer a principal", se
   // Os projetos deste repositório ficam debaixo dele; o pedido novo também.
   assert.deepEqual(ws.items.map((i) => i.id), ['principal', 'projeto-2', 'pedir'])
   const t = await plugin.pages.console.call(ctx({}, 'trazerPrincipal', { nome: 'loja', repo: { name: 'outro', head: 'abc' } }))
-  assert.deepEqual(t.receive, { url: '/api/repos/loja/vvpost/principal', branch: 'vvbuilder/principal' })
+  assert.deepEqual(t.receive, { url: '/api/repos/loja/vvpost/principal', branch: 'vvbuilder/principal', merge: true })
 })
 
 test('explorer: Git sem commit cadastra vazio, e o VVBuilder começa a principal', async () => {
@@ -124,7 +124,7 @@ test('explorer: com outra branch aberta, manda a principal que o orquestrador j�
 
 test('trazer: pede ao app a branch do job', async () => {
   const r = await plugin.pages.console.call(ctx({}, 'trazer', { job: 4, branch: 'vvbuilder/job-4' }))
-  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4' })
+  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost?completo=1', branch: 'vvbuilder/job-4', merge: true })
 })
 
 test('chat.threads: o que espera você primeiro, depois o que roda e as conversas abertas', async () => {
@@ -696,7 +696,9 @@ test('chat.threads: workspace fora do Git e balão vazio ganha o passo que expli
   assert.equal(r.create, undefined)
   const passo = r.setup.find((s) => s.id === 'repositorio')
   assert.equal(passo.done, false)
-  assert.match(passo.detail, /repositório Git/)
+  // Pelo relay nada falta, e para o balão o passo leva ao Preparo, onde iniciar o Git é um clique (sem terminal).
+  assert.match(passo.detail, /Pelo chat \(relay\) não precisa/)
+  assert.deepEqual(passo.action, { label: 'Iniciar o Git no Preparo', route: 'inicio' })
   // Com repositório, a caixa de pedido volta e o passo some.
   const comRepo = await plugin.pages.console.call(ctx(vazio, 'chat.threads', { repo: { name: 'loja', head: 'abc' } }))
   assert.ok(comRepo.create)
@@ -705,6 +707,64 @@ test('chat.threads: workspace fora do Git e balão vazio ganha o passo que expli
   const comLista = await plugin.pages.console.call(ctx({ ...fila, '/api/state': pronto, '/api/conversas': [] }, 'chat.threads', { repo: null }))
   assert.ok(comLista.threads.length > 0)
   assert.equal(comLista.setup.find((s) => s.id === 'repositorio'), undefined)
+})
+
+test('instalação: depois do Subir o conector liga sozinho, uma vez por subida', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('// ligarSozinho:início'), html.indexOf('// ligarSozinho:fim'))
+  const deveLigarSozinho = new Function(`${trecho}; return deveLigarSozinho`)()
+  const subiu = {
+    connector: { id: 'vvbuilder', exists: false },
+    status: { url: 'http://127.0.0.1:8090', services: [{ name: 'orchestrator', state: 'running' }], op: { kind: 'up', running: false, startedAt: 1000 } }
+  }
+  assert.equal(deveLigarSozinho(subiu, ''), true)
+  // Já tentou nesta subida: não repete (uma falha não vira laço).
+  assert.equal(deveLigarSozinho(subiu, '1000'), false)
+  // Ainda subindo, com erro, sem endereço, nada rodando, conector já existe ou a última operação foi outra: não liga.
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, op: { ...subiu.status.op, running: true } } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, op: { ...subiu.status.op, error: 'x' } } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, url: null } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, services: [{ state: 'exited' }] } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, connector: { id: 'vvbuilder', exists: true } }, ''), false)
+  assert.equal(deveLigarSozinho({ ...subiu, status: { ...subiu.status, op: { ...subiu.status.op, kind: 'stop' } } }, ''), false)
+  // A tela chama o connect da página quando deve.
+  assert.match(html, /if \(deveLigarSozinho\(d, ligouNaSubida\)\)[\s\S]{0,120}vvpost\.containers\.connect\(\)/)
+})
+
+test('Trazer a branch: sem a principal do VVBuilder na pasta, a página pede a branch com o histórico', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('// receberJob:início'), html.indexOf('// receberJob:fim'))
+  const urls = []
+  const comErro = (msg) => ({ repo: { receive: async (url) => { urls.push(url); if (!url.includes('completo')) throw new Error(msg); return { branch: 'vvbuilder/job-6', head: 'f'.repeat(40) } } } })
+  const falta = 'vvpost.repo.receive: o bundle não serve para este repositório (error: Repository lacks these prerequisite commits: error: 89a76726c2f9e8ce41b3da923eaeba7c57ba8a04)'
+  let receberJob = new Function('vvpost', `${trecho}; return receberJob`)(comErro(falta))
+  assert.equal((await receberJob(6, { branch: 'vvbuilder/job-6' })).branch, 'vvbuilder/job-6')
+  assert.deepEqual(urls, ['/api/jobs/6/vvpost', '/api/jobs/6/vvpost?completo=1'])
+  // Outro erro não vira segunda tentativa.
+  urls.length = 0
+  receberJob = new Function('vvpost', `${trecho}; return receberJob`)(comErro('a pasta não é um repositório Git'))
+  await assert.rejects(receberJob(6, { branch: 'vvbuilder/job-6' }), /não é um repositório/)
+  assert.deepEqual(urls, ['/api/jobs/6/vvpost'])
+  // Os dois botões de Trazer a branch da página passam por ela.
+  assert.equal((html.match(/await receberJob\(id, \{ branch/g) || []).length, 2)
+  assert.doesNotMatch(html, /repo\.receive\(`\/api\/jobs\/\$\{id\}\/vvpost`/)
+})
+
+test('regressão: Trazer para o projeto junta num clique só e o aviso diz onde entrou ou o que ficou para o painel Git', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const juntou = new Function(`${html.slice(html.indexOf('// juntou:início'), html.indexOf('// juntou:fim'))}; return juntou`)()
+  const head = 'a'.repeat(40)
+  assert.deepEqual(juntou({ branch: 'vvbuilder/job-6', head, into: 'main', merged: true }, 'no workspace'),
+    { texto: 'vvbuilder/job-6 entrou em main no workspace (aaaaaaaaaa): o Explorador já mostra o que chegou.', ok: true })
+  const conflito = 'vvbuilder/job-6 entrou em main com conflito em docs/sdd.md: resolva os arquivos no painel Git e conclua o merge (ou desfaça o merge lá).'
+  assert.deepEqual(juntou({ branch: 'vvbuilder/job-6', head, into: 'main', mergeError: conflito }, 'no workspace'), { texto: conflito, ok: false })
+  // Um VVPost antes do 0.5.47-beta ignora o merge e só traz: o aviso manda juntar no balão.
+  assert.match(juntou({ branch: 'vvbuilder/job-6', head }, 'no workspace').texto, /Juntar na branch atual/)
+  // Os três botões da página pedem o merge junto, e nenhum se chama mais "Trazer a branch" ou "Trazer a principal".
+  assert.equal((html.match(/merge: true/g) || []).length, 3)
+  assert.doesNotMatch(html, /'Trazer a branch'|'Trazer a principal'/)
+  const t = await plugin.pages.console.call(ctx({ '/api/jobs/4': { job: { id: 4 } } }, 'trazer', { job: 4, branch: 'vvbuilder/job-4' }))
+  assert.equal(t.receive.merge, true)
 })
 
 test('chat.thread: a pergunta do Planner gravada como objeto ({text, asked, pacote}) aparece pelo texto', async () => {
@@ -848,6 +908,20 @@ test('pedir: usa o único repositório; com vários, pede --repo; --conversar ab
   await assert.rejects(plugin.commands.pedir.run(cmd({ '/api/repos': [{ name: 'a' }, { name: 'b' }] }, { texto: 'x' })), /--repo: a, b/)
   const v = cmd({ '/api/conversas': { id: 2 } }, { texto: 'Como funciona o login?', repo: 'demo', conversar: true })
   assert.equal((await plugin.commands.pedir.run(v)).conversa, 2)
+})
+
+test('pedir e iniciar-projeto: modo documentacao vai ao orquestrador; código é o padrão e outro modo é recusado', async () => {
+  const d = cmd({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 22 } }, { texto: 'Crie a documentação SDD do protótipo', modo: 'documentação' })
+  await plugin.commands.pedir.run(d)
+  assert.equal(d.pedidos[1].body.modo, 'documentacao')
+  const c = cmd({ '/api/repos': [{ name: 'demo' }], '/api/jobs': { id: 23 } }, { texto: 'Implemente o filtro', modo: 'codigo' })
+  await plugin.commands.pedir.run(c)
+  assert.equal('modo' in c.pedidos[1].body, false)
+  await assert.rejects(plugin.commands.pedir.run(cmd({ '/api/repos': [{ name: 'demo' }] }, { texto: 'x', modo: 'outro' })), /modo: "documentacao"/)
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
+  const args = (nome) => m.contributes.commands.items.find((x) => x.name === nome).args.map((a) => a.name)
+  assert.ok(args('pedir').includes('modo'))
+  assert.ok(args('iniciar-projeto').includes('modo'))
 })
 
 test('brief da central (C10): sem as quatro partes falha antes; com elas nas seções do texto passa e mostra as irmãs', async () => {
@@ -999,7 +1073,7 @@ test('explorer por projeto: liga o aberto e os já conhecidos, manda os commits 
   const entrega = r2.items.find((i) => i.id === 'terminadas').items[0]
   assert.deepEqual(entrega.action.params, { job: 4, branch: 'vvbuilder/job-4', projeto: 'site' })
   const t = await plugin.pages.console.call(ctx({}, 'trazer', entrega.action.params))
-  assert.deepEqual(t.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4', project: 'site' })
+  assert.deepEqual(t.receive, { url: '/api/jobs/4/vvpost?completo=1', branch: 'vvbuilder/job-4', project: 'site', merge: true })
 })
 
 test('pedido num projeto que usa o Git da raiz: vai ao repositório da raiz com a pasta do projeto no pedido', async () => {
@@ -1019,7 +1093,7 @@ test('revisar e trazer a principal no Git do projeto; destinos para a página', 
   const r = await plugin.pages.console.call(c)
   assert.equal(r.review.project, 'site')
   const t = await plugin.pages.console.call(ctx({}, 'trazerPrincipal', { nome: 'site', projeto: 'site' }))
-  assert.deepEqual(t.receive, { url: '/api/repos/site/vvpost/principal', branch: 'vvbuilder/principal', project: 'site' })
+  assert.deepEqual(t.receive, { url: '/api/repos/site/vvpost/principal', branch: 'vvbuilder/principal', project: 'site', merge: true })
   const d = await plugin.pages.console.call(ctx({}, 'destinos', { projects: workspace('loja'), repo: raizInfo }))
   assert.equal(d[0].projeto, 'loja')
   // Aberto um projeto sem Git: o nó dele pede o setup, levando ao Preparo dele.
@@ -1759,7 +1833,8 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.40.1')
+  assert.equal(m.version, '0.41.0')
+  // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
   assert.ok(m.contributes.commands.items.length <= 40)
 })
 
@@ -2068,14 +2143,14 @@ test('origem: o pedido do balão leva a pasta e o remoto do Git; sem a pasta (VV
   assert.equal(antigo.pedidos.find((p) => p.url === '/api/jobs').body.origem, undefined)
 })
 
-test('origem: Trazer a branch e Revisar no painel Git levam path e remote; o job antigo segue pelo project', async () => {
+test('origem: Trazer para o projeto e Revisar no painel Git levam path e remote; o job antigo segue pelo project', async () => {
   const origem = { caminho: '/home/p/loja', remoto: 'https://github.com/x/loja.git', projeto: null }
   const c = ctx({ '/api/jobs/4': { job: { id: 4, repo: 'loja', status: 'delivered', origem } } }, 'trazer', { job: 4, branch: 'vvbuilder/job-4', projeto: 'api' })
   const r = await plugin.pages.console.call(c)
-  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4', project: 'api', path: '/home/p/loja', remote: 'https://github.com/x/loja.git' })
+  assert.deepEqual(r.receive, { url: '/api/jobs/4/vvpost?completo=1', branch: 'vvbuilder/job-4', project: 'api', path: '/home/p/loja', remote: 'https://github.com/x/loja.git', merge: true })
   assert.match(r.message, /no repositório …\/p\/loja\./)
   const antigo = await plugin.pages.console.call(ctx({ '/api/jobs/4': { job: { id: 4, repo: 'loja', status: 'delivered', origem: 'central' } } }, 'trazer', { job: 4, branch: 'vvbuilder/job-4', projeto: 'api' }))
-  assert.deepEqual(antigo.receive, { url: '/api/jobs/4/vvpost', branch: 'vvbuilder/job-4', project: 'api' })
+  assert.deepEqual(antigo.receive, { url: '/api/jobs/4/vvpost?completo=1', branch: 'vvbuilder/job-4', project: 'api', merge: true })
   const previa = { head: 'c'.repeat(40), base: 'b'.repeat(40) }
   const rev = await plugin.pages.console.call(ctx({ '/api/jobs/5': { job: { id: 5, repo: 'loja', title: 'Filtro', status: 'awaiting_approval', origem: { caminho: 'C:\\src\\loja' }, result: { previa_vvpost: previa } } } }, 'revisar', { job: 5 }))
   assert.equal(rev.review.path, 'C:\\src\\loja')
@@ -2231,4 +2306,187 @@ test('iniciar_projeto: com a central ligada, a caixa manda os commits do projeto
   const r = await comando
   assert.deepEqual(r.arquivos, ['contexto/a.md'])
   assert.match(o.jobs[0].issue, /\n- contexto\/a\.md\n/)
+})
+
+test('regressão (job #7): o resultado entregue em JSON aparece legível no balão, não como JSON cru', async () => {
+  const guia = { paradas: [{ titulo: 'Modelo do medalhão', resumo: 'O .blend e os renders saíram.', atencao: { tipo: 'risco', nota: 'o retrato foi refeito' },
+    trechos: [{ arquivo: 'cena/medalhao.py', inicio: 10, fim: 42, legenda: 'a malha', codigo: 'import bpy' }], arquivos: [{ arquivo: 'renders/frente.png', nota: 'frente' }] }] }
+  const lido = plugin.resultadoLegivel('Pronto.\n\n[resultado do relay]\n' + JSON.stringify(guia), false)
+  assert.match(lido, /^Pronto\.\n\n\*\*1\. Modelo do medalhão\*\*\nO \.blend e os renders saíram\./)
+  assert.match(lido, /_Olhe com atenção \(um risco aceito\):_ o retrato foi refeito/)
+  assert.match(lido, /- `cena\/medalhao\.py:10-42` a malha/)
+  assert.match(lido, /- `renders\/frente\.png` frente/)
+  assert.doesNotMatch(lido, /import bpy|"titulo"|\{/)
+  const solto = plugin.resultadoLegivel(JSON.stringify({ titulo: 'Entrega', resumo: 'Tudo certo.', arquivos: ['a.blend', 'b.png'], aprova: true }), false)
+  assert.equal(solto, '**Entrega**\n\nTudo certo.\n\n**Arquivos:**\n- a.blend\n- b.png\n\n**Aprova:** sim')
+  assert.equal(plugin.resultadoLegivel('texto comum', false), null)
+  assert.equal(plugin.resultadoLegivel('{"cortado": ', false), null)
+  assert.match(plugin.resultadoLegivel('{"cortado": ', true), /chegou cortado/)
+
+  // No log do relay: a marca some, o JSON numa linha ou espalhado em várias vira uma mensagem "resultado".
+  const job = { id: 7, title: 'Medalhão', status: 'running', repo: 'elfa', agent: 'acp-relay', current_step: 'code' }
+  const linhas = JSON.stringify(guia, null, 2).split('\n')
+  const events = [
+    { id: 1, step: 'code', at: '2026-12-17T10:00:00Z', kind: 'log', text: '[acp-relay] → vv-blender.render' },
+    { id: 2, step: 'code', at: '2026-12-17T10:01:00Z', kind: 'log', text: '[acp-relay] [resultado do relay]' },
+    { id: 3, step: 'code', at: '2026-12-17T10:01:01Z', kind: 'log', text: '[acp-relay] ' + JSON.stringify({ titulo: 'Entrega', resumo: 'ok' }) },
+    ...linhas.map((l, i) => ({ id: 10 + i, step: 'code', at: '2026-12-17T10:02:00Z', kind: 'log', text: '[acp-relay] ' + l })),
+    { id: 99, step: 'code', at: '2026-12-17T10:03:00Z', kind: 'log', text: '[acp-relay] → ler cena/medalhao.py' }
+  ]
+  const r = await plugin.pages.console.call(ctx({
+    '/api/state': { workers: [{ online: true }], agents: [{ id: 'acp-relay', installed: true, configured: true }] },
+    '/api/jobs/7': { job, tasks: [], events },
+    '/api/jobs/7/canal': [{ id: 50, de: 'relay', para: 'todos', tipo: 'nota', texto: JSON.stringify({ titulo: 'No canal', resumo: 'legível' }), criado_em: '2026-12-17T10:04:00Z' }],
+    '/api/jobs/7/logs': []
+  }, 'chat.thread', { id: 'job:7' }))
+  const textos = r.messages.map((m) => [m.kind, m.text.split('\n')[0]])
+  assert.deepEqual(textos.filter(([k]) => /resultado/.test(k)), [['resultado · code', '**Entrega**'], ['resultado · code', '**1. Modelo do medalhão**']])
+  assert.ok(r.messages.some((m) => m.text.startsWith('**No canal**')))
+  assert.ok(r.messages.every((m) => !m.text.includes('"titulo"') && m.text !== '[resultado do relay]'))
+  assert.ok(r.messages.some((m) => m.text === 'ler cena/medalhao.py'))
+})
+
+
+// ---- A esteira montada no iniciar projeto (esteira.js; Victor, 18/12) -----------------------------------------------
+
+const GUIA = (temEsteira, liberado = []) => ({
+  formato: 'versao: 1, repositorios: [...]',
+  opcoes_desenvolver: { ferramentas: 'por etapa', modo: 'codigo ou documentacao' },
+  etapas: [{ etapa: 'plan', papel: 'Planner', so_leitura: true }, { etapa: 'code', papel: 'Coder', so_leitura: false }],
+  perfis: { leitura: [] },
+  padroes: '*, plugin:<id>/*',
+  plugins: [
+    { plugin: 'vvpost-ferramenta-blender', kit: 'blender', padrao: 'plugin:vvpost-ferramenta-blender/*', ferramentas: [{ ferramenta: 'vv-blender', uso: 'render' }], workers: ['pc'], liberado_em: liberado },
+    { plugin: null, kit: 'openscad', padrao: 'openscad', ferramentas: [{ ferramenta: 'openscad', uso: 'stl' }], workers: ['pc'], liberado_em: [] }
+  ],
+  repo: { repo: 'estoque', cliente: null, tem_esteira: temEsteira, pasta_vvpost: true, desenvolver: {} },
+  modo: 'codigo'
+})
+
+function orquestradorComEsteira(guia) {
+  const o = orquestrador()
+  o.guia = guia
+  o.aplicados = []
+  o.simulados = []
+  const base = o.ctx
+  o.ctx = (extra) => {
+    const c = base(extra)
+    const enviar = c.http.send
+    c.http.send = async (req) => {
+      const path = req.url.split('?')[0]
+      if (path === '/api/esteira/regras') {
+        o.pedidos.push({ method: req.method, url: req.url })
+        const texto = JSON.stringify(o.guia)
+        return { status: 200, body: texto, json: () => JSON.parse(texto) }
+      }
+      if (path === '/api/esteira' && req.method === 'PUT') {
+        const simular = /simular=true/.test(req.url)
+        ;(simular ? o.simulados : o.aplicados).push(req.body)
+        if (/quebrado/.test(req.body)) {
+          const t = JSON.stringify({ detail: 'repositorios[0].etapas[0].desenvolver.modo: codigo ou documentacao.' })
+          return { status: 400, body: t, json: () => JSON.parse(t) }
+        }
+        const t = JSON.stringify({ simulado: simular, mudancas: [{ repo: 'estoque', novo: false, campos: { esteira: [null, {}] } }], fora_do_arquivo: ['outro'], repositorios: [{ repo: 'estoque' }] })
+        return { status: 200, body: t, json: () => JSON.parse(t) }
+      }
+      return enviar(req)
+    }
+    return c
+  }
+  return o
+}
+
+test('esteira: sem esteira, o iniciar_projeto não abre o job e diz o caminho; com sem-esteira, abre', async (t) => {
+  Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
+  t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
+  const o = orquestradorComEsteira(GUIA(false))
+  o.kinds.estoque = 'github' // o VVBuilder clona sozinho: pronto na hora
+  const r = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'Modele a peça no Blender e renderize', repo: 'estoque' } }))
+  assert.equal(r.ok, false)
+  assert.equal(r.esteira, false)
+  assert.equal(o.jobs.length, 0)
+  assert.match(r.text, /ainda não tem esteira: nada foi aberto\..*O pedido cita vvpost-ferramenta-blender, que só entra liberado na esteira\.\nPróximo passo: vvbuilder_montar_esteira/s)
+  assert.deepEqual(r.plugins, [{ plugin: 'vvpost-ferramenta-blender', padrao: 'plugin:vvpost-ferramenta-blender/*' }])
+  assert.match(r.exemplo, /code: \{permitir: \["relay:\*", "leitura", "contrato", "docs", "plugin:vvpost-ferramenta-blender\/\*"\]\}/)
+  plugin._esquecer()
+  const aberto = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'Modele a peça', repo: 'estoque', 'sem-esteira': true } }))
+  assert.equal(aberto.id, 60)
+})
+
+test('esteira: com esteira que não libera o plugin citado, abre e avisa; liberado, não avisa', async (t) => {
+  Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
+  t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
+  const o = orquestradorComEsteira(GUIA(true))
+  o.kinds.estoque = 'github'
+  const r = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'Renderize no blender.', repo: 'estoque' } }))
+  assert.equal(r.id, 60)
+  assert.match(r.text, /\nAtenção: o pedido cita vvpost-ferramenta-blender, que a etapa de código desta esteira não libera \(plugin:vvpost-ferramenta-blender\/\* em desenvolver\.ferramentas\.code\.permitir\)/)
+  assert.deepEqual(r.plugins_fora, [{ plugin: 'vvpost-ferramenta-blender', padrao: 'plugin:vvpost-ferramenta-blender/*' }])
+  plugin._esquecer()
+  o.guia = GUIA(true, ['spec', 'code'])
+  const ok = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'Renderize no blender.', repo: 'estoque' } }))
+  assert.doesNotMatch(ok.text, /Atenção/)
+  assert.equal(ok.plugins_fora, undefined)
+})
+
+test('esteira: regras, propor (só simula) e aplicar só pelo clique da pessoa no balão', async (t) => {
+  const espera = require('./esteira').ESPERA
+  Object.assign(espera, { ms: 40, voltaMs: 5 })
+  t.after(() => Object.assign(espera, { ms: 60000, voltaMs: 1000 }))
+  plugin._esquecer()
+  const o = orquestradorComEsteira(GUIA(false))
+  const regras = await plugin.commands['montar-esteira'].run(o.ctx({ args: { repo: 'estoque', objetivo: 'um render no Blender' } }))
+  assert.match(regras.text, /^Esteira de estoque: nenhuma ainda/)
+  assert.match(regras.text, /- vvpost-ferramenta-blender: vv-blender \(render\)\. Libera com plugin:vvpost-ferramenta-blender\/\*; ainda não entra em nenhuma etapa\./)
+  assert.match(regras.exemplo, /plugin:vvpost-ferramenta-blender\/\*/)
+  assert.equal(o.pedidos.find((p) => p.url.startsWith('/api/esteira/regras')).url, '/api/esteira/regras?repo=estoque')
+
+  const recusado = await plugin.commands['montar-esteira'].run(o.ctx({ args: { yaml: 'quebrado: sim' } }))
+  assert.equal(recusado.ok, false)
+  assert.match(recusado.text, /^O VVBuilder recusou o arquivo: .*modo: codigo ou documentacao\./)
+
+  const yaml = 'versao: 1\nrepositorios:\n  - repo: estoque\n    etapas:\n      - desenvolver: {agente: acp-relay}\n'
+  const prop = await plugin.commands['montar-esteira'].run(o.ctx({ args: { yaml } }))
+  assert.equal(prop.proposta, 'p1')
+  assert.match(prop.text, /^Proposta p1 válida, nada gravado\.\nMuda: estoque: esteira\.\nFicam como estão \(fora do arquivo\): outro\./)
+  assert.equal(o.aplicados.length, 0)
+  // Proposta sem pedido de aplicar não aparece no balão.
+  let lista = await plugin.pages.console.call(o.ctx({ method: 'chat.threads', params: {} }))
+  assert.ok(!lista.threads.some((x) => x.id.startsWith('esteira:')))
+
+  // Pediu: espera a pessoa e diz que espera; o balão mostra a proposta com o arquivo e Aplicar/Recusar.
+  const esperando = await plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p1' } }))
+  assert.equal(esperando.estado, 'esperando')
+  assert.equal(o.aplicados.length, 0)
+  lista = await plugin.pages.console.call(o.ctx({ method: 'chat.threads', params: {} }))
+  assert.deepEqual(lista.threads[0], { id: 'esteira:p1', title: 'Esteira para aplicar: estoque', detail: 'proposta pelo chat do relay · nada gravado ainda', badge: 'aplicar', tone: 'warning', waiting: true })
+  const conversa = await plugin.pages.console.call(o.ctx({ method: 'chat.thread', params: { id: 'esteira:p1' } }))
+  assert.match(conversa.messages[0].text, /```yaml\nversao: 1\n/)
+  assert.deepEqual(conversa.actions.map((a) => a.id), ['aplicar', 'recusar'])
+
+  // A pessoa clica Aplicar enquanto o comando espera: grava e o comando conta.
+  Object.assign(espera, { ms: 2000 })
+  const comando = plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p1' } }))
+  await dormir(15)
+  const clicou = await plugin.pages.console.call(o.ctx({ method: 'chat.action', params: { id: 'esteira:p1', action: 'aplicar' } }))
+  assert.match(clicou.message, /^Esteira aplicada/)
+  assert.deepEqual(o.aplicados, [yaml])
+  const feito = await comando
+  assert.equal(feito.estado, 'aplicada')
+  assert.match(feito.text, /Próximo passo: chame vvbuilder_iniciar_projeto de novo/)
+  lista = await plugin.pages.console.call(o.ctx({ method: 'chat.threads', params: {} }))
+  assert.ok(!lista.threads.some((x) => x.id.startsWith('esteira:')))
+  const deNovo = await plugin.pages.console.call(o.ctx({ method: 'chat.action', params: { id: 'esteira:p1', action: 'aplicar' } }))
+  assert.match(deNovo.message, /já foi aplicada/)
+  assert.equal(o.aplicados.length, 1)
+
+  // Recusar com a nota: o comando devolve a nota.
+  Object.assign(espera, { ms: 40 })
+  await plugin.commands['montar-esteira'].run(o.ctx({ args: { yaml } }))
+  await plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p2' } }))
+  await plugin.pages.console.call(o.ctx({ method: 'chat.action', params: { id: 'esteira:p2', action: 'recusar', text: 'sem o relay no fix' } }))
+  const recusada = await plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p2' } }))
+  assert.equal(recusada.estado, 'recusada')
+  assert.equal(recusada.nota, 'sem o relay no fix')
+  await assert.rejects(plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p9' } })), /não existe/)
 })

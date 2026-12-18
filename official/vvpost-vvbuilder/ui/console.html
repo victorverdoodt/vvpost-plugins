@@ -337,7 +337,7 @@ async function execucao(main, id) {
   if (volta && podeRepo()) {
     acoes.push(el('div', { class: 'card' }, el('b', {}, `A branch ${volta.branch} está pronta para o workspace.`),
       el('p', { class: 'muted' }, 'Ela entra no Git do projeto do workspace que recebe este repositório, sem trocar a branch atual nem mexer nos arquivos. O push e o PR ficam no painel Git.'),
-      el('button', { class: 'act primary', onclick: () => trazer(id, volta.branch, j.repo, origemDoJob(j)) }, 'Trazer a branch')))
+      el('button', { class: 'act primary', onclick: () => trazer(id, volta.branch, j.repo, origemDoJob(j)) }, 'Trazer para o projeto')))
   }
   // Entregue sem voltar ao workspace: o Explorador mostra só a pasta aberta, então diz onde os arquivos ficaram.
   const entrega = j.result && j.result.delivery
@@ -363,12 +363,35 @@ async function execucao(main, id) {
     cartaoEventos(main, id, d))
   if (ativo) repetir(async () => { if (aba === 'execucoes') await execucao(main, id) }, 8000)
 }
+// receberJob:início
+// A branch do job vem só com o que ele fez, sobre a principal do VVBuilder. A pasta que não tem essa principal (o commit
+// inicial ou um item juntado que ela nunca trouxe) recusa o bundle por falta de pré-requisito: aí vem com o histórico.
+async function receberJob(id, opcoes) {
+  const url = `/api/jobs/${id}/vvpost`
+  try {
+    return await vvpost.repo.receive(url, opcoes)
+  } catch (e) {
+    if (!/prerequisite|pré-requisito|não serve/i.test(String((e && e.message) || e))) throw e
+    return await vvpost.repo.receive(url + '?completo=1', opcoes)
+  }
+}
+// receberJob:fim
+// juntou:início
+// Trazer para o projeto num clique: o VVPost traz a branch e a junta na atual (merge). O aviso diz onde ela entrou, ou o
+// que ficou para o painel Git; um VVPost antes do 0.5.47-beta só traz, e o aviso diz para juntar no balão.
+function juntou(r, onde) {
+  if (r.merged) return { texto: `${r.branch} entrou em ${r.into} ${onde} (${r.head.slice(0, 10)}): o Explorador já mostra o que chegou.`, ok: true }
+  if (r.mergeError) return { texto: r.mergeError, ok: false }
+  return { texto: `Branch ${r.branch} ${onde} (${r.head.slice(0, 10)}). No balão do VVBuilder, clique em Juntar na branch atual (ou junte pelo painel Git).`, ok: true }
+}
+// juntou:fim
 async function trazer(id, branch, repo, origem) {
   try {
     // Com a origem gravada no job, a branch vai para a pasta de onde o pedido saiu (o VVPost confere o remoto dela).
     if (origem) {
-      const r = await vvpost.repo.receive(`/api/jobs/${id}/vvpost`, { branch, path: origem.caminho, ...(origem.remoto && { remote: origem.remoto }) })
-      aviso(`Branch ${r.branch} no repositório ${pastaCurta(origem.caminho)} (${r.head.slice(0, 10)}). Troque para ela ou faça o push pelo painel Git.`, true)
+      const r = await receberJob(id, { branch, merge: true, path: origem.caminho, ...(origem.remoto && { remote: origem.remoto }) })
+      const j = juntou(r, 'no repositório ' + pastaCurta(origem.caminho))
+      aviso(j.texto, j.ok)
       return
     }
     // O Git do projeto que recebe as entregas deste repositório (o aberto, se é dele); sem projeto, o da raiz.
@@ -376,8 +399,9 @@ async function trazer(id, branch, repo, origem) {
     const doRepo = lista.filter((x) => x.nome && x.nome === repo)
     const d = doRepo.find((x) => x.aberto) || doRepo[0]
     const doProjeto = d && d.projeto !== '/' && d.git !== 'raiz'
-    const r = await vvpost.repo.receive(`/api/jobs/${id}/vvpost`, { branch, ...(doProjeto && { project: d.projeto }) })
-    aviso(`Branch ${r.branch} no ${doProjeto ? 'Git do projeto ' + d.rotulo : 'workspace'} (${r.head.slice(0, 10)}). Troque para ela ou faça o push pelo painel Git.`, true)
+    const r = await receberJob(id, { branch, merge: true, ...(doProjeto && { project: d.projeto }) })
+    const j = juntou(r, 'no ' + (doProjeto ? 'Git do projeto ' + d.rotulo : 'workspace'))
+    aviso(j.texto, j.ok)
   } catch (e) { falha(e) }
 }
 async function decidir(id, corpo) {
@@ -437,10 +461,11 @@ const doGitHub = (remote) => {
 
 async function trazerPrincipal(nome, d) {
   try {
-    const r = await vvpost.repo.receive(`/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, { branch: 'vvbuilder/principal', ...(d ? opcoesDoGit(d) : {}) })
+    const r = await vvpost.repo.receive(`/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, { branch: 'vvbuilder/principal', merge: true, ...(d ? opcoesDoGit(d) : {}) })
     // O aviso depois de redesenhar: o mostrar() limpa o aviso, e a pessoa ficava sem saber o próximo passo.
     await mostrar('inicio')
-    aviso(`A principal do VVBuilder está em ${r.branch} (${r.head.slice(0, 10)}). No balão do VVBuilder, clique em Juntar na branch atual (ou junte pelo painel Git).`, true)
+    const j = juntou(r, 'no projeto')
+    aviso(j.texto, j.ok)
   } catch (e) { falha(e) }
 }
 
@@ -576,7 +601,7 @@ async function inicio(main, projeto) {
         : trazer ? `O VVBuilder tem commits novos em ${doVvpost.default_branch} (${doVvpost.head.slice(0, 10)}): traga antes de mandar os seus.`
         : doVvpost.head === head ? `Em dia: ${doVvpost.default_branch} ${String(head).slice(0, 10)}.`
         : d.aberto ? `O Explorador manda os commits novos de ${doVvpost.default_branch} sozinho.` : `Há commits novos em ${doVvpost.default_branch}: vão no próximo pedido, ou agora.`),
-      trazer ? el('div', { class: 'row' }, el('button', { class: 'act primary', onclick: () => trazerPrincipal(nome, d) }, 'Trazer a principal'))
+      trazer ? el('div', { class: 'row' }, el('button', { class: 'act primary', onclick: () => trazerPrincipal(nome, d) }, 'Trazer para o projeto'))
         : (!doVvpost || doVvpost.head !== head) && !d.aberto && head ? el('div', { class: 'row' }, el('button', { class: 'act', onclick: async () => {
           try { if (await ligar(d)) aviso(`${nome} ligado ao VVBuilder, com os commits em dia.`, true); mostrar('inicio') } catch (e) { falha(e) }
         } }, 'Ligar e mandar os commits')) : null))
@@ -1913,8 +1938,23 @@ const LINKS = [
   ['Rancher Desktop', 'https://rancherdesktop.io', 'gratuito, inclusive para empresas; escolha o motor dockerd (moby) na instalação'],
   ['Docker Desktop', 'https://www.docker.com/products/docker-desktop/', 'gratuito para uso pessoal e empresas pequenas']
 ]
-const PASSO = { 'apagar os dados': 'apagando os dados antigos', detectar: 'detectando o Docker', conferir: 'conferindo o Compose', 'baixar as imagens': 'baixando as imagens', 'ler o grupo do socket': 'lendo o grupo do socket', subir: 'subindo os contêineres', parar: 'parando', remover: 'removendo', pronto: 'pronto' }
+const PASSO = { 'apagar os dados': 'apagando os dados antigos', detectar: 'detectando o Docker', conferir: 'conferindo o Compose', 'baixar as imagens': 'baixando as imagens', 'ler o grupo do socket': 'lendo o grupo do socket', subir: 'subindo os contêineres', 'ligar o conector': 'ligando o conector', parar: 'parando', remover: 'removendo', pronto: 'pronto' }
 const ESTADO_SERVICO = { running: 'rodando', exited: 'parado', created: 'criado', restarting: 'reiniciando', paused: 'pausado', dead: 'parado com erro' }
+
+// ligarSozinho:início
+/**
+ * Depois do Subir, o conector desta máquina liga sozinho: a subida terminou sem erro, há contêiner rodando, o estado traz o
+ * endereço da porta e o workspace ainda não tem o conector. Uma vez por subida (startedAt), para uma falha não virar laço;
+ * o VVPost 0.5.47 ou mais novo já liga ao fim da subida, e aí o conector chega aqui existindo.
+ */
+function deveLigarSozinho(d, tentado) {
+  const st = d && d.status
+  const op = st && st.op
+  return !!(d && d.connector && !d.connector.exists && st && st.url && op && op.kind === 'up' && !op.running && !op.error &&
+    (st.services || []).some((x) => x.state === 'running') && tentado !== String(op.startedAt))
+}
+// ligarSozinho:fim
+let ligouNaSubida = ''
 
 async function instalacao(main) {
   if (!temInstalacao()) {
@@ -1922,7 +1962,15 @@ async function instalacao(main) {
       el('p', { class: 'muted' }, 'Este VVPost ainda não sobe contêineres pelos plugins (precisa do 0.5.9 ou mais novo). No terminal: git clone do vvbuilder-community, ./setup.sh --local e docker compose -f docker-compose.local.yml up -d.')))
     return
   }
-  const d = await vvpost.containers.status()
+  let d = await vvpost.containers.status()
+  if (deveLigarSozinho(d, ligouNaSubida)) {
+    ligouNaSubida = String(d.status.op.startedAt)
+    try {
+      await vvpost.containers.connect()
+      aviso('Conector vvbuilder ligado nesta máquina.', true)
+      d = await vvpost.containers.status()
+    } catch (e) { aviso(textoDoErro(e)) }
+  }
   const { runtime: r, status: st, spec, connector } = d
   const op = st.op
   const rodando = st.services.filter((x) => x.state === 'running').length
