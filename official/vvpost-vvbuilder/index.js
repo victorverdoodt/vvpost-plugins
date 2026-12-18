@@ -438,13 +438,13 @@ function noDoDestino(repo, projetos, opts) {
     return {
       id, label: ehProjeto ? `${d.rotulo}: sem Git` : 'Workspace sem Git', tone: 'warning', badge: 'setup', route: 'inicio' + (ehProjeto ? '/' + d.projeto : ''),
       detail: ehProjeto
-        ? 'O VVBuilder trabalha num repositório Git: no Preparo, inicie o Git deste projeto (ou pela árvore Workspace do Explorador, que também liga ao GitHub).'
-        : 'O VVBuilder trabalha num repositório Git: inicie o Git aqui (painel Git, Inicializar repositório, e um commit), escolha um projeto com Git no Preparo ou comece um repositório vazio no VVBuilder.'
+        ? 'O VVBuilder trabalha num repositório Git: no Início do VVBuilder, inicie o Git deste projeto (ou pela árvore Workspace do Explorador, que também liga ao GitHub).'
+        : 'O VVBuilder trabalha num repositório Git: inicie o Git aqui (painel Git, Inicializar repositório, e um commit), escolha um projeto com Git no Início do VVBuilder ou comece um repositório vazio no VVBuilder.'
     }
   }
   if (repo && repo.naoLigado) {
     const d = repo.destino
-    return { id, label: titulo(d.nome), detail: 'ainda não ligado ao VVBuilder: peça algo neste projeto pelo Preparo e ele se liga', tone: 'muted', route: 'inicio/' + d.projeto }
+    return { id, label: titulo(d.nome), detail: 'ainda não ligado ao VVBuilder: peça algo neste projeto pelo Início e ele se liga', tone: 'muted', route: 'inicio/' + d.projeto }
   }
   if (repo && repo.erro) return { id, label: varios ? rotulo : 'Repositório', detail: repo.erro, tone: 'danger', route: 'inicio' }
   if (!repo) return null
@@ -683,7 +683,7 @@ async function explorerDoVVBuilder(ctx) {
   return out
 }
 
-/** Os destinos para a página (Preparo): ela passa o vvpost.repo.projects() e o vvpost.repo.info() que leu. */
+/** Os destinos para a página (Início): ela passa o vvpost.repo.projects() e o vvpost.repo.info() que leu. */
 function destinosDaPagina(ctx) {
   const p = ctx.params || {}
   return destinos({ projects: p.projects, repo: p.repo })
@@ -905,36 +905,70 @@ function logDoRelay(events) {
 }
 
 // ---- Preparo: o que falta para a integração funcionar -------------------------------------------------------------
-// O conector o VVPost confere antes de chamar o plugin. O resto vem do /api/state: o orquestrador respondendo, ao menos
-// um worker online e um agente com login. Enquanto falta um passo, o balão mostra a lista no lugar das conversas.
+// Uma lista só, a mesma no balão e no Início da página: o VVBuilder no ar (o orquestrador respondendo e um worker
+// ligado), os agentes prontos (uma CLI com login ou o relay) e o projeto num Git. O conector o VVPost confere antes de
+// chamar o plugin. Enquanto falta um passo, o balão mostra a lista no lugar das conversas.
 
-/** Os passos do preparo a partir do /api/state (ou do erro de chegar nele). */
+const ABRIR_INSTALACAO = { label: 'Abrir a Instalação', route: 'instalacao' }
+
+/** Os passos do VVBuilder e dos agentes, a partir do /api/state (ou do erro de chegar nele). */
 function preparo(estado, erro) {
   if (!estado) {
     return [
-      { id: 'orquestrador', label: 'Orquestrador respondendo', done: false, detail: `O VVBuilder não respondeu pelo conector vvbuilder${erro ? ': ' + String(erro).slice(0, 160) : ''}. Suba o orquestrador ou confira a baseUrl do ambiente.`, action: { label: 'Instalar ou ligar', route: 'instalacao' } },
-      { id: 'worker', label: 'Worker online', done: false },
-      { id: 'agente', label: 'Agente com login', done: false }
+      { id: 'vvbuilder', label: 'VVBuilder no ar', done: false, detail: `O VVBuilder não respondeu${erro ? ' (' + String(erro).slice(0, 160) + ')' : ''}. Suba ele na Instalação: é um clique.`, action: ABRIR_INSTALACAO },
+      { id: 'agente', label: 'Agentes prontos', done: false, detail: 'Depois de subir, escolha quem faz o trabalho: o relay (pelo chat) ou uma CLI com o login desta máquina.', action: { label: 'Escolher os agentes', route: 'instalacao' } }
     ]
   }
   const online = (estado.workers || []).filter((w) => w.online).length
   const prontos = (estado.agents || []).filter((a) => a.id !== 'auto' && a.id !== 'simulado' && pronta(a))
   return [
-    { id: 'orquestrador', label: 'Orquestrador respondendo', done: true },
     {
-      id: 'worker',
-      label: 'Worker online',
+      id: 'vvbuilder',
+      label: 'VVBuilder no ar',
       done: online > 0,
-      ...(online ? {} : { detail: 'Nenhum worker conectado ao orquestrador. Ligue um worker (python3 worker.py na máquina dele).', action: { label: 'Ver o ao vivo', route: 'aovivo' } })
+      ...(online ? {} : { detail: 'O VVBuilder respondeu, mas nenhum worker está ligado. Suba de novo na Instalação.', action: ABRIR_INSTALACAO })
     },
     {
       id: 'agente',
-      label: 'Agente com login',
+      label: 'Agentes prontos',
       done: prontos.length > 0,
       ...(prontos.length && prontos.every((a) => a.id === RELAY) && { detail: 'Relay: quem conduz é a conversa no chat com MCP.' }),
-      ...(prontos.length ? {} : { detail: 'Nenhuma CLI de agente pronta nos workers: instale o plugin da CLI (Extensões e Plugins) e entre na conta dela em Contas e regras, ou marque o login desta máquina na Instalação.', action: { label: 'Agentes e login', doc: 'agentes' } })
+      ...(prontos.length ? {} : { detail: 'Escolha como os agentes trabalham: pelo chat (relay) ou com uma CLI e o login desta máquina.', action: { label: 'Escolher os agentes', route: 'instalacao' } })
     }
   ]
+}
+
+/** O passo do Git do projeto de destino: o VVBuilder trabalha no histórico commitado e devolve a branch para ele. */
+function passoDoGit(destino) {
+  const doProjeto = destino && destino.projeto !== '/'
+  return {
+    id: 'repositorio',
+    label: doProjeto ? `Projeto ${destino.rotulo} num repositório Git` : 'Projeto num repositório Git',
+    done: !!(destino && destino.nome),
+    ...(destino && destino.nome ? {} : {
+      detail: 'Pelo chat (relay) não precisa: peça lá e o VVPost cria o projeto com o Git dele. Para pedir pelo VVPost, o projeto precisa de um repositório Git, onde o VVBuilder devolve a entrega.',
+      action: { label: 'Iniciar o Git', route: 'inicio' }
+    })
+  }
+}
+
+/**
+ * O preparo da página (Início): os mesmos passos do balão, sempre com o do Git do projeto escolhido. A página passa o
+ * vvpost.repo.projects(), o vvpost.repo.info() e o projeto escolhido; devolve também o /api/state que leu.
+ */
+async function preparoDaPagina(ctx) {
+  const p = ctx.params || {}
+  let estado = null
+  let erro = null
+  try {
+    estado = await json(ctx, '/api/state')
+  } catch (e) {
+    if (/^HTTP_/.test(String(e && e.code)) && ![502, 503, 504].includes(e.status)) throw e
+    erro = e && e.message
+  }
+  let destino = null
+  try { destino = destinoDe({ projects: p.projects, repo: p.repo }, p.projeto) } catch { destino = destinoDe({ projects: p.projects, repo: p.repo }) }
+  return { passos: [...preparo(estado, erro), passoDoGit(destino)], estado }
 }
 
 async function chatThreads(ctx) {
@@ -984,7 +1018,7 @@ async function chatThreads(ctx) {
   const nome = destino && destino.nome
   const create = nome && {
     placeholder: 'O que você quer? Ex.: cubra o endpoint de login com cenários e faça passar.',
-    detail: `${destino.projeto !== '/' ? `No projeto ${destino.rotulo} (repositório ${nome})` : `No repositório ${nome}`}. Executar abre uma execução na esteira; Conversar fala com o agente antes. Outro projeto: no Preparo do VVBuilder.`,
+    detail: `${destino.projeto !== '/' ? `No projeto ${destino.rotulo} (repositório ${nome})` : `No repositório ${nome}`}. Executar abre uma execução na esteira; Conversar fala com o agente antes. Outro projeto: no Início do VVBuilder.`,
     actions: [{ id: 'executar', label: 'Executar', primary: true }, { id: 'conversar', label: 'Conversar' }, { id: 'conversar-aprovando', label: 'Conversar, aprovando cada ferramenta' }],
     attachments: ANEXOS
   }
@@ -992,10 +1026,8 @@ async function chatThreads(ctx) {
   // o passo não entra (um passo pendente esconde a lista); a página da execução conta onde a entrega ficou.
   if (!create && !threads.length && setup) {
     // Pelo chat (relay) nada falta: o iniciar_projeto do MCP do VVPost cria o projeto com o Git dele. O passo é só para
-    // pedir pelo balão, e o botão leva ao Preparo, onde iniciar o Git é um clique.
-    setup.push({ id: 'repositorio', label: destino && destino.projeto !== '/' ? `Projeto ${destino.rotulo} num repositório Git` : 'Workspace num repositório Git', done: false,
-      detail: 'Pelo chat (relay) não precisa: peça lá e o VVPost cria o projeto com o Git dele. Para pedir aqui pelo balão, o VVBuilder precisa do projeto num Git, porque trabalha no histórico commitado e devolve a branch para ele: no Preparo, Iniciar o Git é um clique.',
-      action: { label: 'Iniciar o Git no Preparo', route: 'inicio' } })
+    // pedir pelo balão, e o botão leva ao Início, onde iniciar o Git é um clique.
+    setup.push(passoDoGit(destino))
   }
   return { threads, ...(setup && { setup }), ...(create && { create }) }
 }
@@ -1495,7 +1527,7 @@ async function menu(ctx) {
   return out
 }
 
-const SEM_GIT = 'O projeto aberto no VVPost não está num repositório Git: o VVBuilder trabalha sobre o histórico commitado. Inicie o Git dele no Preparo do VVBuilder.'
+const SEM_GIT = 'O projeto aberto no VVPost não está num repositório Git: o VVBuilder trabalha sobre o histórico commitado. Inicie o Git dele no Início do VVBuilder.'
 
 /** O título da execução pedida no balão: o do item do menu ou a primeira linha do pedido. */
 function tituloDoPedido(texto, t) {
@@ -1513,7 +1545,7 @@ async function chatCreate(ctx) {
   const p = ctx.params || {}
   const texto = String(p.text || '').trim()
   if (!texto) throw Object.assign(new Error('Escreva o pedido na caixa.'), { code: 'BAD_PARAMS' })
-  // projeto: o Preparo pede num projeto do workspace; sem ele, o aberto no VVPost.
+  // projeto: o Início pede num projeto do workspace; sem ele, o aberto no VVPost.
   const repo = await repositorio(ctx, destinoDe(ctx.params, p.projeto))
   if (!repo) throw Object.assign(new Error(SEM_GIT), { code: 'NO_REPO' })
   const titulo = tituloDoPedido(texto, p.target).padEnd(3, '.').slice(0, 200)
@@ -1750,6 +1782,7 @@ const METODOS = {
   pergunta,
   explorer,
   destinos: destinosDaPagina,
+  preparo: preparoDaPagina,
   trazer,
   trazerPrincipal,
   revisar,

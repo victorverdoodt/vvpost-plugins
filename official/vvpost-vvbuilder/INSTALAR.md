@@ -91,7 +91,7 @@ Explorador, a cada 30 s) ou com a central ligada; sem elas, o passo 3 responde q
 janela visível e chame de novo.
 
 No balão do VVBuilder, um workspace sem Git e sem projeto mostra o passo "Workspace num repositório Git". Pelo chat ele não
-falta: é só para pedir pelo balão, e o botão leva ao Preparo, onde Iniciar o Git é um clique. O pedido de acesso do chat
+falta: é só para pedir pelo balão, e o botão leva ao Início da página, onde Iniciar o Git é um clique. O pedido de acesso do chat
 (Aprovar) aparece no balão mesmo com esse passo pendente, desde o VVPost 0.5.47-beta; num mais antigo, aprove em MCP & IA.
 
 ## 7. O ciclo das etapas
