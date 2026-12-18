@@ -867,7 +867,7 @@
             {
               "name": "tempo-s",
               "type": "integer",
-              "description": "O prazo em segundos (padrão 120)"
+              "description": "O prazo em segundos (padrão 120, até 600). Para uma ferramenta de plugin longa (um render), use chamar-ferramenta-do-passo no servidor kit, que espera o prazo do plugin"
             },
             {
               "name": "token",
@@ -960,7 +960,7 @@
             {
               "name": "tempo-s",
               "type": "integer",
-              "description": "O prazo da chamada em segundos (padrão do relay: 180)"
+              "description": "Só para alongar o prazo, em segundos. Sem ele, o relay espera o prazo do servidor (o kit vai a 15 minutos, ou ao prazo do plugin, como os 30 do Blender); depois de cerca de 95 s o comando devolve um acao_id e a ferramenta segue rodando: chame aguardar-resultado"
             },
             {
               "name": "token",

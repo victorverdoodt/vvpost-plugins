@@ -23,3 +23,6 @@ subida a monta sobre a imagem do worker. Pelo terminal: `vvpost vvbuilder contai
 O worker não tem GPU: o render é o Cycles na CPU, com semente fixa. No estilo `traco`, as faces ficam brancas e o
 Freestyle desenha a silhueta, as bordas e os vincos em preto, como numa ilustração técnica. O erro sai com o código 1 e
 traz `erro` e `dica`. A montagem da camada confere a versão e faz um render pequeno em cor e outro em traço.
+
+Cada chamada pode rodar até 30 minutos (`prazo_max_s` no `kit.json`), porque um render na CPU passa fácil dos 14
+minutos padrão do MCP kit. Pelo relay, a chamada segue rodando enquanto o chat espera com `aguardar-resultado`.
