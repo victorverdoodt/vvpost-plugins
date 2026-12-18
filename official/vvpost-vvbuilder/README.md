@@ -331,6 +331,13 @@ código), **Recusar** e **Abrir o MCP**. Com o túnel ligado e nenhum pedido, fi
 si, o endereço e o token continuam só na tela do MCP do VVPost; num VVPost mais antigo, o Início fica como era e o
 código aparece no balão.
 
+Com o VVPost 0.5.51-beta ou mais novo e a plugin 0.43.0, o cartão do chat no Início ganha a linha **Eventos**: sem
+campainha, com campainha ligada e sem teste respondido, ou **Eventos · ok** com a hora em que o agente respondeu ao
+teste da campainha do Slack. O webhook nunca chega à página. O comando `estado-da-esteira` também aceita `vigia` (com
+`espera`, em segundos, e `campainha`): é a leitura que o VVPost usa para tocar a campainha quando uma etapa espera o
+relay. Ela lê `GET /api/relay/vigia`, que não conta como uso do relay (VVBuilder v0.46.0 ou mais novo); com a campainha
+ligada e testada, o modo `auto` conta o relay como ativo. Num VVBuilder mais antigo, a vigia só diz que não tem.
+
 O detalhe de uma execução mostra em cima a barra das etapas (Planner, Coder, Gates, Revisor, Entrega), a mesma do
 balão, com a atual em destaque e há quanto tempo ela roda, e embaixo o que fazer agora: aprovar, responder, trazer a
 branch, **Tentar de novo** numa que falhou, ou a frase dizendo que nada espera você. O Pedido, os Passos (com o nome do
@@ -416,4 +423,4 @@ entrega terminada fica guardado por 5 min e o cadastro do repositório por 10 mi
 esquece o que estava guardado, para a tela seguinte já mostrar o estado novo. As permissões
 do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu, status e Histórico.
 
-Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer para o projeto e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`; as ferramentas de plugin no relay, da 0.40.0, precisam do VVBuilder v0.44.0; a 0.42.0 sobe as imagens para a v0.45.0).
+Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer para o projeto e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`; as ferramentas de plugin no relay, da 0.40.0, precisam do VVBuilder v0.44.0; a 0.42.0 sobe as imagens para a v0.45.0; a 0.43.0, para a v0.46.0, que traz `GET /api/relay/vigia` para a campainha do VVPost 0.5.51-beta ou mais novo).

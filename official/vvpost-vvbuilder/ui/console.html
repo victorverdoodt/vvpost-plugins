@@ -599,14 +599,29 @@ function estadoDoChat(r) {
   const via = r.tunnel === 'devtunnel' ? 'Dev Tunnels' : r.tunnel === 'cloudflare' ? 'Cloudflare' : null
   if (r.status === 'error') return { tipo: 'linha', erro: true, texto: 'O túnel do MCP parou com erro.' }
   if (r.status === 'running') return { tipo: 'linha', texto: `O túnel do MCP está subindo${via ? ' (' + via + ')' : ''}.` }
-  return { tipo: 'linha', texto: `O MCP do VVPost está aberto ao chat pelo túnel${via ? ' (' + via + ')' : ''}` + (r.unlockedForS > 0 ? `, com acesso liberado por mais ${minutos(r.unlockedForS)} min.` : '.') }
+  return { tipo: 'linha', texto: `O MCP do VVPost está aberto ao chat pelo túnel${via ? ' (' + via + ')' : ''}` + (r.unlockedForS > 0 ? `, com acesso liberado por mais ${minutos(r.unlockedForS)} min.` : '.'), eventos: eventosDoChat(r) }
+}
+/**
+ * A linha Eventos: a campainha do relay (o Slack que acorda o agente) e quando ele respondeu ao último teste. Só com o
+ * VVPost que manda bell (0.5.51); sem ela, nada.
+ */
+function eventosDoChat(r) {
+  const b = r && r.bell
+  if (!b || typeof b.on !== 'boolean') return null
+  if (!b.on) return { ok: false, texto: 'Eventos: sem campainha. O agente só vê os pedidos quando chamar o VVPost; a campainha do Slack fica na tela do MCP.' }
+  if (!b.eventsOkAt) return { ok: false, texto: 'Eventos: campainha ligada, sem teste respondido. Toque em Testar na tela do MCP.' }
+  const em = new Date(b.eventsOkAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+  return { ok: true, texto: `Eventos · ok: o agente respondeu ao teste da campainha em ${em}.` }
 }
 // pedidoDoChat:fim
 function cartaoDoChat(r) {
   const e = estadoDoChat(r)
   if (!e) return null
   const abrir = el('button', { class: 'act', onclick: () => vvpost.relay.open().catch((x) => aviso(textoDoErro(x))) }, 'Abrir o MCP')
-  if (e.tipo === 'linha') return el('div', { class: 'row', style: 'margin:0 0 10px' }, el('span', { class: e.erro ? 'warn' : 'muted' }, e.texto), abrir)
+  if (e.tipo === 'linha') {
+    const linha = el('div', { class: 'row', style: 'margin:0 0 10px' }, el('span', { class: e.erro ? 'warn' : 'muted' }, e.texto), abrir)
+    return e.eventos ? el('div', {}, linha, el('div', { class: e.eventos.ok ? 'muted' : 'warn', style: 'margin:-6px 0 10px' }, e.eventos.texto)) : linha
+  }
   const responder = async (aprovar) => {
     try {
       const novo = await (aprovar ? vvpost.relay.approve(e.codigo) : vvpost.relay.deny(e.codigo))

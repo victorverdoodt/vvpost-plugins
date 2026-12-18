@@ -1874,7 +1874,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.42.0')
+  assert.equal(m.version, '0.43.0')
   // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
   assert.ok(m.contributes.commands.items.length <= 40)
 })
@@ -1901,6 +1901,23 @@ test('relay: estado_da_esteira diz o próximo passo (nada, pegar o que espera, r
   await rodar('estado-da-esteira', duas)
   assert.equal(duas.pedidos.length, 2)
   assert.ok(duas.pedidos.every((p) => p.timeoutMs === 45000))
+})
+
+test('relay: a vigia do VVPost lê só /api/relay/vigia (não conta como uso) e um VVBuilder sem a rota diz que não tem', async () => {
+  const espera = relayCtx({ 'GET /api/relay/vigia': { esperando: true, tarefa_id: 't-9' } }, { vigia: true, espera: 99, campainha: true })
+  const r = await rodar('estado-da-esteira', espera)
+  assert.deepEqual([r.esperando, r.tarefa_id, r.suportada], [true, 't-9', true])
+  assert.equal(espera.pedidos.length, 1)
+  assert.equal(espera.pedidos[0].url, '/api/relay/vigia?espera=30&campainha=1')
+  const nada = relayCtx({ 'GET /api/relay/vigia': { esperando: false } }, { vigia: true })
+  const r2 = await rodar('estado-da-esteira', nada)
+  assert.deepEqual([r2.esperando, r2.tarefa_id, r2.suportada], [false, undefined, true])
+  assert.equal(nada.pedidos[0].url, '/api/relay/vigia?espera=25')
+  // Sem a rota: nenhuma outra leitura (proxima e estado contariam como uso e deixariam o relay ativo).
+  const velho = relayCtx({ 'GET /api/relay/estado': { esperando: 1 }, 'GET /api/relay/proxima': { tarefa_id: 'x' } }, { vigia: true })
+  const r3 = await rodar('estado-da-esteira', velho)
+  assert.deepEqual([r3.esperando, r3.suportada], [false, false])
+  assert.deepEqual(velho.pedidos.map((p) => p.url), ['/api/relay/vigia?espera=25'])
 })
 
 test('relay: modo_relay grava o modo; outro valor falha antes de chegar ao orquestrador', async () => {
@@ -2617,6 +2634,16 @@ test('início: o pedido de acesso do chat (vvpost.relay), com o código, e a lin
   assert.match(linha.texto, /Cloudflare/)
   assert.match(linha.texto, /30 min/)
   assert.equal(estadoDoChat({ status: 'error', pairing: null }).erro, true)
+  // A linha Eventos: só com o VVPost que manda a campainha.
+  assert.equal(linha.eventos, null)
+  const sem = estadoDoChat({ status: 'ready', pairing: null, unlockedForS: 0, bell: { on: false, eventsOkAt: null } })
+  assert.match(sem.eventos.texto, /^Eventos: sem campainha/)
+  assert.equal(sem.eventos.ok, false)
+  assert.match(estadoDoChat({ status: 'ready', pairing: null, unlockedForS: 0, bell: { on: true, eventsOkAt: null } }).eventos.texto, /sem teste respondido/)
+  const ok = estadoDoChat({ status: 'ready', pairing: null, unlockedForS: 0, bell: { on: true, eventsOkAt: '2026-12-18T10:00:00.000Z' } })
+  assert.equal(ok.eventos.ok, true)
+  assert.match(ok.eventos.texto, /^Eventos · ok: o agente respondeu ao teste da campainha em /)
+  assert.doesNotMatch(bloco, /hooks\.slack|webhook/i)
   // Só com a ponte e o contexto do VVPost novo; sem ela, o Início fica como era. Nunca o endereço do túnel.
   assert.match(html, /vvpost\.relay && typeof vvpost\.relay\.status === 'function' && \(vvpost\.context\(\) \|\| \{\}\)\.relay/)
   assert.match(html, /vvpost\.relay\.approve\(e\.codigo\)/)
