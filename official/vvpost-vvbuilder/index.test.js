@@ -480,27 +480,68 @@ test('assumir: a resposta e a conversa dizem execução, e sem a linha do orques
 test('chat.threads: o preparo vem do /api/state, com o que fazer em cada passo que falta', async () => {
   const pronto = { workers: [{ online: true }], agents: [{ id: 'claude-code', installed: true, configured: true }] }
   const r = await plugin.pages.console.call(ctx({ ...fila, '/api/state': pronto, '/api/conversas': [] }, 'chat.threads'))
-  assert.deepEqual(r.setup.map((s) => [s.id, s.done]), [['orquestrador', true], ['worker', true], ['agente', true]])
+  assert.deepEqual(r.setup.map((s) => [s.id, s.done]), [['vvbuilder', true], ['agente', true]])
   assert.ok(r.threads.length > 0)
   const falta = await plugin.pages.console.call(ctx({ ...fila, '/api/state': { workers: [{ online: false }], agents: [{ id: 'auto', installed: true, configured: true }, { id: 'codex', installed: true, configured: false }] } }, 'chat.threads'))
   const de = (id) => falta.setup.find((s) => s.id === id)
-  assert.equal(de('worker').done, false)
-  assert.deepEqual(de('worker').action, { label: 'Ver o ao vivo', route: 'aovivo' })
+  assert.equal(de('vvbuilder').done, false)
+  assert.deepEqual(de('vvbuilder').action, { label: 'Abrir a Instalação', route: 'instalacao' })
   assert.equal(de('agente').done, false)
-  assert.deepEqual(de('agente').action, { label: 'Agentes e login', doc: 'agentes' })
+  assert.match(de('agente').detail, /pelo chat \(relay\) ou com uma CLI/)
+  assert.deepEqual(de('agente').action, { label: 'Escolher os agentes', route: 'instalacao' })
 })
 
 test('chat.threads: orquestrador fora vira só o preparo; erro HTTP de quem respondeu segue com as conversas', async () => {
   const fora = { method: 'chat.threads', http: { async send() { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'NETWORK' }) } } }
   const r = await plugin.pages.console.call(fora)
   assert.deepEqual(r.threads, [])
-  assert.equal(r.setup[0].id, 'orquestrador')
+  assert.equal(r.setup[0].id, 'vvbuilder')
   assert.equal(r.setup[0].done, false)
   assert.match(r.setup[0].detail, /ECONNREFUSED/)
-  assert.deepEqual(r.setup[0].action, { label: 'Instalar ou ligar', route: 'instalacao' })
+  assert.deepEqual(r.setup[0].action, { label: 'Abrir a Instalação', route: 'instalacao' })
   const semState = await plugin.pages.console.call(ctx({ ...fila }, 'chat.threads'))
   assert.equal(semState.setup, undefined)
   assert.ok(semState.threads.length > 0)
+})
+
+test('preparo: o Início da página lê a mesma lista do balão, sempre com o passo do Git do projeto escolhido', async () => {
+  const pronto = { workers: [{ online: true }], agents: [{ id: 'acp-relay', installed: true }] }
+  const projects = { open: 'web', shared: { state: {} }, projects: [{ id: 'web', name: 'Web', mode: 'proprio', state: { repo: true, name: 'web', head: 'abc', branch: 'main' } }, { id: 'api', name: 'API', mode: 'proprio', state: {} }] }
+  const r = await plugin.pages.console.call(ctx({ '/api/state': pronto }, 'preparo', { projects }))
+  assert.deepEqual(r.passos.map((p) => [p.id, p.done]), [['vvbuilder', true], ['agente', true], ['repositorio', true]])
+  assert.equal(r.estado.workers.length, 1)
+  // O projeto escolhido sem Git: o passo falta, com o botão que leva ao Git.
+  const semGit = await plugin.pages.console.call(ctx({ '/api/state': pronto }, 'preparo', { projects, projeto: 'api' }))
+  const git = semGit.passos.find((p) => p.id === 'repositorio')
+  assert.equal(git.done, false)
+  assert.equal(git.label, 'Projeto API num repositório Git')
+  // Com o VVBuilder fora do ar, os passos dizem isso em vez de subir o erro (a página mostra o Subir).
+  const fora = await plugin.pages.console.call({ method: 'preparo', params: { projects }, http: { async send() { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'NETWORK' }) } } })
+  assert.equal(fora.estado, null)
+  assert.deepEqual(fora.passos.map((p) => [p.id, p.done]), [['vvbuilder', false], ['agente', false], ['repositorio', true]])
+})
+
+test('console: quatro seções no topo, com as telas de cada uma; as rotas do Explorador continuam valendo', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('// navegacao:início'), html.indexOf('// navegacao:fim'))
+  const nav = new Function(`${trecho}; return { SECOES, grupoDe, telasDo, primeiraDo }`)()
+  assert.deepEqual(Object.keys(nav.SECOES), ['inicio', 'execucoes', 'configurar', 'uso'])
+  // Toda tela da página está numa seção (as rotas do Explorador abrem por elas).
+  const telas = html.slice(html.indexOf('const TELAS = {'), html.indexOf('}', html.indexOf('const TELAS = {')))
+  for (const t of ['execucoes', 'aovivo', 'projetos', 'uso', 'achados', 'instalacao', 'etapas', 'inicio', 'esteira', 'contas']) {
+    assert.ok(telas.includes(t), t)
+    assert.notEqual(nav.grupoDe(t) === 'inicio' && t !== 'inicio', true, t + ' cai numa seção')
+  }
+  assert.equal(nav.grupoDe('instalacao'), 'configurar')
+  assert.equal(nav.grupoDe('aovivo'), 'execucoes')
+  // Sem contêineres pelo VVPost, a Configurar abre nas contas e não mostra a Instalação.
+  assert.equal(nav.primeiraDo('configurar', true), 'instalacao')
+  assert.equal(nav.primeiraDo('configurar', false), 'contas')
+  assert.ok(!nav.telasDo('configurar', false).some(([t]) => t === 'instalacao'))
+  // Os botões do topo são as seções, e não as dez telas de antes.
+  const topo = html.slice(html.indexOf('<header>'), html.indexOf('</header>'))
+  assert.equal((topo.match(/data-grupo=/g) || []).length, 4)
+  assert.doesNotMatch(topo, /data-tab=/)
 })
 
 test('tom: rodando tem o próprio (running), diferente do entregue', async () => {
@@ -638,7 +679,7 @@ test('console: a aba Etapas monta roteador.etapas e recusa o que não é cli:mod
   const fs = require('node:fs')
   const path = require('node:path')
   const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
-  assert.match(html, /data-tab="etapas"/)
+  assert.match(html, /\['etapas', 'Etapas e avisos'\]/)
   const trecho = html.slice(html.indexOf('const CANDIDATO ='), html.indexOf('async function etapasTela'))
   const etapasDoFormulario = new Function(`${trecho}; return etapasDoFormulario`)()
   assert.deepEqual(etapasDoFormulario([
@@ -696,9 +737,9 @@ test('chat.threads: workspace fora do Git e balão vazio ganha o passo que expli
   assert.equal(r.create, undefined)
   const passo = r.setup.find((s) => s.id === 'repositorio')
   assert.equal(passo.done, false)
-  // Pelo relay nada falta, e para o balão o passo leva ao Preparo, onde iniciar o Git é um clique (sem terminal).
+  // Pelo relay nada falta, e para o balão o passo leva ao Início, onde iniciar o Git é um clique (sem terminal).
   assert.match(passo.detail, /Pelo chat \(relay\) não precisa/)
-  assert.deepEqual(passo.action, { label: 'Iniciar o Git no Preparo', route: 'inicio' })
+  assert.deepEqual(passo.action, { label: 'Iniciar o Git', route: 'inicio' })
   // Com repositório, a caixa de pedido volta e o passo some.
   const comRepo = await plugin.pages.console.call(ctx(vazio, 'chat.threads', { repo: { name: 'loja', head: 'abc' } }))
   assert.ok(comRepo.create)
@@ -1219,7 +1260,7 @@ test('simular: a correção vira a chave fix-N e o texto diz a escolha e cada re
 
 test('console: a aba Contas e regras monta as regras e as cotas e recusa o que falta', () => {
   const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
-  assert.match(html, /data-tab="contas"/)
+  assert.match(html, /\['contas', 'Agentes e contas'\]/)
   const trecho = html.slice(html.indexOf('const QUANDO_CAMPOS ='), html.indexOf('/** Uma barra de uso'))
   const { regrasDoFormulario, cotasDoFormulario } = new Function(`${trecho}; return { regrasDoFormulario, cotasDoFormulario }`)()
   assert.deepEqual(regrasDoFormulario([
@@ -1833,7 +1874,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.41.0')
+  assert.equal(m.version, '0.42.0')
   // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
   assert.ok(m.contributes.commands.items.length <= 40)
 })
@@ -2308,6 +2349,75 @@ test('iniciar_projeto: com a central ligada, a caixa manda os commits do projeto
   assert.match(o.jobs[0].issue, /\n- contexto\/a\.md\n/)
 })
 
+test('instalação: um Salvar só para os agentes, que manda ao VVPost só o que mudou', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const trecho = html.slice(html.indexOf('// agentes:início'), html.indexOf('// agentes:fim'))
+  const mudancasDosAgentes = new Function(`${trecho}; return mudancasDosAgentes`)()
+  // Marcou o login do Claude Code: só o login muda.
+  assert.deepEqual(mudancasDosAgentes({ kits: ['cli-claude-code'], kitsAntes: ['cli-claude-code'], logins: ['claude-code'], loginsAntes: [] }), { kits: null, logins: ['claude-code'] })
+  // Ligou o relay: só os kits mudam (a ordem não conta).
+  assert.deepEqual(mudancasDosAgentes({ kits: ['cli-relay', 'cli-codex'], kitsAntes: ['cli-codex'], logins: [], loginsAntes: [] }), { kits: ['cli-relay', 'cli-codex'], logins: null })
+  assert.deepEqual(mudancasDosAgentes({ kits: ['b', 'a'], kitsAntes: ['a', 'b'], logins: ['x'], loginsAntes: ['x'] }), { kits: null, logins: null })
+  // VVPost sem a API de kits ou sem o login: o que não existe não muda.
+  assert.deepEqual(mudancasDosAgentes({ kits: null, kitsAntes: null, logins: ['codex'], loginsAntes: [] }), { kits: null, logins: ['codex'] })
+})
+
+test('instalação: o estado em cima com o botão do que fazer; Apagar tudo só em Mais opções, longe do Subir', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const tela = html.slice(html.indexOf('async function instalacao(main)'), html.indexOf('const TELAS = {'))
+  const mais = tela.indexOf("'Mais opções'")
+  assert.ok(mais > 0)
+  assert.ok(tela.indexOf('Apagar tudo e começar do zero') > tela.indexOf('// 4. O resto, recolhido'), 'o Apagar tudo fica no bloco recolhido')
+  assert.ok(tela.indexOf("acao('Subir', ") < tela.indexOf('// 4. O resto, recolhido'))
+  // Sem o cartão "Próximo passo" no fim: o Início diz o que falta.
+  assert.doesNotMatch(tela, /'Próximo passo'/)
+  // O Início sobe o VVBuilder com um clique e leva à Instalação para acompanhar.
+  const inicio = html.slice(html.indexOf('async function inicio('), html.indexOf('function botoesDoGit('))
+  assert.match(inicio, /await vvpost\.containers\.up\(\); mostrar\('instalacao'\)/)
+  assert.match(inicio, /vvpost\.call\('preparo'/)
+})
+
+test('execução: a página pede as etapas ao plugin, a mesma barra do balão', async () => {
+  const tasks = [{ key: 'plan', created_at: '2026-12-18T01:00:00Z' }, { key: 'code-1', claimed_at: '2026-12-18T01:05:00Z' }]
+  const r = await plugin.pages.console.call(ctx({}, 'etapas', { job: { id: 3, status: 'running', current_step: 'code-1' }, tasks }))
+  assert.deepEqual(r.map((e) => e.state), ['done', 'current', 'todo', 'todo', 'todo'])
+  assert.equal(r[1].label, 'Coder')
+  assert.equal(r[1].since, '2026-12-18T01:05:00Z')
+  // Sem job ou sem tarefas: lista vazia, a página fica sem barra.
+  assert.deepEqual(await plugin.pages.console.call(ctx({}, 'etapas', {})), [])
+  assert.deepEqual(await plugin.pages.console.call(ctx({}, 'etapas', { job: { id: 3, status: 'queued' }, tasks: [] })), [])
+})
+
+test('execução: nomes dos passos e o que fazer agora', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const bloco = (nome) => html.slice(html.indexOf(`// ${nome}:início`), html.indexOf(`// ${nome}:fim`))
+  const { nomeDoPasso } = new Function(`${bloco('nomeDoPasso')}; return { nomeDoPasso }`)()
+  assert.equal(nomeDoPasso('code-1'), 'Coder 1')
+  assert.equal(nomeDoPasso('gates'), 'Gates')
+  assert.equal(nomeDoPasso('critique-1-r2'), 'Revisor 1')
+  assert.equal(nomeDoPasso('deliver'), 'Entrega')
+  assert.equal(nomeDoPasso('passo-estranho'), 'passo-estranho')
+  assert.equal(nomeDoPasso(null), '')
+  const { agoraDaExecucao } = new Function(`${bloco('agoraDaExecucao')}; return { agoraDaExecucao }`)()
+  const falhou = agoraDaExecucao({ status: 'gates_failed' }, [{ key: 'gates-1', error: 'teste de login falhou' }], 'Gates')
+  assert.equal(falhou.tipo, 'parou')
+  assert.equal(falhou.titulo, 'Os gates falharam em Gates.')
+  assert.equal(falhou.texto, 'teste de login falhou')
+  assert.equal(falhou.tentar, true)
+  assert.equal(agoraDaExecucao({ status: 'running' }, [], 'Coder').titulo, 'Rodando em Coder: nada para você agora.')
+  assert.equal(agoraDaExecucao({ status: 'rejected' }, []).tentar, undefined)
+  assert.equal(agoraDaExecucao({ status: 'delivered' }, []), null)
+  // O detalhe da execução: barra de etapas em cima, Pedido, Passos e Eventos recolhidos, Tentar de novo só no cartão.
+  const exec = html.slice(html.indexOf('async function execucao('), html.indexOf('// receberJob:início'))
+  assert.match(exec, /vvpost\.call\('etapas'/)
+  assert.match(exec, /barraDeEtapas\(etapasDoJob\)/)
+  assert.match(exec, /recolhido\(id \+ ':pedido'/)
+  assert.match(exec, /recolhido\(id \+ ':passos'/)
+  assert.equal((exec.match(/'Tentar de novo'/g) || []).length, 1)
+})
+
 test('regressão (job #7): o resultado entregue em JSON aparece legível no balão, não como JSON cru', async () => {
   const guia = { paradas: [{ titulo: 'Modelo do medalhão', resumo: 'O .blend e os renders saíram.', atencao: { tipo: 'risco', nota: 'o retrato foi refeito' },
     trechos: [{ arquivo: 'cena/medalhao.py', inicio: 10, fim: 42, legenda: 'a malha', codigo: 'import bpy' }], arquivos: [{ arquivo: 'renders/frente.png', nota: 'frente' }] }] }
@@ -2489,4 +2599,26 @@ test('esteira: regras, propor (só simula) e aplicar só pelo clique da pessoa n
   assert.equal(recusada.estado, 'recusada')
   assert.equal(recusada.nota, 'sem o relay no fix')
   await assert.rejects(plugin.commands['montar-esteira'].run(o.ctx({ args: { proposta: 'p9' } })), /não existe/)
+})
+
+test('início: o pedido de acesso do chat (vvpost.relay), com o código, e a linha do túnel ligado', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const bloco = html.slice(html.indexOf('// pedidoDoChat:início'), html.indexOf('// pedidoDoChat:fim'))
+  const { estadoDoChat } = new Function(`${bloco}; return { estadoDoChat }`)()
+  assert.equal(estadoDoChat(null), null)
+  assert.equal(estadoDoChat({ status: 'off', pairing: null }), null)
+  const pedido = estadoDoChat({ status: 'ready', tunnel: 'devtunnel', pairing: { code: 'K7Q2', expiresInS: 290 }, unlockedForS: 0 })
+  assert.equal(pedido.tipo, 'pedido')
+  assert.equal(pedido.codigo, 'K7Q2')
+  assert.match(pedido.texto, /K7Q2/)
+  assert.match(pedido.texto, /5 min/)
+  const linha = estadoDoChat({ status: 'ready', tunnel: 'cloudflare', pairing: null, unlockedForS: 1800 })
+  assert.equal(linha.tipo, 'linha')
+  assert.match(linha.texto, /Cloudflare/)
+  assert.match(linha.texto, /30 min/)
+  assert.equal(estadoDoChat({ status: 'error', pairing: null }).erro, true)
+  // Só com a ponte e o contexto do VVPost novo; sem ela, o Início fica como era. Nunca o endereço do túnel.
+  assert.match(html, /vvpost\.relay && typeof vvpost\.relay\.status === 'function' && \(vvpost\.context\(\) \|\| \{\}\)\.relay/)
+  assert.match(html, /vvpost\.relay\.approve\(e\.codigo\)/)
+  assert.doesNotMatch(html, /relay[^\n]*\.url\b/)
 })

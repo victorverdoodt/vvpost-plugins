@@ -7,18 +7,18 @@ ambiente escolhido no topo da tela.
 
 ## Instalação (Docker ou Rancher Desktop)
 
-Logo depois de instalar o plugin, a aba **Instalação** da página do VVBuilder sobe o orquestrador, o worker e o banco
+Logo depois de instalar o plugin, a tela **Instalação** (em **Configurar**) da página do VVBuilder sobe o orquestrador, o worker e o banco
 nesta máquina, sem clonar o vvbuilder-community nem editar `.env` (precisa do VVPost 0.5.9 ou mais novo). A página abre
 nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrador não responde.
 
 - **As CLIs de agente são plugins** (VVPost 0.5.22-beta ou mais novo, VVBuilder 0.22.0): a imagem do worker vem sem
   CLI. Instale em Extensões e Plugins a de cada CLI que você usa: **Claude Code para o VVBuilder**
   (`vvpost-vvbuilder-claude-code`), **Codex** (`-codex`), **Gemini CLI** (`-gemini`), **OpenCode** (`-opencode`) e
-  **GitHub Copilot CLI** (`-copilot`). Cada uma traz o kit dela (`contributes.kits`): aparece já marcada em **CLIs de
-  agente**, na Instalação, e entra no worker na próxima subida; as formas de entrar dela ficam em Contas e regras. Uma
+  **GitHub Copilot CLI** (`-copilot`). Cada uma traz o kit dela (`contributes.kits`): aparece já marcada em **Agentes**,
+  na Instalação, e entra no worker na próxima subida; as formas de entrar dela ficam em Agentes e contas. Uma
   CLI de terceiro é um plugin igual, com o `kit.json` dela.
 - **O relay** (`acp-relay`, kit `cli-relay`, sem chave nem login; o kit vem neste plugin, em `kits/cli-relay`, e aparece
-  em **CLIs de agente** como as outras): um chat com MCP personalizado (ChatGPT, Claude ou
+  em **Agentes** como as outras): um chat com MCP personalizado (ChatGPT, Claude ou
   outro cliente MCP) conduz os passos da esteira pelo MCP do próprio VVPost, publicado por um túnel. O túnel e o
   pareamento ficam na tela do MCP do VVPost (**Ativar túnel**, ou o VVPost aberto com `--relay`; VVPost 0.5.42-beta ou
   mais novo), não nesta página: veja [Relay no MCP do VVPost](#relay-no-mcp-do-vvpost) e o roteiro do zero em
@@ -29,18 +29,18 @@ nela sozinha quando o workspace não tem o conector `vvbuilder` ou o orquestrado
   empresas) e o Docker Desktop para instalar.
 - **Subir** baixa as imagens da versão que o plugin fixa (as três estão na aba, e nas permissões antes de instalar),
   gera as senhas uma vez, escolhe outra porta se a 8090 estiver ocupada (só em `127.0.0.1`) e mostra o progresso.
-  **Parar** e **Remover** mantêm os dados. **Apagar tudo e começar do zero** (pede um segundo clique) apaga as
+  **Parar** e **Remover** mantêm os dados. **Apagar tudo e começar do zero** (em **Mais opções**, pede um segundo clique) apaga as
   execuções, os repositórios cadastrados, os projetos, o banco e o `.env`; depois é só **Subir** e escolher as CLIs.
 - Quando o **Subir** termina com os serviços no ar, o conector `vvbuilder` do workspace aberto liga sozinho nesta máquina
-  (desde a 0.41.0). **Ligar o conector nesta máquina** fica para um workspace aberto depois; **Usar este endereço** liga
-  a um VVBuilder que já roda em outro lugar.
-- **Agentes com o login desta máquina** (VVPost 0.5.10-beta ou mais novo) lista o Claude Code, o Codex, o Gemini, o
-  Copilot e o OpenCode, com o que já tem login na sua pasta de usuário. Marque os que o VVBuilder deve usar e **Salvar
-  e subir de novo**: a pasta de login vai montada no sandbox e o VVBuilder usa a sua assinatura sem chave de API. A
+  (desde a 0.41.0). **Ligar** fica para um workspace aberto depois, num cartão que só aparece com o VVBuilder no ar;
+  **Usar este endereço** (em **Mais opções**) liga a um VVBuilder que já roda em outro lugar.
+- **Agentes** (desde a 0.42.0, um cartão só): o relay e cada CLI instalada numa linha, e embaixo de cada CLI **Usar o
+  login desta máquina** (VVPost 0.5.10-beta ou mais novo), com o que já tem login na sua pasta de usuário. Marque e
+  **Salvar** (ou **Salvar e subir de novo**, com o VVBuilder no ar), um botão para as duas listas: a pasta de login vai montada no sandbox e o VVBuilder usa a sua assinatura sem chave de API. A
   página nunca vê o caminho da sua pasta; sem login, a linha mostra o comando para entrar uma vez no terminal.
 - **Kits do worker** (VVPost 0.5.19-beta ou mais novo; o plugin pede esse VVPost desde a 0.22.0): o ferramental de um
   tipo de trabalho que a imagem do worker não traz (o kit de PS1, o de vídeo), montado por cima dela nesta máquina, como
-  plugins. **Escolher a pasta dos kits…** abre o diálogo do VVPost (uma pasta com `kits/<id>/kit.json` e `Dockerfile`,
+  plugins, em **Outras ferramentas do worker**, no cartão Agentes. **Escolher a pasta dos kits…** abre o diálogo do VVPost (uma pasta com `kits/<id>/kit.json` e `Dockerfile`,
   como a `kits/` do VVBuilder); marque os kits e **Salvar e subir de novo**. O VVPost pede a confirmação, constrói a
   imagem com os kits antes de subir (a primeira do kit de PS1 compila o emulador e demora; depois só o que mudou é
   refeito) e sobe o worker e os sandboxes com ela. Desmarcar tudo volta à imagem como veio. Pelo terminal:
@@ -276,7 +276,7 @@ A seção **VVBuilder**, relida a cada 30 s. Com a pilha parada ou reiniciando, 
   (`git` no `vvpost.project.json`) tem o nó dele, e os que usam o Git da raiz ficam no nó da raiz. O projeto aberto no
   VVPost e os repositórios que o VVBuilder já conhece se ligam e mandam os commits sozinhos (um envio por leitura); os
   outros ficam **ainda não ligado** até o primeiro pedido nele, para o VVBuilder não receber o histórico de um projeto
-  em que ninguém pediu nada. Clicar num nó abre o Preparo com aquele projeto escolhido;
+  em que ninguém pediu nada. Clicar num nó abre o Início com aquele projeto escolhido;
 - **Esperam você**, **Rodando** e **Terminadas**, com o estado escrito à direita de cada execução (aprovar, rodando,
   entregue, falhou...), e não só na cor da bolinha. Numa execução entregue, **Trazer para o projeto** traz
   `vvbuilder/job-<id>` e, no mesmo clique, a junta na branch atual com merge de verdade (desde a 0.41.0, com o VVPost
@@ -315,10 +315,27 @@ esteira aprendeu) e o **Índice do código**, só leitura, com o workspace abert
 
 ## Console
 
-O módulo **VVBuilder** (em Integrações) abre no **Início**: o preparo em passos (VVBuilder no ar, o Git do workspace,
-o repositório ligado ao VVBuilder e o ambiente dos cenários), cada um com o estado e o botão que resolve, e a caixa
-**Pedir ao VVBuilder** (repositório, execução ou projeto, teto de custo e aprovação), com os projetos e as últimas
-execuções do repositório embaixo.
+O módulo **VVBuilder** (em Integrações) tem quatro seções no topo: **Início**, **Execuções** (com Projetos e Ao vivo),
+**Configurar** (Instalação, Agentes e contas, Etapas e avisos, Esteira) e **Uso** (Uso e custo, Achados); as telas de
+cada seção ficam numa linha embaixo.
+
+O **Início** abre com "Faltam N passos": a mesma lista do balão (VVBuilder no ar, agentes prontos e o projeto num
+repositório Git), e só o passo da vez tem o botão em destaque (**Subir o VVBuilder** sobe dali mesmo). Embaixo, a
+caixa **Pedir ao VVBuilder** (onde, o pedido, execução ou projeto, teto de custo e aprovação), com o estado do Git do
+projeto escolhido em uma linha, e depois **Esperam você**, **Rodando**, os projetos e as últimas execuções do
+repositório.
+
+Com o VVPost 0.5.48-beta ou mais novo, quando um chat pede acesso ao MCP pelo túnel, o Início mostra em cima **Um chat
+pede acesso**, com o código que o chat também mostra e os botões **Aprovar** (o VVPost pede a confirmação com o
+código), **Recusar** e **Abrir o MCP**. Com o túnel ligado e nenhum pedido, fica uma linha só dizendo isso. O túnel em
+si, o endereço e o token continuam só na tela do MCP do VVPost; num VVPost mais antigo, o Início fica como era e o
+código aparece no balão.
+
+O detalhe de uma execução mostra em cima a barra das etapas (Planner, Coder, Gates, Revisor, Entrega), a mesma do
+balão, com a atual em destaque e há quanto tempo ela roda, e embaixo o que fazer agora: aprovar, responder, trazer a
+branch, **Tentar de novo** numa que falhou, ou a frase dizendo que nada espera você. O Pedido, os Passos (com o nome do
+papel: "Coder 1", "Gates 2") e os Eventos ficam recolhidos, e continuam abertos quando a tela se atualiza. O **Ao vivo**
+mostra o que espera você e o que roda, com o passo pelo nome, e os workers num cartão recolhido.
 
 - **Projeto de destino**: a lista dos projetos do workspace, cada um com o Git dele (o da raiz, um próprio ou um do
   conector), o aberto no VVPost primeiro. A execução e o projeto do VVBuilder trabalham no Git do projeto escolhido e a
@@ -335,7 +352,7 @@ execuções do repositório embaixo.
   **Trazer para o projeto** (precisa do vvbuilder-community 0.17.0 ou mais novo).
 - **Ambiente dos cenários**: os gates do VVBuilder rodam os cenários no ambiente do VVPost escolhido no topo da tela
   (**Usar este ambiente**), sem outro cadastro.
-- **Contas e regras** (vvbuilder-community 0.18.3 ou mais novo): os limites dos planos por fornecedor, com quanto
+- **Agentes e contas** (vvbuilder-community 0.18.3 ou mais novo): os limites dos planos por fornecedor, com quanto
   falta para cada janela voltar; as contas (uma por CLI com login e uma por chave nos workers) com as cotas da esteira
   em barras; as **cotas** (até quanto a esteira usa de cada conta: "60%" deixa o resto da janela para você, ou "30 usd",
   "tokens", "passos" por 5 h, dia, 7 dias ou mês; ao bater, a conta vai para o fim da fila ou fica de fora); e as
@@ -343,7 +360,7 @@ execuções do repositório embaixo.
   `cli:modelo` com peso, `grupo:<nome>` ou `dificuldade`; como: em ordem, folga de cota, peso, rodízio ou o mais barato;
   evitar a CLI ou a conta do Coder; nunca), com ↑ ↓ para a ordem, os grupos e **Simular**, que mostra a regra e o
   modelo escolhidos com a lista da tela antes de salvar.
-- **Contas** (vvbuilder-community 0.21.0 ou mais novo): a aba Contas e regras se divide em **Contas**, **Cotas**,
+- **Contas** (vvbuilder-community 0.21.0 ou mais novo): a tela Agentes e contas se divide em **Contas**, **Cotas**,
   **Regras** e **Chaves (avançado)**. Em Contas, um resumo por CLI (quantas contas prontas, quantas faltam configurar e
   quantas bateram a cota) e um cartão por conta, agrupado pela CLI: a forma de entrar, a cobrança, as janelas do plano e
   as cotas da esteira em barras, a cota nova ali mesmo, e o que falta (o comando de entrar na máquina, com Copiar, ou o
@@ -351,17 +368,17 @@ execuções do repositório embaixo.
   entrar que ela aceita (as que o manifesto da CLI declara: assinatura, token longo, chave de API, gateway, Bedrock,
   Vertex, Foundry, BYOK, provedores do OpenCode...), o nome, a máquina e a pasta de login, os campos da forma, os
   segredos do cofre e uma cota inicial. As formas vêm dos workers: uma CLI nova trazida por kit aparece sozinha.
-- **Chaves de IA** (na aba Contas e regras; vvbuilder-community 0.19.0 e VVPost 0.5.16-beta ou mais novos): as chaves
+- **Chaves de IA** (na tela Agentes e contas; vvbuilder-community 0.19.0 e VVPost 0.5.16-beta ou mais novos): as chaves
   coladas no cofre do VVBuilder, com o escopo, os workers que têm e **Tirar**; e o formulário que cola uma chave do
   **cofre do VVPost**: a variável (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`...), o **escopo** (sem escopo, a do operador;
   uma conta, para a rota daquela conta; ou um cliente, para os jobs dele) e o segredo do ambiente escolhido. O VVPost
   pede a sua confirmação, com a impressão da chave de cada worker, e cifra o valor para cada um (X25519 e ML-KEM-768,
   o mesmo envelope do painel): nem a página nem o orquestrador veem a chave. Com um cliente, **Só com esta chave** liga o
   `so_chave_propria` dele (os passos do cliente não usam a chave do operador).
-- **Conversas em paralelo** (na aba Etapas; vvbuilder-community 0.26.0 ou mais novo): quantos turnos de conversa com o
+- **Conversas em paralelo** (na tela Etapas e avisos; vvbuilder-community 0.26.0 ou mais novo): quantos turnos de conversa com o
   agente respondem ao mesmo tempo, somando as máquinas (de 1 a 20, padrão 3). Vale no próximo turno, sem reiniciar o
   worker; as vagas extras de cada máquina ainda esperam folga de CPU e memória.
-- **Aviso quando a execução espera você** (na aba Etapas; vvbuilder-community 0.20.0 ou mais novo): um webhook seu é
+- **Aviso quando a execução espera você** (na tela Etapas e avisos; vvbuilder-community 0.20.0 ou mais novo): um webhook seu é
   chamado na pergunta do Planner, na revisão, no ok de produção e no job parado que precisa de você, com o link para a
   execução. Os modelos Discord ou Slack, ntfy (aviso no celular), Telegram e Outro preenchem a url e o corpo; o corpo usa
   `{{titulo}}`, `{{texto}}`, `{{link}}`, `{{job}}` e `{{tipo}}`. A url e os cabeçalhos ficam cifrados no orquestrador (a
@@ -399,4 +416,4 @@ entrega terminada fica guardado por 5 min e o cadastro do repositório por 10 mi
 esquece o que estava guardado, para a tela seguinte já mostrar o estado novo. As permissões
 do plugin mostram o que ele usa: Git (ler e criar branches `vvbuilder/*`), achados, chat, documentos, menu, status e Histórico.
 
-Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer para o projeto e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`; as ferramentas de plugin no relay, da 0.40.0, precisam do VVBuilder v0.44.0).
+Precisa do VVPost 0.5.42-beta ou mais novo (desde a 0.38.0: as ferramentas do relay no MCP e a origem do job em Trazer para o projeto e Revisar no painel Git; o gate do relay e o `iniciar_projeto` são do VVPost 0.5.44-beta) e do VVBuilder community com a fila do relay e a origem do job (desde a 0.39.0: o token da etapa, o papel, `GET /api/relay/etapa` e `relay_modo`; as ferramentas de plugin no relay, da 0.40.0, precisam do VVBuilder v0.44.0; a 0.42.0 sobe as imagens para a v0.45.0).
