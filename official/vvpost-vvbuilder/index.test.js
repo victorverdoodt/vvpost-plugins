@@ -1778,6 +1778,33 @@ test('relay: o preparo conta o relay instalado como agente pronto, mesmo sem con
   assert.equal(semRelay.setup.find((s) => s.id === 'agente').done, false)
 })
 
+test('relay: com o MCP do VVPost desligado e só o relay pronto, o passo dos agentes falta, com o botão de ligar o túnel', async () => {
+  const estado = { workers: [{ online: true }], agents: [{ id: 'acp-relay', installed: true, configured: true }] }
+  const parado = await plugin.pages.console.call(ctx({ ...fila, '/api/state': estado, '/api/conversas': [] }, 'chat.threads', { relay: { pronto: false } }))
+  const agente = parado.setup.find((s) => s.id === 'agente')
+  assert.equal(agente.done, false)
+  assert.match(agente.detail, /MCP do VVPost está desligado/)
+  assert.deepEqual(agente.action, { label: 'Ligar o túnel', relay: true })
+  // No ar, ou sem o campo (um VVPost antigo), o relay conta como pronto.
+  for (const params of [{ relay: { pronto: true } }, {}]) {
+    const r = await plugin.pages.console.call(ctx({ ...fila, '/api/state': estado, '/api/conversas': [] }, 'chat.threads', params))
+    assert.equal(r.setup.find((s) => s.id === 'agente').done, true)
+  }
+  // Com uma CLI com login além do relay, o desligado não trava.
+  const comCli = { ...estado, agents: [...estado.agents, { id: 'claude-code', installed: true, configured: true }] }
+  const r = await plugin.pages.console.call(ctx({ ...fila, '/api/state': comCli, '/api/conversas': [] }, 'chat.threads', { relay: { pronto: false } }))
+  assert.equal(r.setup.find((s) => s.id === 'agente').done, true)
+})
+
+test('relay: Executar e Conversar com o MCP do VVPost desligado e só o relay dizem o que falta e não abrem nada', async () => {
+  const estado = { workers: [{ online: true }], agents: [{ id: 'acp-relay', installed: true, configured: true }] }
+  for (const action of ['executar', 'conversar']) {
+    const c = ctx({ '/api/state': estado }, 'chat.create', { text: 'cubra o login', action, relay: { pronto: false } })
+    await assert.rejects(plugin.pages.console.call(c), (e) => e.code === 'RELAY_OFF' && /ligue o túnel/.test(e.message))
+    assert.equal(c.pedidos.filter((x) => x.method === 'POST').length, 0)
+  }
+})
+
 test('relay: a execução no relay aparece como VVBuilder (relay), com o log das ações e sem caixa de escrever', async () => {
   const pronto = { workers: [{ online: true }], agents: [{ id: 'acp-relay', installed: true, configured: true }] }
   const job = { id: 12, title: 'GET /pedidos/{id}', status: 'running', repo: 'loja', agent: 'acp-relay', current_step: 'spec' }
@@ -1874,7 +1901,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.44.0')
+  assert.equal(m.version, '0.45.0')
   // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
   assert.ok(m.contributes.commands.items.length <= 40)
 })

@@ -80,7 +80,10 @@ de um erro 404.
 
 - A execução que roda no relay (`acp-relay`) aparece como **VVBuilder (relay)**, sem caixa de
   escrever: só o log das ações que o chat ligado ao MCP do VVPost pediu (ler, rodar, as ferramentas do VVPost), os erros
-  e os controles da execução. O relay instalado conta como agente pronto no preparo, sem chave nem login.
+  e os controles da execução. O relay instalado conta como agente pronto no preparo, sem chave nem login, enquanto o
+  MCP do VVPost está no ar (o servidor, o túnel ou um `vvpost-mcp` em uso; VVPost 0.5.55-beta ou mais novo diz isso ao
+  plugin). Com o MCP desligado e só o relay, o passo **Agentes prontos** falta, com o botão **Ligar o túnel**, e
+  Executar e Conversar dizem o que falta em vez de abrir uma execução que ninguém pega.
 - O cabeçalho da execução (no balão e na Console) mostra o repositório dela e, quando o job gravou a origem, a pasta de
   onde o pedido saiu (o caminho inteiro na dica da Console).
 - Enquanto a integração não está pronta, a aba mostra o que falta no lugar das conversas: o conector `vvbuilder` no

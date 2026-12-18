@@ -1034,8 +1034,22 @@ function resultadoLegivel(texto, cortado) {
 
 const ABRIR_INSTALACAO = { label: 'Abrir a Instalação', route: 'instalacao' }
 
+/** Os agentes prontos do /api/state: uma CLI com login ou o relay instalado (sem o auto e o simulado). */
+const prontosDe = (estado) => ((estado && estado.agents) || []).filter((a) => a.id !== 'auto' && a.id !== 'simulado' && pronta(a))
+/**
+ * O relay só anda com o MCP do VVPost no ar (o servidor, o túnel ou um vvpost-mcp em uso), porque é o chat ligado nele
+ * que pega a tarefa. O VVPost diz em params.relay.pronto; sem o campo (um VVPost antigo), conta como no ar.
+ */
+const relayParado = (relay) => !!(relay && relay.pronto === false)
+/** Sem outro agente pronto além do relay e com o MCP do VVPost desligado: ninguém pega o trabalho. */
+const soRelayParado = (estado, relay) => {
+  const prontos = prontosDe(estado)
+  return relayParado(relay) && prontos.length > 0 && prontos.every((a) => a.id === RELAY)
+}
+const RELAY_PARADO = 'O relay é o único agente pronto e o MCP do VVPost está desligado: ligue o túnel para o seu chat pegar o trabalho, ou escolha uma CLI com login na Instalação.'
+
 /** Os passos do VVBuilder e dos agentes, a partir do /api/state (ou do erro de chegar nele). */
-function preparo(estado, erro) {
+function preparo(estado, erro, relay) {
   if (!estado) {
     return [
       { id: 'vvbuilder', label: 'VVBuilder no ar', done: false, detail: `O VVBuilder não respondeu${erro ? ' (' + String(erro).slice(0, 160) + ')' : ''}. Suba ele na Instalação: é um clique.`, action: ABRIR_INSTALACAO },
@@ -1043,7 +1057,8 @@ function preparo(estado, erro) {
     ]
   }
   const online = (estado.workers || []).filter((w) => w.online).length
-  const prontos = (estado.agents || []).filter((a) => a.id !== 'auto' && a.id !== 'simulado' && pronta(a))
+  const prontos = prontosDe(estado)
+  const parado = soRelayParado(estado, relay)
   return [
     {
       id: 'vvbuilder',
@@ -1054,8 +1069,10 @@ function preparo(estado, erro) {
     {
       id: 'agente',
       label: 'Agentes prontos',
-      done: prontos.length > 0,
-      ...(prontos.length && prontos.every((a) => a.id === RELAY) && { detail: 'Relay: quem conduz é a conversa no chat com MCP.' }),
+      done: prontos.length > 0 && !parado,
+      ...(parado
+        ? { detail: RELAY_PARADO, action: { label: 'Ligar o túnel', relay: true } }
+        : prontos.length && prontos.every((a) => a.id === RELAY) && { detail: 'Relay: quem conduz é a conversa no chat com MCP.' }),
       ...(prontos.length ? {} : { detail: 'Escolha como os agentes trabalham: pelo chat (relay) ou com uma CLI e o login desta máquina.', action: { label: 'Escolher os agentes', route: 'instalacao' } })
     }
   ]
@@ -1099,7 +1116,7 @@ async function chatThreads(ctx) {
   // HTTP ele respondeu, e o preparo fica de fora.
   let setup
   try {
-    setup = preparo(await json(ctx, '/api/state'))
+    setup = preparo(await json(ctx, '/api/state'), undefined, (ctx.params || {}).relay)
   } catch (e) {
     if (!/^HTTP_/.test(String(e && e.code)) || [502, 503, 504].includes(e.status)) return { threads: [], setup: preparo(null, e && e.message) }
   }
@@ -1681,6 +1698,8 @@ async function chatCreate(ctx) {
   const p = ctx.params || {}
   const texto = String(p.text || '').trim()
   if (!texto) throw Object.assign(new Error('Escreva o pedido na caixa.'), { code: 'BAD_PARAMS' })
+  // Só o relay e o MCP do VVPost desligado: a execução ficaria na fila sem ninguém pegar. Diz o que falta antes.
+  if (relayParado(p.relay) && soRelayParado(await json(ctx, '/api/state'), p.relay)) throw Object.assign(new Error(RELAY_PARADO), { code: 'RELAY_OFF' })
   // projeto: o Início pede num projeto do workspace; sem ele, o aberto no VVPost.
   const repo = await repositorio(ctx, destinoDe(ctx.params, p.projeto))
   if (!repo) throw Object.assign(new Error(SEM_GIT), { code: 'NO_REPO' })
