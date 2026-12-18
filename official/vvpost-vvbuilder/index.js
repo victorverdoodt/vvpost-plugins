@@ -454,10 +454,10 @@ function noDoDestino(repo, projetos, opts) {
   const itens = []
   // Num Git sem commit o app não faz o receive do Explorador: a página do VVBuilder traz (vvpost.repo.receive).
   const trazerAcao = repo.trazer && head
-    ? { label: 'Trazer a principal', method: 'trazerPrincipal', params: { nome: repo.nome, ...(repo.destino && repo.destino.projeto !== '/' && { projeto: repo.destino.projeto }) } }
+    ? { label: 'Trazer para o projeto', method: 'trazerPrincipal', params: { nome: repo.nome, ...(repo.destino && repo.destino.projeto !== '/' && { projeto: repo.destino.projeto }) } }
     : null
   if (repo.trazer) {
-    itens.push({ id: 'principal', label: 'Trazer a principal do VVBuilder', detail: `${repo.principal} ${String(repo.estado.head).slice(0, 10)}: o que o VVBuilder juntou; chega como vvbuilder/principal`,
+    itens.push({ id: 'principal', label: 'Entrega nova na principal do VVBuilder', detail: `${repo.principal} ${String(repo.estado.head).slice(0, 10)}: o que o VVBuilder juntou; Trazer para o projeto junta na branch atual`,
       tone: 'warning', badge: 'trazer', ...(trazerAcao ? { action: trazerAcao } : { route: rota }) })
   }
   const doRepo = projetos.filter((p) => p.repo === repo.nome)
@@ -587,7 +587,7 @@ async function reposDoWorkspace(ctx) {
 /**
  * A seção do VVBuilder no Explorador do VVPost (contributes.pages[].explorer), na ordem do trabalho: os Gits do
  * workspace (cada um com o estado no VVBuilder, a principal para trazer e os projetos dele, ou o setup que falta), o que
- * espera você, o que roda, as últimas entregas (com "Trazer a branch" nas que voltam ao VVPost), todos os projetos e a
+ * espera você, o que roda, as últimas entregas (com "Trazer para o projeto" nas que voltam ao VVPost), todos os projetos e a
  * configuração (esteira e gates, etapas e CLIs, uso). As conversas e a esteira também estão no chat do balão.
  */
 async function explorer(ctx) {
@@ -635,7 +635,7 @@ async function explorerDoVVBuilder(ctx) {
       if (!volta) return item
       const destino = destinoDoRepo(ctx.params, j.repo || (d.job && d.job.repo))
       const projeto = destino && destino.projeto !== '/' && destino.git !== 'raiz' ? { projeto: destino.projeto } : {}
-      return { ...item, action: { label: 'Trazer a branch ' + volta.branch, method: 'trazer', params: { job: j.id, branch: volta.branch, ...projeto } } }
+      return { ...item, action: { label: 'Trazer para o projeto', method: 'trazer', params: { job: j.id, branch: volta.branch, ...projeto } } }
     })
   )
   // O que cada execução rodando já mexeu: só as linhas novas do log do passo (o resto fica guardado), no máximo 5.
@@ -689,14 +689,17 @@ function destinosDaPagina(ctx) {
   return destinos({ projects: p.projects, repo: p.repo })
 }
 
-/** "Trazer a principal": o que o VVBuilder juntou chega ao Git do projeto como vvbuilder/principal, sem trocar a branch atual. */
+/**
+ * "Trazer para o projeto" da principal: o que o VVBuilder juntou chega ao Git do projeto como vvbuilder/principal e,
+ * no mesmo clique (merge), entra na branch atual com merge de verdade. Um VVPost antes do 0.5.47-beta só traz a branch.
+ */
 async function trazerPrincipal(ctx) {
   const p = ctx.params || {}
   // O VVPost põe em params.repo o Git do workspace (objeto) por cima do que a ação manda: o nome vem em params.nome.
   const nome = nomeDoRepo({ name: p.nome || (typeof p.repo === 'string' ? p.repo : '') })
   if (!nome) throw Object.assign(new Error('trazerPrincipal: nome é obrigatório'), { code: 'BAD_PARAMS' })
   return {
-    receive: { url: `/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, branch: PRINCIPAL, ...(p.projeto && { project: String(p.projeto) }) },
+    receive: { url: `/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, branch: PRINCIPAL, ...(p.projeto && { project: String(p.projeto) }), merge: true },
     message: `A principal do VVBuilder está em ${PRINCIPAL}. Clique em Juntar na branch atual e o Explorador mostra a entrega.`
   }
 }
@@ -745,7 +748,9 @@ async function comandoDe(ctx, id) {
 }
 
 /**
- * "Trazer a branch" de uma entrega: o app traz a branch do job para o repositório (receive), sem trocar a atual. Com a
+ * "Trazer para o projeto" de uma entrega: o app traz a branch do job para o repositório (receive) e, no mesmo clique
+ * (merge), a junta na branch atual com merge de verdade, também sem ancestral comum: a doc feita na pasta e o código
+ * feito no VVBuilder se encontram, e as mudanças sem commit voltam depois. Um VVPost antes do 0.5.47-beta só traz. Com a
  * origem gravada no job, vai a pasta (path) e o remoto (remote) de onde o pedido saiu: o app traz para lá, mesmo com
  * outro workspace aberto. O job antigo, sem origem, segue pelo projeto do workspace aberto.
  */
@@ -760,7 +765,7 @@ async function trazer(ctx) {
   const em = onde.path ? ` ${pastaCurta(onde.path)}` : p.projeto ? ' do projeto ' + p.projeto : ''
   // completo=1: a branch com todo o histórico, porque o app não tenta de novo e a pasta pode não ter a principal do
   // VVBuilder (o commit inicial ou um item juntado que ela nunca trouxe), que o bundle só do job pede.
-  return { receive: { url: `/api/jobs/${id}/vvpost?completo=1`, branch: String(p.branch), ...projeto, ...onde }, message: `A branch ${p.branch} está no repositório${em}. Troque para ela ou faça o push pelo painel Git.` }
+  return { receive: { url: `/api/jobs/${id}/vvpost?completo=1`, branch: String(p.branch), ...projeto, ...onde, merge: true }, message: `A branch ${p.branch} está no repositório${em}. Clique em Juntar na branch atual, ou troque para ela pelo painel Git.` }
 }
 
 // ---- Revisão no painel Git -----------------------------------------------------------------------------------------
@@ -834,7 +839,7 @@ async function revisaoAcao(ctx) {
   const decisao = (corpo) => send(ctx, 'POST', `/api/jobs/${id}/decision`, { by: 'vvpost', note: comNotas, ...corpo })
   if (p.action === 'aprovar') {
     await decisao({ approved: true })
-    return { message: `#${id} aprovada depois do diff. Quando a entrega terminar, Trazer a branch aparece no chat e no Explorador.` }
+    return { message: `#${id} aprovada depois do diff. Quando a entrega terminar, Trazer para o projeto aparece no chat e no Explorador.` }
   }
   if (p.action === 'pedir-mudanca') {
     if (!texto && !notas.length) throw Object.assign(new Error('Pedir mudança precisa do comentário ou de uma nota no diff.'), { code: 'BAD_PARAMS' })
@@ -1324,7 +1329,7 @@ async function conversaOuExecucao(ctx) {
   }
   if (['queued', 'running', 'paused'].includes(j.status)) actions.push({ id: 'cancelar', label: 'Cancelar', confirm: 'Clique de novo para cancelar' })
   if (['failed', 'error', 'gates_failed', 'cancelled'].includes(j.status)) actions.push({ id: 'tentar', label: 'Tentar de novo' })
-  if (volta) actions.push({ id: 'trazer', label: 'Trazer a branch', primary: true })
+  if (volta) actions.push({ id: 'trazer', label: 'Trazer para o projeto', primary: true })
   const steps = etapas(j, d.tasks)
   const live = await agoraDoJob(ctx, j).catch(() => undefined)
   // No relay, o balão acompanha o que o chat faz (o log do passo) e não tem caixa de escrever: a conversa é no chat.

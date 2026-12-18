@@ -422,8 +422,8 @@ async function execucao(main, id) {
   const volta = j.result && j.result.delivery && j.result.delivery.vvpost
   if (volta && podeRepo()) {
     acoes.push(el('div', { class: 'card agora' }, el('b', {}, `Entregue: a branch ${volta.branch} está pronta para o projeto.`),
-      el('p', { class: 'muted' }, 'Ela entra no Git do projeto sem trocar a branch atual nem mexer nos arquivos. O push e o PR ficam no painel Git.'),
-      el('button', { class: 'act primary', onclick: () => trazer(id, volta.branch, j.repo, origemDoJob(j)) }, 'Trazer a branch')))
+      el('p', { class: 'muted' }, 'Trazer para o projeto junta a entrega na branch atual do projeto. O push e o PR ficam no painel Git.'),
+      el('button', { class: 'act primary', onclick: () => trazer(id, volta.branch, j.repo, origemDoJob(j)) }, 'Trazer para o projeto')))
   }
   // Entregue sem voltar ao workspace: o Explorador mostra só a pasta aberta, então diz onde os arquivos ficaram.
   const entrega = j.result && j.result.delivery
@@ -469,12 +469,22 @@ async function receberJob(id, opcoes) {
   }
 }
 // receberJob:fim
+// juntou:início
+// Trazer para o projeto num clique: o VVPost traz a branch e a junta na atual (merge). O aviso diz onde ela entrou, ou o
+// que ficou para o painel Git; um VVPost antes do 0.5.47-beta só traz, e o aviso diz para juntar no balão.
+function juntou(r, onde) {
+  if (r.merged) return { texto: `${r.branch} entrou em ${r.into} ${onde} (${r.head.slice(0, 10)}): o Explorador já mostra o que chegou.`, ok: true }
+  if (r.mergeError) return { texto: r.mergeError, ok: false }
+  return { texto: `Branch ${r.branch} ${onde} (${r.head.slice(0, 10)}). No balão do VVBuilder, clique em Juntar na branch atual (ou junte pelo painel Git).`, ok: true }
+}
+// juntou:fim
 async function trazer(id, branch, repo, origem) {
   try {
     // Com a origem gravada no job, a branch vai para a pasta de onde o pedido saiu (o VVPost confere o remoto dela).
     if (origem) {
-      const r = await receberJob(id, { branch, path: origem.caminho, ...(origem.remoto && { remote: origem.remoto }) })
-      aviso(`Branch ${r.branch} no repositório ${pastaCurta(origem.caminho)} (${r.head.slice(0, 10)}). Troque para ela ou faça o push pelo painel Git.`, true)
+      const r = await receberJob(id, { branch, merge: true, path: origem.caminho, ...(origem.remoto && { remote: origem.remoto }) })
+      const j = juntou(r, 'no repositório ' + pastaCurta(origem.caminho))
+      aviso(j.texto, j.ok)
       return
     }
     // O Git do projeto que recebe as entregas deste repositório (o aberto, se é dele); sem projeto, o da raiz.
@@ -482,8 +492,9 @@ async function trazer(id, branch, repo, origem) {
     const doRepo = lista.filter((x) => x.nome && x.nome === repo)
     const d = doRepo.find((x) => x.aberto) || doRepo[0]
     const doProjeto = d && d.projeto !== '/' && d.git !== 'raiz'
-    const r = await receberJob(id, { branch, ...(doProjeto && { project: d.projeto }) })
-    aviso(`Branch ${r.branch} no ${doProjeto ? 'Git do projeto ' + d.rotulo : 'workspace'} (${r.head.slice(0, 10)}). Troque para ela ou faça o push pelo painel Git.`, true)
+    const r = await receberJob(id, { branch, merge: true, ...(doProjeto && { project: d.projeto }) })
+    const j = juntou(r, 'no ' + (doProjeto ? 'Git do projeto ' + d.rotulo : 'workspace'))
+    aviso(j.texto, j.ok)
   } catch (e) { falha(e) }
 }
 async function decidir(id, corpo) {
@@ -546,10 +557,11 @@ const doGitHub = (remote) => {
 
 async function trazerPrincipal(nome, d) {
   try {
-    const r = await vvpost.repo.receive(`/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, { branch: 'vvbuilder/principal', ...(d ? opcoesDoGit(d) : {}) })
+    const r = await vvpost.repo.receive(`/api/repos/${encodeURIComponent(nome)}/vvpost/principal`, { branch: 'vvbuilder/principal', merge: true, ...(d ? opcoesDoGit(d) : {}) })
     // O aviso depois de redesenhar: o mostrar() limpa o aviso, e a pessoa ficava sem saber o próximo passo.
     await mostrar('inicio')
-    aviso(`A principal do VVBuilder está em ${r.branch} (${r.head.slice(0, 10)}). No balão do VVBuilder, clique em Juntar na branch atual (ou junte pelo painel Git).`, true)
+    const j = juntou(r, 'no projeto')
+    aviso(j.texto, j.ok)
   } catch (e) { falha(e) }
 }
 
@@ -705,7 +717,7 @@ async function inicio(main, projeto) {
     estadoDoProjeto.push(el('div', { class: 'muted' }, git + semCommit + ligacao))
     if (trazer) {
       estadoDoProjeto.push(el('div', { class: 'row' }, el('span', { class: 'warn' }, 'O VVBuilder tem entregas novas na principal: traga antes de pedir.'),
-        el('button', { class: 'act primary', onclick: () => trazerPrincipal(nome, d) }, 'Trazer a principal')))
+        el('button', { class: 'act primary', onclick: () => trazerPrincipal(nome, d) }, 'Trazer para o projeto')))
     }
     const usa = cadastro && cadastro.vvpost_environment
     if (cadastro && ambienteAtual && usa !== ambienteAtual) {
