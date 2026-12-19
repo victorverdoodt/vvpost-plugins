@@ -36,6 +36,8 @@ const tools = {
   "pedir-mudanca": "vvbuilder_request_changes",
   "recusar": "vvbuilder_reject",
   "cancelar": "vvbuilder_cancel",
+  "environment": "vvbuilder_environment",
+  "verify": "vvbuilder_verify",
   "liberar": "vvbuilder_release",
   "tentar-de-novo": "vvbuilder_retry",
   "contas": "vvbuilder_list_accounts",

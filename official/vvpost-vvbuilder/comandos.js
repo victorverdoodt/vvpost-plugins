@@ -515,6 +515,32 @@ module.exports = function comandos({ json, send, status, ROTULO, repoAberto, ori
       }
     },
 
+    environment: {
+      async run(ctx) {
+        const id = idDe(ctx.args)
+        const { action, port, minutes } = ctx.args
+        const url = '/api/conversas/' + id
+        if (action === 'result') {
+          const c = await json(ctx, url)
+          const m = [...(c.mensagens || [])].reverse().find(x => x.autor === 'verificacao' || x.autor === 'erro')
+          return {status: c.status, text: c.status === 'running' ? 'Pending' : m?.texto || 'No result yet'}
+        }
+        if (!['start','status','logs','follow','restart','stop','destroy'].includes(action)) throw erro('Invalid operation')
+        const r = await send(ctx, 'POST', url + '/verificar', { action, por: quem(ctx),
+          ...(port != null && {port}), ...(minutes != null && {minutes}) })
+        return {text:'Operation queued. Wait for result.', turn:r.turno}
+      }
+    },
+    verify: {
+      async run(ctx) {
+        const id = idDe(ctx.args)
+        const {security, container, review} = ctx.args
+        const r = await send(ctx, 'POST', '/api/conversas/' + id + '/verificar', {
+          por: quem(ctx), security: security === true, environment: container === true, revisor: review === true
+        })
+        return {text: 'Verification queued for conversation #' + id, turn: r.turno}
+      }
+    },
     liberar: {
       async run(ctx) {
         const id = idDe(ctx.args)

@@ -799,7 +799,8 @@ async function esteiraTela(main, preferido) {
   const podeSkills = dados.suporta_skills && podeRepo() && typeof vvpost.repo.skills === 'function'
   const skills = podeSkills ? await vvpost.repo.skills().catch(() => null) : null
   if (!painel.isConnected) return
-  const nomes = { plan:'Planejamento', spec:'Especificação', code:'Código', fix:'Correção', critique:'Revisão', analyze:'Análise', conversa:'Conversa' }
+  if (dados.supports_checks) etapas.push({etapa:'security_fix'})
+  const nomes = { security_fix:'Correção de segurança', plan:'Planejamento', spec:'Especificação', code:'Código', fix:'Correção', critique:'Revisão', analyze:'Análise', conversa:'Conversa' }
   let etapa = 'code', sujo = false
   const barra = el('div', { class:'ev-tabs' }), corpo = el('div', { class:'ev-grid' })
   const avisoLocal = el('span', { role:'status', class:'muted' })
@@ -838,7 +839,7 @@ async function esteiraTela(main, preferido) {
   }
   function abas() {
     pintar(barra, etapas.map(({etapa:k}) => {
-      const n = plugins.filter(p => p.plugin && p.ferramentas.some(f => acessoVisual(ferramentas,k,p.plugin,f.ferramenta).ativo)).length
+      const n = plugins.filter(p => p.plugin && p.ferramentas.some(f => acessoVisual(ferramentas,k === "security_fix" ? "fix" : k,p.plugin,f.ferramenta).ativo)).length
       return el('button', { class:'act', 'aria-pressed':k===etapa, onclick:() => { etapa=k; editar() } },
         nomes[k], el('small', {}, n + (n===1 ? ' plugin' : ' plugins') + (visual[k]?.skills?.length ? ' · ' + visual[k].skills.length + ' skill(s)' : '') + (visual[k]?.aprovar ? ' · aprovação' : '')))
     }))
@@ -893,6 +894,8 @@ async function esteiraTela(main, preferido) {
       else if (salva && salva.version !== local.version) item.append(linha(dica('Versão local diferente'), botao('Atualizar cópia', atualizar)))
       blocoSkills.append(item)
     }
+    if (etapa === 'security_fix') return pintar(corpo, opcoes, blocoSkills,
+      dica('Após uma falha de segurança, usa as permissões e o limite de tentativas da Correção. As opções preenchidas aqui têm prioridade.'))
     const catalogo = caixa(el('b', {}, 'Ferramentas disponíveis ao agente'), dica('Marque as ferramentas permitidas. A lista de permissões também filtra as ferramentas MCP.'))
     const vistos = new Set()
     for (const p of plugins.filter(p => p.plugin)) {
@@ -938,8 +941,34 @@ async function esteiraTela(main, preferido) {
     })
     pintar(corpo, el('div', {}, opcoes, blocoSkills, escrita && obrigatorias), catalogo)
   }
+  const threshold = el('select', {onchange:e => {
+    if (visual.security) { visual.security.threshold = e.target.value; mudou() }
+  }}, ...[['all','Qualquer'],['medium','Média'],['high','Alta'],['critical','Crítica']].map(([value,label]) =>
+    el('option',{value,selected:value === (visual.security?.threshold || 'all')},label)))
+  threshold.disabled = !visual.security
+  const checks = dados.supports_checks && caixa(el('b', {}, 'Após os testes e antes do envio ao Git'),
+    dica('Marque as verificações obrigatórias. Um controle indisponível bloqueia a entrega. Segurança exige o kit vv-security no worker.'),
+    linha(...['baseline','gitleaks','trivy','osv','node-lock','python-pins','explicit-nonroot','env-ignore'].map(id =>
+      el('label', {class:'row'}, el('input', {type:'checkbox',checked:visual.security?.controls.includes(id) || false,
+        onchange:e => {
+          const selected = new Set(visual.security?.controls || [])
+          if (e.target.checked) selected.add(id)
+          else selected.delete(id)
+          if (selected.size) visual.security = {controls:[...selected], threshold:threshold.value}
+          else delete visual.security
+          threshold.disabled = !selected.size
+          mudou()
+        }}), id === 'baseline' ? 'Segurança básica' : id))),
+    el('label', {}, 'Severidade mínima para bloquear ', threshold),
+    dica('Controles individuais e achados sem severidade sempre bloqueiam.'),
+    el('label', {class:'row'}, el('input', {type:'checkbox',checked:!!visual.environment,onchange:e => {
+      if (e.target.checked) visual.environment = {mode:'healthcheck'}
+      else delete visual.environment
+      mudou()
+    }}), 'Testar Dockerfile em ambiente temporário'),
+    dica('Exige HEALTHCHECK CMD. O aplicativo roda sem rede externa, como usuário 65532. Use imagens base confiáveis e dependências locais.'))
   pintar(painel, fila, linha(seletor, gravar, validar, descartar, yaml, avisoLocal),
-    dica('Escolha uma etapa para configurar quando ela for usada. O fluxo determina quais etapas serão executadas.'), barra, corpo)
+    dica('Escolha uma etapa para configurar quando ela for usada. O fluxo determina quais etapas serão executadas.'), checks, barra, corpo)
   mudou(false,'')
   editar()
   pendentes().catch(falha)
