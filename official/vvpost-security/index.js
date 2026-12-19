@@ -1,11 +1,7 @@
 'use strict'
 const core = require('./report')
-async function check(ctx) {
-  const r = await ctx.tools.run('baseline', ['python3', '-I', '/opt/check.py'])
-  if (r.code !== 0 || r.truncated) throw Error('BASELINE_UNAVAILABLE')
-  const result = JSON.parse(r.stdout)
-  return { ...core.parse(result), source: 'Baseline', checks: result.checks }
-}
+const audit = require('./audit')
+const gov = require('./governance')
 function explain(data, id) {
   const v = core.summary(data).findings.find((x) => x.id === id)
   if (!v) throw Error('FINDING_NOT_FOUND')
@@ -29,11 +25,15 @@ module.exports = {
         if (ctx.method === 'snapshot') return core.summary(p.data)
         if (ctx.method === 'report') return core.markdown(p.data)
         if (ctx.method === 'task') return explain(p.data, p.id)
-        if (ctx.method === 'change') {
-          const op = { ...p.op, local: undefined }
-          if (op.type === 'baseline') return core.update(p.data, { type: 'add', local: await check(ctx) })
-          return core.update(p.data, op)
+        if (ctx.method === 'profiles') return gov.profiles
+        if (ctx.method === 'proposal') {
+          const v = core.view(core.state(p.data))
+          const x = v.items.find((a) => a.id === p.id)
+          if (!x) throw Error('FINDING_NOT_FOUND')
+          return gov.proposal(x, p.profile, v.items)
         }
+        if (ctx.method === 'refresh') return audit.refresh(ctx, p.data, p.id, p.response, p.revision)
+        if (ctx.method === 'change') return audit.change(ctx, p.data, p.op)
         throw Error('UNKNOWN_ACTION')
       },
     },
@@ -41,7 +41,14 @@ module.exports = {
   commands: {
     report: { run: (ctx) => core.summary(ctx.localState) },
     explain: { run: (ctx) => explain(ctx.localState, ctx.args.id) },
-    baseline: { run: async (ctx) => check(ctx) },
+    ...Object.fromEntries(Object.keys(audit.tools).map((k) => [k, { run: (ctx) => audit.scan(ctx, k) }])),
+    ...Object.fromEntries(
+      ['coverage', 'requirements', 'compliance', 'exceptions', 'history', 'clusters', 'trend'].map((k) => [
+        k,
+        { run: (ctx) => ({ [k]: core.summary(ctx.localState)[k] }) },
+      ]),
+    ),
+    profiles: { run: () => gov.profiles },
     policy: {
       run: (ctx) => ({ policy: core.state(ctx.localState).policy, gate: core.view(core.state(ctx.localState)).result }),
     },

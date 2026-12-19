@@ -2,8 +2,8 @@
   "id": "security",
   "plugin": "vvpost-security",
   "nome": "Segurança",
-  "versao": "0.1.0",
-  "descricao": "Controles de higiene do repositório.",
+  "versao": "0.3.0",
+  "descricao": "Revalidação no commit entregue com controles locais, Gitleaks, Trivy e OSV.",
   "ferramentas": {
     "vv-security": "Verifica lockfiles, .gitignore e usuário do Dockerfile. Retorna falha se algum controle não passar."
   }

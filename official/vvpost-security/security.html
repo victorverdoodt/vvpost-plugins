@@ -218,6 +218,7 @@
     const box = (title, ...kids) => el('section', {}, el('h2', {}, title), ...kids)
     const levels = { critical: 'Crítica', high: 'Alta', medium: 'Média', low: 'Baixa', info: 'Info', unknown: 'Sem nível' }
     const states = {
+      incomplete: 'Verificação incompleta',
       missing: 'Sem verificação',
       blocked: 'Política local · bloqueado',
       passed: 'Critérios atendidos',
@@ -240,7 +241,7 @@
       'env-ignore': 'Regra para .env no .gitignore',
     }
     const cats = { code: 'Código', configuration: 'Configurações', dependencies: 'Dependências', secrets: 'Segredos' }
-    const tabs = ['Visão geral', 'Achados', 'Histórico', 'Política', 'Documentação']
+    const tabs = ['Visão geral', 'Achados', 'Histórico', 'Política', 'Documentação', 'Controles', 'Projetos', 'Triagem']
     function select(name, opts, value) {
       return el(
         'select',
@@ -256,7 +257,7 @@
       epoch = 0
     const close = () => $('dialog').close()
     function modal(...kids) {
-      $('dialog').replaceChildren(...kids, button('Fechar', close))
+      $('dialog').replaceChildren(...kids.flat(Infinity).filter(Boolean), button('Fechar', close))
       if (!$('dialog').open) $('dialog').showModal()
     }
     function notice(t, error = false) {
@@ -291,7 +292,12 @@
         { revision, data } = saved
       const next = await vvpost.call('change', { data, op })
       if (start !== epoch) throw Error('Projeto alterado')
+      return persist(next, start, revision)
+    }
+    async function persist(next, start, revision) {
+      if (start !== epoch) throw Error('Projeto alterado')
       const snap = await vvpost.call('snapshot', { data: next })
+      if (start !== epoch) throw Error('Projeto alterado')
       next.snapshot = { ...snap, findings: snap.findings.map(({ recommendation, ...finding }) => finding) }
       const refreshed = await vvpost.call('local.save', { revision, data: next })
       if (start !== epoch) return
@@ -309,6 +315,331 @@
       modal(el('h2', {}, 'Copie para o Markdown'), area)
       area.select()
     }
+    let environment = '',
+      cursor = 0
+    function agents(state, exclude) {
+      return select(
+        'Agente',
+        {
+          '': 'Escolha o agente',
+          ...Object.fromEntries(
+            (state.agents || [])
+              .filter((a) => a.installed && a.configured && !['simulado', 'auto', exclude].includes(a.id))
+              .map((a) => [a.id, a.label || a.id]),
+          ),
+        },
+        '',
+      )
+    }
+    async function opinion(x) {
+      const start = epoch
+      const profiles = await vvpost.call('profiles')
+      const r = await vvpost.request({ method: 'GET', url: '/api/state' })
+      if (r.status !== 200 || start !== epoch) throw Error('Confira o VVBuilder.')
+      const data = r.json(),
+        agent = agents(data, v.jobs[x.id]?.agent)
+      const repos = select(
+        'Repositório',
+        { '': 'Escolha o projeto', ...Object.fromEntries(data.repos.map((p) => [p, p])) },
+        '',
+      )
+      const profile = select(
+        'Perfil',
+        Object.fromEntries(Object.entries(profiles).map(([k, p]) => [k, p.title])),
+        x.category,
+      )
+      const area = el('textarea', { readonly: true })
+      const preview = async () => {
+        area.value = await vvpost.call('proposal', { profile: profile.value, id: x.id, data: saved.data })
+      }
+      await preview()
+      profile.onchange = () => run(preview)
+      if (start !== epoch) return
+      modal(
+        el('h2', {}, 'Segunda opinião'),
+        hint('Confira os metadados enviados. A conversa é de leitura e o parecer exige revisão humana.'),
+        row(repos, agent, profile),
+        area,
+        button(
+          'Pedir parecer',
+          async () => {
+            if (!repos.value || !agent.value || start !== epoch) throw Error('Escolha projeto e agente disponível.')
+            const res = await vvpost.request({
+              method: 'POST',
+              url: '/api/conversas',
+              body: {
+                repo: repos.value,
+                agente: agent.value,
+                titulo: 'Revisão · ' + x.id,
+                modo: 'leitura',
+                aprovar_ferramentas: true,
+                mensagem: area.value,
+              },
+            })
+            if (res.status !== 201 || epoch !== start) throw Error('Confira a conversa no VVBuilder.')
+            await change({
+              type: 'triage',
+              id: x.id,
+              repo: repos.value,
+              agent: agent.value,
+              profile: profile.value,
+              thread: res.json().id,
+              environment,
+            })
+          },
+          'primary',
+        ),
+      )
+    }
+    function exception(x) {
+      const owner = el('input', { placeholder: 'Responsável (identificador)' }),
+        until = el('input', { type: 'datetime-local' })
+      const reason = select(
+        'Justificativa',
+        { migration: 'Migração', 'vendor-fix': 'Correção do fornecedor', 'compensating-control': 'Controle compensatório' },
+        'migration',
+      )
+      modal(
+        el('h2', {}, 'Exceção temporária'),
+        hint('O achado ficará fora do bloqueio até a data informada, por até 90 dias. Use o horário local.'),
+        row(owner, reason, until),
+        button('Registrar exceção', () =>
+          change({
+            type: 'exception',
+            id: x.id,
+            owner: owner.value,
+            reason: reason.value,
+            until: new Date(until.value).toISOString(),
+          }),
+        ),
+      )
+    }
+    async function refresh(id, reviewing = false, auto = false) {
+      const start = epoch,
+        link = reviewing ? v.triage[id] : v.jobs[id]
+      if ((link.environment || '') !== environment) throw Error('Selecione o ambiente original.')
+      const r = await vvpost.request({
+        method: 'GET',
+        url: reviewing ? '/api/conversas/' + link.thread : '/api/jobs/' + link.job,
+      })
+      if (start !== epoch || r.status !== 200) throw Error('Confira a conexão com o VVBuilder.')
+      const response = r.json()
+      if (reviewing) {
+        if (!response.mensagens?.some((m) => m.autor === 'agente')) {
+          if (!auto) modal(text('Aguardando resposta do agente.'))
+          return
+        }
+        const { id: thread, repo, titulo, agente, modo, override } = response
+        const answer = response.mensagens.filter((m) => m.autor === 'agente').at(-1)
+        return change({
+          type: 'verdict',
+          id,
+          response: {
+            id: thread,
+            repo,
+            titulo,
+            agente,
+            modo,
+            override: { agent: override?.agent },
+            mensagens: [{ autor: 'agente', texto: String(answer.texto || '').slice(0, 4096) }],
+          },
+        })
+      }
+      const revision = response.job?.status === 'delivered' ? await vvpost.call('local.revision') : null
+      if (start !== epoch) throw Error('Projeto alterado')
+      const { id: jobId, status, title, repo, agent, result } = response.job
+      const source = result?.gates || result?.gate_history?.at(-1)
+      const gates = Object.fromEntries(
+        Object.entries(source?.gates || {}).map(([k, v]) => [
+          k,
+          { ok: typeof v === 'boolean' ? v : v?.ok, skipped: v?.skipped },
+        ]),
+      )
+      const job = {
+        id: jobId,
+        status,
+        title,
+        repo,
+        agent,
+        result: {
+          delivery: {
+            security: result?.delivery?.security,
+            commit: result?.delivery?.commit || result?.delivery?.vvpost?.commit,
+          },
+          gates: { ok: source?.ok, gates },
+        },
+      }
+      const next = await vvpost.call('refresh', { data: saved.data, id, response: { job }, revision })
+      if (!next) return
+      if (next.jobs[id].proof?.status === 'passed' && revision !== (await vvpost.call('local.revision')))
+        throw Error('O código mudou durante a verificação.')
+      await persist(next, start, saved.revision)
+    }
+    setInterval(() => {
+      if (document.hidden || busy || !v || $('dialog').open || ![0, 5, 7].includes(tab)) return
+      const tasks = [
+        ...Object.entries(v.jobs)
+          .filter(
+            ([, j]) =>
+              !['failed', 'canceled', 'cancelled', 'delivered'].includes(j.status) || j.proof?.status === 'waiting-checkout',
+          )
+          .map(([id]) => [id, false]),
+        ...Object.entries(v.triage)
+          .filter(([, t]) => !t.recommendation)
+          .map(([id]) => [id, true]),
+      ]
+      if (tasks.length) run(() => refresh(...tasks[cursor++ % tasks.length], true))
+      else if (v.exceptions.some((e) => e.active && Date.parse(e.until) <= Date.now())) run(render)
+    }, 30000)
+    function controls(body) {
+      const c = v.coverage,
+        d = v.compliance
+      const status = {
+        error: 'Erro',
+        passed: 'Atendido',
+        failed: 'Com falha',
+        missing: 'Sem medição',
+        stale: 'Base vencida',
+      }
+      body.append(
+        box(
+          'Cobertura · ' + c.tested + ' de ' + c.total + ' controles',
+          hint(
+            c.reviewed +
+              ' de ' +
+              c.findings +
+              ' achados revisados · ' +
+              d.passed +
+              ' atendidos · ' +
+              d.failed +
+              ' com falha · ' +
+              d.pending +
+              ' pendentes',
+          ),
+          hint(
+            'O primeiro uso baixa imagens e bases. Os controles rodam sem rede. OSV cobre npm, PyPI, Go, Rust, Ruby, PHP e .NET (NuGet).',
+          ),
+          row(
+            ...['baseline', 'gitleaks', 'trivy', 'osv'].map((tool, i) =>
+              button(['Básicos', 'Gitleaks', 'Trivy', 'OSV'][i], () => change({ type: 'scan', tool })),
+            ),
+          ),
+          ...v.requirements.map((r) =>
+            text(
+              r.label +
+                ' · ' +
+                r.source +
+                ' · ' +
+                status[r.status] +
+                ' ' +
+                (v.failures[r.source]?.code === 'NUGET_UNRESOLVED' ? 'Faltam versões resolvidas do NuGet. Inclua packages.lock.json em cada projeto.' : v.failures[r.source]?.code || '') +
+                ' ' +
+                (r.at || ''),
+            ),
+          ),
+        ),
+        box(
+          'Exceções temporárias',
+          hint('Abra um achado para registrar uma exceção.'),
+          ...v.exceptions.map((e) =>
+            row(
+              text(e.id + ' · ' + e.owner + ' · ' + e.reason + ' · ' + e.until + (e.active ? '' : ' · vencida')),
+              button('Revogar', () => change({ type: 'revoke', id: e.id })),
+            ),
+          ),
+        ),
+      )
+    }
+    async function jobEvents(link, after = 0, previous = []) {
+      const start = epoch
+      if ((link.environment || '') !== environment) throw Error('Selecione o ambiente original.')
+      const res = await vvpost.request({
+        method: 'GET',
+        url: '/api/jobs/' + link.number + '/security-history?after=' + after,
+      })
+      if (start !== epoch) return
+      if (res.status !== 200) throw Error('Confira a versão do VVBuilder e a execução.')
+      const { events, job, more, tasks = [] } = res.json()
+      const title = (link.type === 'job' ? 'Segurança · ' : '[conversa] Revisão · ') + link.id
+      if (job.id !== link.number || job.repo !== link.repo || job.title !== title) throw Error('Execução de outro projeto.')
+      modal(
+        el('h2', {}, 'Execução #' + job.id + ' · ' + job.agent),
+        hint(job.title + ' · ' + job.repo),
+        tasks.length > 0 &&
+          el(
+            'details',
+            {},
+            el('summary', {}, tasks.length + ' tarefas'),
+            tasks.map((t) => text([t.step, t.worker, t.status, t.claimed_at, t.finished_at].filter(Boolean).join(' · '))),
+          ),
+        events.map((e) => text('#' + e.id + ' · ' + e.at + ' · ' + (e.step || 'geral') + ' · ' + e.kind)),
+        !events.length && hint('Sem eventos.'),
+        previous.length > 0 && button('Anteriores', () => jobEvents(link, previous.at(-1), previous.slice(0, -1))),
+        more && button('Próximos eventos', () => jobEvents(link, events.at(-1).id, [...previous, after])),
+      )
+    }
+    function timeline() {
+      const history = v.trend || []
+      const maximum = Math.max(1, ...history.map((e) => e.active))
+      return box(
+        'Evolução do projeto',
+        hint('Até 180 medições, da mais recente à mais antiga. A barra mostra os achados ativos.'),
+        !history.length && hint('Execute um controle para iniciar o histórico.'),
+        el(
+          'details',
+          {},
+          el('summary', {}, history.length + ' medições'),
+          history.map((e) =>
+            row(
+              el('meter', { min: 0, max: maximum, value: e.active, 'aria-label': 'Achados ativos' }),
+              hint(
+                [
+                  new Date(e.at).toLocaleString(),
+                  e.event,
+                  e.active + ' ativos',
+                  e.high + ' altos, críticos ou sem nível',
+                  e.tested + '/' + e.total + ' controles',
+                  e.exceptions + ' exceções',
+                  states[e.status],
+                ].join(' · '),
+              ),
+            ),
+          ),
+        ),
+      )
+    }
+    function tracking(x) {
+      const t = v.triage[x.id],
+        j = v.jobs[x.id],
+        r = t?.recommendation
+      return [
+        t &&
+          row(
+            text(
+              t.agent +
+                ' · ' +
+                t.profile +
+                ' · #' +
+                t.thread +
+                ' · ' +
+                (r ? [r.decision, r.confidence, r.severity, r.duplicate].filter(Boolean).join(' · ') : 'Aguardando parecer'),
+            ),
+            button('Consultar parecer', () => refresh(x.id, true)),
+          ),
+        j &&
+          hint(
+            [
+              j.agent,
+              j.commit,
+              ...(j.tests || []).map((a) => a.name + ' ' + (a.skipped ? 'ignorado' : a.passed ? 'ok' : 'falhou')),
+              j.proof?.origin === 'worker' ? 'VVBuilder' : '',
+              j.proof?.status,
+            ]
+              .filter(Boolean)
+              .join(' · '),
+          ),
+      ]
+    }
     function detail(x) {
       const job = v.jobs[x.id],
         rev = v.reviews[x.id],
@@ -317,6 +648,13 @@
         el('h2', {}, x.rule),
         text(levels[x.severity] + ' · ' + x.source + ' · ' + cats[x.category]),
         text((x.file || 'Sem caminho') + (x.line ? ' · linha ' + x.line : '')),
+        tracking(x),
+        x.meta && hint([x.meta.ref, x.meta.confidence, x.meta.decision].filter(Boolean).join(' · ')),
+        x.mapped?.length > 0 && hint('OWASP 2021 via CWE · ' + x.mapped.join(' · ')),
+        row(
+          button('Segunda opinião', () => opinion(x)),
+          button('Exceção temporária', () => exception(x)),
+        ),
         hint(x.tags.join(' · ') || 'Sem referências declaradas'),
         hint(review[rev?.state || 'open'] + (rev?.reason ? ' · ' + reasons[rev.reason] : '')),
         row(
@@ -331,11 +669,7 @@
           row(
             text('Execução #' + job.job + ' · ' + job.status),
             button('Atualizar execução', async () => {
-              const r = await vvpost.request({ method: 'GET', url: '/api/jobs/' + job.job })
-              if (r.status !== 200) throw Error('Não foi possível atualizar esta execução.')
-              const j = r.json().job
-              if (j?.id !== job.job || j.title !== 'Segurança · ' + x.id) throw Error('Confira o ambiente da execução.')
-              await change({ type: 'job', id: x.id, job: job.job, status: j.status })
+              await refresh(x.id)
               detail(x)
             }),
           ),
@@ -348,6 +682,7 @@
       )
     }
     async function repair(x) {
+      const start = epoch
       const { task } = await vvpost.call('task', { data: saved.data, id: x.id })
       const area = el('textarea', { 'aria-label': 'Pedido de correção' }, task)
       const group = row()
@@ -367,22 +702,47 @@
         { '': 'Escolha o projeto', ...Object.fromEntries(state.json().repos.map((r) => [r, r])) },
         '',
       )
+      const fixer = agents(state.json(), v.triage[x.id]?.agent)
       group.append(
         repos,
+        fixer,
         button(
           'Criar execução no VVBuilder',
           async () => {
-            if (!repos.value || !area.value.trim()) throw Error('Escolha um projeto e revise o pedido.')
+            if (start !== epoch || !fixer.value || !repos.value || !area.value.trim())
+              throw Error('Escolha um projeto, um agente e revise o pedido.')
             const r = await vvpost.request({
               method: 'POST',
               url: '/api/jobs',
-              body: { repo: repos.value, title: 'Segurança · ' + x.id, issue: area.value },
+              body: {
+                repo: repos.value,
+                title: 'Segurança · ' + x.id,
+                issue: area.value,
+                agent: fixer.value,
+                require_approval: true,
+                modo: 'codigo',
+                security_control: {
+                  'Baseline:default': x.rule,
+                  'OSV:local': 'osv',
+                  'Gitleaks:local': 'gitleaks',
+                  'Trivy:local': 'trivy',
+                }[x.source],
+              },
             })
             if (r.status < 200 || r.status >= 300) throw Error('O VVBuilder recusou o pedido. HTTP ' + r.status)
             const res = r.json()
+            if (start !== epoch) throw Error('Projeto alterado')
             if (Number.isSafeInteger(res.id)) {
               try {
-                await change({ type: 'job', id: x.id, job: res.id, status: 'created' })
+                await change({
+                  type: 'job',
+                  id: x.id,
+                  job: res.id,
+                  status: 'created',
+                  repo: repos.value,
+                  agent: fixer.value,
+                  environment,
+                })
               } catch {
                 modal(
                   el('h2', {}, 'Execução #' + res.id + ' criada'),
@@ -406,13 +766,17 @@
       })
       const file = el('input', {
         type: 'file',
+        multiple: true,
         accept: '.json,.sarif,.md',
         onchange: () =>
           run(async () => {
             const f = file.files[0]
             if (!f) return
-            if (f.size > 4000000) throw Error('Limite de 4 MB')
-            area.value = await f.text()
+            const files = Array.from(file.files)
+            if (files.reduce((n, f) => n + f.size, 0) > 4000000) throw Error('Limite de 4 MB')
+            if (files.length > 1 && !files.every((f) => /\.md$/i.test(f.name)))
+              throw Error('Use apenas Markdown para importar em lote.')
+            area.value = files.length === 1 ? await f.text() : JSON.stringify(await Promise.all(files.map((f) => f.text())))
           }),
       })
       const slot = el('input', { placeholder: 'Ex. api ou F001', maxlength: 50 })
@@ -470,7 +834,7 @@
           box(
             'Fontes e evidências',
             hint(
-              'Verificar projeto executa controles locais de configuração no Docker. As demais análises entram por relatório.',
+              'Verificar projeto executa controles locais de configuração no Docker. Abra Controles para rodar Gitleaks, Trivy ou OSV.',
             ),
             Object.entries(saved.data?.reports || {}).map(([key, r]) =>
               el(
@@ -525,6 +889,19 @@
         body.append(box('Revisão', row(level, category, q), list))
       } else if (tab === 2) {
         body.append(
+          timeline(),
+          box(
+            'Auditoria do VVBuilder',
+            hint('Abra o histórico da execução no ambiente original. O texto privado dos eventos fica no VVBuilder.'),
+            (v.links || []).map((l) =>
+              row(
+                button('#' + l.number + ' · ' + l.agent, () => jobEvents(l)),
+                hint(l.repo + ' · ' + l.id),
+              ),
+            ),
+          ),
+        )
+        body.append(
           box(
             'Últimos eventos',
             v.history.map((h) =>
@@ -562,12 +939,60 @@
             button('Salvar política', () => change({ type: 'policy', preset: p.value, threshold: limit.value }), 'primary'),
           ),
         )
+      } else if (tab === 5) controls(body)
+      else if (tab === 6) {
+        const projects = await vvpost.call('local.projects')
+        if (start === epoch)
+          body.append(
+            box(
+              'Projetos do workspace',
+              ...projects.map((p) =>
+                text(
+                  p.name +
+                    ' · ' +
+                    states[p.status] +
+                    (p.high == null
+                      ? ''
+                      : ' · altas, críticas ou sem nível ' + p.high + ' · controles ' + p.coverage + '/' + p.total),
+                ),
+              ),
+            ),
+          )
+      } else if (tab === 7) {
+        body.append(
+          box(
+            'Pareceres e correções',
+            hint('Possíveis duplicatas exigem confirmação. Acompanhe as execuções com o painel aberto.'),
+            ...v.items.map((x) =>
+              row(
+                button(x.rule + ' · ' + x.id, () => detail(x)),
+                tracking(x),
+                hint((v.clusters.find((c) => c.id === x.id)?.related || []).join(' · ')),
+              ),
+            ),
+          ),
+        )
       } else {
         body.append(
           box(
             'Documentação viva',
             hint('Cole no Markdown os blocos que quiser mostrar. Os dados da revisão acompanham a página nas exportações.'),
-            ['summary', 'policy', 'findings', 'controls', 'references', 'changes', 'history'].map((k) =>
+            [
+              'summary',
+              'coverage',
+              'requirements',
+              'compliance',
+              'exceptions',
+              'trace',
+              'triage',
+              'policy',
+              'findings',
+              'controls',
+              'references',
+              'changes',
+              'history',
+              'trend',
+            ].map((k) =>
               row(
                 el('code', {}, '{{> security ' + k + '}}'),
                 button('Ver trecho', () => cite('{{> security ' + k + '}}')),
@@ -587,6 +1012,8 @@
     $('#import').onclick = () => run(importer)
     $('#check').onclick = () => run(() => change({ type: 'baseline' }))
     vvpost.onContext(async (ctx) => {
+      environment = ctx.environmentId || ''
+      v = null
       const start = ++epoch
       close()
       $('#body').replaceChildren()
