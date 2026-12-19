@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="plugins" src="https://img.shields.io/badge/plugins-29-7565f0?style=flat-square" />
+  <img alt="plugins" src="https://img.shields.io/badge/plugins-30-7565f0?style=flat-square" />
   <img alt="authors" src="https://img.shields.io/badge/authors-1-7565f0?style=flat-square" />
   <a href="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml"><img alt="index" src="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml/badge.svg" /></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square" /></a>
@@ -21,7 +21,7 @@
 
 ## Contents
 
-- [⭐ Official](#-official) (29)
+- [⭐ Official](#-official) (30)
 - [How it works](#how-it-works)
 - [Submit a plugin](#submit-a-plugin)
 
@@ -89,6 +89,8 @@ _Maintained by the VVPost team in [`official/`](official), built and signed by t
   `v1.0.1` · 🌐 🔑 ✍️ · Apache-2.0
 - **[VVBuilder](https://github.com/victorverdoodt/vvbuilder-community)** by [@victorverdoodt](https://github.com/victorverdoodt): Liga o VVBuilder community ao VVPost: chat das execuções no balão, esteira no Explorador, regras nos Documentos, "Pedir ao VVBuilder", estado na barra de status e os gates no Histórico.  
   `v0.46.0` · 🔒 ✍️ · Apache-2.0
+- **[VVPost Security](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-security)** by [@victorverdoodt](https://github.com/victorverdoodt): Revisa relatórios locais de segurança, registra decisões e aplica políticas de entrega por projeto.  
+  `v0.1.0` · 🔒 ✍️ · MIT
 
 ## How it works
 
