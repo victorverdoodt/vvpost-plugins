@@ -796,6 +796,9 @@ async function esteiraTela(main, preferido) {
   const dados = await get(url).catch(e => { painel.append(dica('Atualize o VVBuilder para usar o editor visual. ' + e.message)); return null })
   if (!dados || !painel.isConnected) return
   const { ferramentas, visual, plugins, etapas } = dados
+  const podeSkills = dados.suporta_skills && podeRepo() && typeof vvpost.repo.skills === 'function'
+  const skills = podeSkills ? await vvpost.repo.skills().catch(() => null) : null
+  if (!painel.isConnected) return
   const nomes = { plan:'Planejamento', spec:'Especificação', code:'Código', fix:'Correção', critique:'Revisão', analyze:'Análise', conversa:'Conversa' }
   let etapa = 'code', sujo = false
   const barra = el('div', { class:'ev-tabs' }), corpo = el('div', { class:'ev-grid' })
@@ -807,6 +810,7 @@ async function esteiraTela(main, preferido) {
     pintar(fila, itens.map(t => caixa(el('b', {}, '#' + t.job_id + ' · ' + t.title + ' · ' + t.key),
       dica('Aguardando sua aprovação para iniciar'),
       t.visual?.agente && dica('Agente · ' + t.visual.agente),
+      (t.visual?.skills || []).map(s => el('details', {}, el('summary', {}, s.file), el('pre', {}, s.text))),
       t.visual?.instrucoes && el('p', {}, t.visual.instrucoes),
       (t.visual?.executar || []).map(o => el('code', {}, o.plugin + '/' + o.ferramenta + ' ' + JSON.stringify(o.argumentos || []))),
       t.visual?.arquivo && dica('Arquivo exigido · ' + t.visual.arquivo),
@@ -836,7 +840,7 @@ async function esteiraTela(main, preferido) {
     pintar(barra, etapas.map(({etapa:k}) => {
       const n = plugins.filter(p => p.plugin && p.ferramentas.some(f => acessoVisual(ferramentas,k,p.plugin,f.ferramenta).ativo)).length
       return el('button', { class:'act', 'aria-pressed':k===etapa, onclick:() => { etapa=k; editar() } },
-        nomes[k], el('small', {}, n + (n===1 ? ' plugin' : ' plugins') + (visual[k]?.aprovar ? ' · aprovação' : '')))
+        nomes[k], el('small', {}, n + (n===1 ? ' plugin' : ' plugins') + (visual[k]?.skills?.length ? ' · ' + visual[k].skills.length + ' skill(s)' : '') + (visual[k]?.aprovar ? ' · aprovação' : '')))
     }))
   }
   function editar() {
@@ -861,6 +865,34 @@ async function esteiraTela(main, preferido) {
       check('Pedir minha aprovação antes de iniciar', cfg.aprovar, v => { definir('aprovar',v); abas() }),
       escrita && el('label', {}, 'Arquivo obrigatório ao concluir', el('input',{placeholder:'Opcional · ex. assets/logo.png',value:cfg.arquivo || '',maxlength:240,oninput:e => definir('arquivo',e.target.value)})),
       escrita && dica('O arquivo deve existir no projeto e ter conteúdo.'))
+    const vinculadas = cfg.skills || []
+    const blocoSkills = caixa(el('b', {}, 'Skills do projeto'),
+      dica('Ao validar ou salvar, o VVBuilder recebe uma cópia do Markdown para esta etapa de ' + repo + '. Confira o texto antes de salvar. Até 4 skills.'))
+    if (!skills) blocoSkills.append(dica(podeSkills ? 'Falha ao ler as skills do projeto.' : 'Atualize o VVPost e o VVBuilder para vincular skills.'))
+    else if (!skills.length) blocoSkills.append(dica('Crie um arquivo .md em Explorador → Skills no projeto aberto.'))
+    const arquivos = new Map((skills || []).map(s => [s.file, s]))
+    for (const file of new Set([...vinculadas.map(s => s.file), ...arquivos.keys()])) {
+      const local = arquivos.get(file)
+      const salva = vinculadas.find(s => s.file === file)
+      const atualizar = async () => {
+        painel.inert = true
+        try {
+          const copia = await vvpost.repo.skills({file, version:local.version})
+          const nova = {...copia, version:local.version}
+          definir('skills', salva ? vinculadas.map(s => s.file === file ? nova : s) : [...vinculadas, nova])
+          editar()
+        } catch { avisoLocal.textContent = 'A skill mudou ou não está disponível. Reabra a esteira para conferir.' }
+        finally { painel.inert = false }
+      }
+      const item = el('div', {}, linha(el('code', {}, file.slice(12)),
+        salva && botao('Desvincular', () => { definir('skills', vinculadas.filter(s => s.file !== file)); editar() })))
+      if (salva) item.append(el('details', {}, el('summary', {}, 'Ver instruções vinculadas'), el('pre', {style:'white-space:pre-wrap;overflow-wrap:anywhere'}, salva.text)))
+      if (!local) item.append(dica('Sem arquivo no projeto aberto. A etapa mantém a cópia salva.'))
+      else if (local.invalid) item.append(dica('Confira o arquivo, os segredos e o limite de 8000 caracteres.'))
+      else if (!salva && vinculadas.length < 4) item.append(botao('Vincular', atualizar))
+      else if (salva && salva.version !== local.version) item.append(linha(dica('Versão local diferente'), botao('Atualizar cópia', atualizar)))
+      blocoSkills.append(item)
+    }
     const catalogo = caixa(el('b', {}, 'Ferramentas disponíveis ao agente'), dica('Marque as ferramentas permitidas. A lista de permissões também filtra as ferramentas MCP.'))
     const vistos = new Set()
     for (const p of plugins.filter(p => p.plugin)) {
@@ -904,7 +936,7 @@ async function esteiraTela(main, preferido) {
         linha(i > 0 && botao('Subir', () => { ops.splice(i-1,0,...ops.splice(i,1)); mudou(); editar() }),
           botao('Remover', () => { definir('executar',ops.filter((_,j) => j !== i)); editar() })))
     })
-    pintar(corpo, el('div', {}, opcoes, escrita && obrigatorias), catalogo)
+    pintar(corpo, el('div', {}, opcoes, blocoSkills, escrita && obrigatorias), catalogo)
   }
   pintar(painel, fila, linha(seletor, gravar, validar, descartar, yaml, avisoLocal),
     dica('Escolha uma etapa para configurar quando ela for usada. O fluxo determina quais etapas serão executadas.'), barra, corpo)
