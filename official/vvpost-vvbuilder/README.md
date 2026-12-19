@@ -1,5 +1,13 @@
 # VVBuilder
 
+## Ambientes e verificações
+
+Em uma conversa de edição, use **Verificações** para testar o projeto, revisar o diff e aplicar os controles do kit de segurança. Em **Ambiente**, abra uma prévia do Dockerfile, leia os logs e reinicie ou remova os serviços. Use somente dados de teste. Uma prévia pode ser reutilizada no mesmo projeto e worker até expirar.
+
+Em **Configuração → Instalação → Build de ambientes**, deixe **Rede durante o build** desmarcada para manter os comandos RUN sem rede. Se o Dockerfile precisar baixar pacotes, marque a opção, salve e confirme a montagem no VVPost. Essa permissão vale para todos os projetos do worker. Revogue desmarcando e aplicando novamente. A mudança entra em vigor quando o worker é recriado.
+
+O MCP expõe `vvbuilder_verify` e `vvbuilder_environment`. Aguarde o resultado de cada operação antes de iniciar a próxima. [Exemplo de Compose e limites de execução](https://github.com/victorverdoodt/vvbuilder-community/blob/main/docs/verification.md).
+
 ## Chat e Flow Studio
 
 Enviar abre uma conversa direta por padrão. Você pode escolher aprovação de ferramentas, só leitura ou uma execução com esteira. A central guarda a preferência por workspace.

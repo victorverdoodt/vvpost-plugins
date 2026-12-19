@@ -1,0 +1,7 @@
+{
+  "id": "build-network",
+  "nome": "Rede durante o build",
+  "versao": "1.0.0",
+  "manual": true,
+  "descricao": "Permite que os comandos RUN do Dockerfile baixem dependências e acessem a rede do build. Vale para todos os projetos deste worker. Use apenas com código confiável. A aplicação continua na rede privada."
+}

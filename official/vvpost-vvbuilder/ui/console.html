@@ -2225,16 +2225,21 @@ function cartaoAgentes(login, k, rodando, travado) {
   const esquecer = k && k.source ? el('button', { class: 'act', disabled: travado, onclick: async () => {
     try { await vvpost.containers.kits.source({ clear: true }); if (rodando && k.built.length) await vvpost.containers.up(); mostrar('instalacao') } catch (e) { aviso(textoDoErro(e)) }
   } }, 'Esquecer a pasta') : null
+  const rede = linhasOutros.find(c => c.x.id === 'build-network')
+  const ferramentas = linhasOutros.filter(c => c !== rede)
   const pendente = k && k.chosen.join(',') !== k.built.join(',')
   const nenhum = !linhasCli.length && !linhasSoLogin.length
   return el('div', { class: 'card' }, el('b', {}, 'Agentes'),
     el('p', { class: 'muted', style: 'margin-top:0' }, 'Escolha quem faz o trabalho: o relay (pelo chat, sem login) ou uma CLI com o login desta máquina. Cada CLI é um plugin do VVPost "para o VVBuilder", em Extensões e Plugins.'),
     linhasCli.map((c) => c.linha), linhasSoLogin,
     nenhum ? el('p', { class: 'warn' }, 'Nenhuma CLI instalada: sem uma, as execuções só rodam no agente simulado. Instale o plugin do relay ou da CLI que você usa em Extensões e Plugins.') : null,
-    k ? el('details', { open: outros.length > 0 || undefined }, el('summary', { class: 'muted' }, `Outras ferramentas do worker${outros.length ? ` (${outros.length})` : ''}`),
+    rede && el('div', { class:'regra' }, el('div', { class:'row' }, el('b', {}, 'Build de ambientes'),
+      el('span', {class:'pill'}, k.built.includes('build-network') ? 'Rede habilitada na imagem' : 'Sem rede na imagem')),
+      rede.linha, el('p', { class:'muted nota' }, 'Salve para recriar o worker. Desmarque e salve novamente para remover o acesso.')),
+    k ? el('details', { open: ferramentas.length > 0 || undefined }, el('summary', { class: 'muted' }, 'Outras ferramentas do worker'),
       el('p', { class: 'muted nota' }, 'Ferramental de um tipo de trabalho que a imagem do worker não traz (emulador de PS1, render e narração de vídeo), montado por cima dela nesta máquina. A primeira montagem pode demorar.'),
       el('div', { class: 'row' }, el('span', { class: 'muted' }, 'Pasta:'), k.source ? el('code', {}, k.source) : el('span', { class: 'muted' }, 'nenhuma'), pasta, esquecer),
-      linhasOutros.map((c) => c.linha)) : null,
+      ferramentas.map((c) => c.linha)) : null,
     k && (k.problems || []).length ? el('ul', {}, k.problems.map((p) => el('li', { class: 'warn' }, p))) : null,
     pendente && (k.chosen.length || k.built.length) ? el('p', { class: 'warn' }, rodando ? 'A escolha vale quando subir de novo.' : 'A escolha vale quando subir.') : null,
     nenhum && !linhasOutros.length ? null : el('div', { class: 'row', style: 'margin:8px 0 0' }, salvar))
