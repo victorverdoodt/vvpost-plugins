@@ -90,7 +90,7 @@ _Maintained by the VVPost team in [`official/`](official), built and signed by t
 - **[VVBuilder](https://github.com/victorverdoodt/vvbuilder-community)** by [@victorverdoodt](https://github.com/victorverdoodt): Liga o VVBuilder community ao VVPost: chat das execuções no balão, esteira no Explorador, regras nos Documentos, "Pedir ao VVBuilder", estado na barra de status e os gates no Histórico.  
   `v0.46.0` · 🔒 ✍️ · Apache-2.0
 - **[VVPost Security](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-security)** by [@victorverdoodt](https://github.com/victorverdoodt): Revisa relatórios locais de segurança, registra decisões e aplica políticas de entrega por projeto.  
-  `v0.1.0` · 🔒 ✍️ · MIT
+  `v0.3.0` · 🔒 ✍️ · MIT
 
 ## How it works
 
