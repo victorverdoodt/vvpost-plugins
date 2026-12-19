@@ -1,13 +1,13 @@
 {
   "id": "vvpost-security",
   "name": "VVPost Security",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "author": "VVPost",
   "main": "index.js",
   "description": "Revisa relatórios locais de segurança, registra decisões e aplica políticas de entrega por projeto.",
   "apiVersion": 1,
   "engines": {
-    "vvpost": ">=0.5.57-beta"
+    "vvpost": ">=0.5.58-beta"
   },
   "contributes": {
     "pages": [
@@ -24,6 +24,21 @@
         "id": "baseline",
         "dockerfile": "tools/Dockerfile",
         "timeoutMs": 60000
+      },
+      {
+        "id": "gitleaks",
+        "dockerfile": "tools/audit/gitleaks.Dockerfile",
+        "timeoutMs": 240000
+      },
+      {
+        "id": "trivy",
+        "dockerfile": "tools/audit/trivy.Dockerfile",
+        "timeoutMs": 240000
+      },
+      {
+        "id": "osv",
+        "dockerfile": "tools/audit/osv.Dockerfile",
+        "timeoutMs": 240000
       }
     ],
     "kits": {
@@ -59,6 +74,59 @@
         {
           "name": "baseline",
           "description": "Run isolated project hygiene checks without changing the repository.",
+          "access": "read"
+        },
+        {
+          "name": "gitleaks",
+          "description": "Read defensive gitleaks check results for local project files in an offline sandbox.",
+          "access": "read"
+        },
+        {
+          "name": "trivy",
+          "description": "Read defensive trivy check results for local project files in an offline sandbox.",
+          "access": "read"
+        },
+        {
+          "name": "osv",
+          "description": "Read defensive osv check results for local project files in an offline sandbox.",
+          "access": "read"
+        },
+        {
+          "name": "coverage",
+          "description": "Read local security coverage metadata for the current project.",
+          "access": "read"
+        },
+        {
+          "name": "requirements",
+          "description": "Read local security requirements metadata for the current project.",
+          "access": "read"
+        },
+        {
+          "name": "compliance",
+          "description": "Read local security compliance metadata for the current project.",
+          "access": "read"
+        },
+        {
+          "name": "exceptions",
+          "description": "Read local security exceptions metadata for the current project.",
+          "access": "read"
+        },
+        {
+          "name": "profiles",
+          "description": "Read local security profiles metadata for the current project.",
+          "access": "read"
+        },
+        {
+          "name": "history",
+          "description": "Read local security history metadata for the current project.",
+          "access": "read"
+        },
+        {
+          "name":"trend","description":"Read the project security trend over time.","access":"read"
+        },
+        {
+          "name": "clusters",
+          "description": "Read local security clusters metadata for the current project.",
           "access": "read"
         }
       ]

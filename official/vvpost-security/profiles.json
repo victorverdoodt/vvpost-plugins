@@ -1,0 +1,30 @@
+{
+  "dependencies": {
+    "title": "Dependências",
+    "instruction": "Confira versões, compatibilidade e origem do aviso pelo lockfile."
+  },
+  "configuration": {
+    "title": "Configuração",
+    "instruction": "Confira se a regra se aplica ao ambiente de entrega e ao menor privilégio."
+  },
+  "secrets": {
+    "title": "Dados sensíveis",
+    "instruction": "Confira a política de armazenamento e rotação apenas por metadados. Não leia valores."
+  },
+  "code": {
+    "title": "Permissões",
+    "instruction": "Revise o contrato de acesso documentado e os testes de autorização existentes."
+  },
+  "compliance": {
+    "title": "Conformidade",
+    "instruction": "Confira evidências, prazo e responsável da exceção em relação ao requisito."
+  },
+  "regression": {
+    "title": "Regressão",
+    "instruction": "Compare o commit de correção com os resultados dos testes registrados."
+  },
+  "docs": {
+    "title": "Documentação",
+    "instruction": "Confira consistência entre documentação, revisão e registros de teste."
+  }
+}
