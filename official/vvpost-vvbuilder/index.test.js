@@ -1396,8 +1396,8 @@ test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets'
   // a 0.38.0 traz as ferramentas do relay, que o chat chama pelo MCP do VVPost no modo relay (0.5.42-beta).
   // A 0.39.0 segue nela: o gate do relay (VVPost 0.5.44-beta) chama os mesmos comandos, e sem o gate eles valem direto.
   // A 0.40.0 também: a imagem do ler vai em imagens, e um VVPost que ainda não a mostra ignora o campo.
-  // A 0.46.4 usa 42 comandos e os grupos de ações do chat.
-  assert.equal(m.engines.vvpost, '>=0.5.61-beta')
+  // A 0.46.5 exige seleção explícita do kit de rede.
+  assert.equal(m.engines.vvpost, '>=0.5.62-beta')
 })
 
 test('instalação: os kits vão por cima da imagem do worker, e a aba só manda ids ao VVPost', () => {
@@ -1906,7 +1906,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.46.4')
+  assert.equal(m.version, '0.46.5')
   // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
   assert.ok(m.contributes.commands.items.length <= 48)
 })
@@ -2786,4 +2786,13 @@ test('environment schedules a preview and reads the last completed result', asyn
   assert.deepEqual(c.pedidos[0].body, {por:'vvpost-cli',action:'start',minutes:45,port:3000})
   const d = cmd({'/api/conversas/9':{status:'conversa',mensagens:[{autor:'verificacao',texto:'ready'}]}},{id:9,action:'result'})
   assert.equal((await plugin.commands.environment.run(d)).text,'ready')
+})
+
+test('o kit de rede é manual e só habilita o build quando selecionado', () => {
+  const kit = require('./kits/build-network/kit.json')
+  assert.equal(kit.manual, true)
+  const file = require('node:fs').readFileSync(require.resolve('./kits/build-network/Dockerfile'), 'utf8')
+  assert.match(file, /^ARG KIT=nao/)
+  assert.match(file, /FROM base AS kit-sim[\s\S]+allow-build-network[\s\S]+USER worker/)
+  assert.doesNotMatch(file.split('FROM base AS kit-nao')[1], /allow-build-network/)
 })
