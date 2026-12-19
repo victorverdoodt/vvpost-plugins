@@ -1,0 +1,28 @@
+{
+  "id": "vvpost-ferramenta-aseprite",
+  "name": "Aseprite AI Artist",
+  "summary": "Compila uma grade de pixel art em operações draw.batch para o Aseprite AI Artist, com validação de linhas, cores e transparência.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-aseprite",
+  "license": "MIT",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "commit": "4176416fe3ecfe1ad03f5ce82b7357d3c3a9e3a3",
+      "path": "official/vvpost-ferramenta-aseprite",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.55-beta",
+      "artifactSha256": "325a206c9cc514305e569492922b6bdea820ddab58a3d5088bf848dd278e04d6",
+      "contributes": {}
+    }
+  ]
+}
