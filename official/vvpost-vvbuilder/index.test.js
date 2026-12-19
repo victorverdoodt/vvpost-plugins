@@ -1835,9 +1835,9 @@ test('relay: a execução no relay aparece como VVBuilder (relay), com o log das
   assert.equal(r.relayThread.passo, 'spec')
   assert.match(r.detail, /^VVBuilder \(relay\)/)
   assert.deepEqual(r.messages.map((m) => [m.from, m.kind, m.text]), [
-    ['Relay', 'ação · spec', 'vvpost.consultar'],
-    ['Relay', 'erro · spec', 'erro em vvpost.consultar: o servidor MCP vvpost não respondeu a tools/call em 180 s'],
-    ['Relay', 'ação · spec', 'ler src/pedidos.py']
+    ['Agente (Relay)', 'ação · spec', 'vvpost.consultar'],
+    ['Agente (Relay)', 'erro · spec', 'erro em vvpost.consultar: o servidor MCP vvpost não respondeu a tools/call em 180 s'],
+    ['Agente (Relay)', 'ação · spec', 'ler src/pedidos.py']
   ])
   assert.ok(r.actions.some((a) => a.id === 'cancelar'))
 })
@@ -1905,7 +1905,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.46.1')
+  assert.equal(m.version, '0.46.2')
   // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
   assert.ok(m.contributes.commands.items.length <= 40)
 })
@@ -2749,4 +2749,26 @@ test('conversa: entrega pelo Git vinculada à prévia, origem e turno', async ()
   c.status = 'running'
   c.turno_atual = 'turno-7'
   assert.deepEqual((await call()).actions.map(a => a.id), ['parar-7', 'encerrar'])
+})
+
+test('chat.thread: identifica o operador de cada passo, inclusive relay, sem alterar pessoas', async () => {
+  const job = { id: 5, title: 'x', status: 'running', repo: 'loja', agent: 'auto',
+    result: { rotas: { plan: { agent: 'claude-code' }, code: { agent: 'codex' }, 'fix-2': { agent: 'acp-relay' } } } }
+  const mensagens = [['planner','plan'], ['coder','code'], ['fixer','fix-2'], ['pessoa:vvpost','code'], ['job:2:coder','code']]
+  const c = ctx({
+    '/api/jobs/5': { job },
+    '/api/jobs/5/canal': mensagens.map(([de, passo], id) => ({ id, de, passo, texto: 'teste' }))
+  }, 'chat.thread', { id: 'job:5' })
+  const v = await plugin.pages.console.call(c)
+  assert.deepEqual(v.messages.map(m => m.from), ['Planner (Claude Code)', 'Coder (Codex)', 'Fixer (Relay)', 'Você', '#2 Coder'])
+})
+
+test('chat.thread: conversa sem esteira usa a rota de cada turno', async () => {
+  const c = ctx({ '/api/conversas/9': { id: 9, agente: 'auto', status: 'conversa', mensagens: [
+    { id: 1, autor: 'pessoa', por: 'vvpost', texto: 'pedido' },
+    { id: 2, autor: 'agente', texto: 'primeira', info: { rota: { agent: 'claude-code' } } },
+    { id: 3, autor: 'agente', texto: 'segunda', info: { rota: { agent: 'acp-relay' } } }
+  ] } }, 'chat.thread', { id: 'conversa:9' })
+  const v = await plugin.pages.console.call(c)
+  assert.deepEqual(v.messages.map(m => m.from), ['Você', 'Agente (Claude Code)', 'Agente (Relay)'])
 })

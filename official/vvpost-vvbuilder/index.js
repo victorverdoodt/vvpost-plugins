@@ -885,6 +885,18 @@ const ATIVO = ['queued', 'running', 'paused', ...PEDEM_ALGUEM]
 // instalada (o worker novo já diz configured; o da imagem fixada, não). A execução que roda nele aparece no balão como
 // "VVBuilder (relay)", sem caixa de escrever: o que o chat faz chega pelo log do passo.
 const RELAY = 'acp-relay'
+function comOperador(nome, id) {
+  if (!id || id === 'auto' || typeof id !== 'string') return nome
+  const cli = id === RELAY || id === 'relay' ? 'Relay' : id === 'claude-code' || id === 'claude' ? 'Claude Code' : id === 'codex' ? 'Codex' : id
+  return nome + ' (' + cli + ')'
+}
+function autorDaEtapa(j, m) {
+  const nome = quem(m.de)
+  if (/^(pessoa|job|central|sistema|orquestrador)(?:$|:)/.test(m.de)) return nome
+  const rotas = j.result?.rotas || {}
+  const rota = m.passo && rotas[m.passo]
+  return comOperador(nome, m.rota?.agent || rota?.agent || m.agent || j.agent)
+}
 const RELAY_NOME = 'VVBuilder (relay)'
 const pronta = (a) => !!(a && a.installed && (a.configured || a.id === RELAY))
 const doRelay = (j) => !!j && (j.agent === RELAY || ((j.ticket || {}).override || {}).agent === RELAY)
@@ -905,7 +917,7 @@ function logDoRelay(events) {
     const erro = /^←\s+(.*)$/.exec(linha)
     out.push({
       id: 'relay-' + e.id,
-      from: 'Relay',
+      from: 'Agente (Relay)',
       kind: ((acao ? 'ação' : erro ? 'erro' : 'log') + (e.step ? ' · ' + e.step : '')).slice(0, 24),
       text: acao ? acao[1] : erro ? erro[1] : linha,
       ...(e.at && { at: String(e.at) })
@@ -917,7 +929,7 @@ function logDoRelay(events) {
     junto = null
     const lido = resultadoLegivel(linhas.join('\n'), linhas.length > 1 || linhas[0].length > 200)
     if (!lido) return linhaDeLog(e, linhas[0])
-    out.push({ id: 'relay-' + e.id, from: 'Relay', kind: ('resultado' + (e.step ? ' · ' + e.step : '')).slice(0, 24), text: lido, ...(e.at && { at: String(e.at) }) })
+    out.push({ id: 'relay-' + e.id, from: 'Agente (Relay)', kind: ('resultado' + (e.step ? ' · ' + e.step : '')).slice(0, 24), text: lido, ...(e.at && { at: String(e.at) }) })
   }
   for (const e of events || []) {
     const m = LINHA_DO_RELAY.exec(String(e.text || ''))
@@ -1420,7 +1432,7 @@ async function conversaOuExecucao(ctx) {
       title: c.titulo || 'Conversa #' + c.id,
       detail: [c.repo, c.modo === 'leitura' ? 'Só leitura' : 'Edição', c.status === 'running' ? (verificando ? 'verificando: gates' : 'o agente está respondendo') : null].filter(Boolean).join(' · '),
 
-      messages: reacoes([...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...(c.diff_stat && c.status === 'conversa' ? [{
+      messages: reacoes([...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : comOperador('Agente', m.info?.rota?.agent || c.agente), me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...(c.diff_stat && c.status === 'conversa' ? [{
         id: 'resumo-diff', from: 'VVBuilder', kind: 'Alterações', text: String(c.diff_stat).slice(0, 3000) + (entrega.length ? '' : '\nPrévia Git indisponível. Use Continuar com esteira para entregar.'), at: c.atualizada
       }] : []), ...permissoes]),
       actions: aberta ? [
@@ -1445,7 +1457,7 @@ async function conversaOuExecucao(ctx) {
     const citada = m.responde_a ? porId.get(m.responde_a) : null
     return {
       id: m.id,
-      from: quem(m.de),
+      from: autorDaEtapa(j, m),
       me: ehVoce(m.de),
       ...(m.para && m.para !== 'todos' && { to: quem(m.para) }),
       ...(TIPO[m.tipo] && { kind: (TIPO[m.tipo] + (m.passo ? ' · ' + m.passo : '')).slice(0, 24) }),
@@ -1454,14 +1466,15 @@ async function conversaOuExecucao(ctx) {
       ...((m.anexos || []).length && { attachments: m.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12), ...(x.bytes && { size: x.bytes }) })) }),
       ...(aberta && ATIVO.includes(j.status) && { open: true }),
       ...(m.responde_a && { replyTo: m.responde_a }),
-      ...(citada && { quote: quem(citada.de) + ': ' + String(citada.texto || '').slice(0, 160) })
+      ...(citada && { quote: autorDaEtapa(j, citada) + ': ' + String(citada.texto || '').slice(0, 160) })
     }
   }))
   // As perguntas do Planner e as respostas não passam pelo canal: ficam como histórico pelos eventos do job (sem isso a
   // conversa ficava vazia depois de responder), e a que espera resposta entra no fim, aberta.
-  messages.push(...perguntasRespondidas(d.events, j.status === 'awaiting_answer'))
+  const planner = autorDaEtapa(j, { de: 'planner', passo: 'plan' })
+  messages.push(...perguntasRespondidas(d.events, j.status === 'awaiting_answer').map((m) => m.from === 'Planner' ? { ...m, from: planner } : m))
   if (j.status === 'awaiting_answer') {
-    messages.push({ id: 'pergunta-planner', from: 'Planner', kind: 'pergunta', text: perguntaDoPlanner(j) || 'O Planner fez uma pergunta.', open: true })
+    messages.push({ id: 'pergunta-planner', from: planner, kind: 'pergunta', text: perguntaDoPlanner(j) || 'O Planner fez uma pergunta.', open: true })
   }
   const volta = j.result && j.result.delivery && j.result.delivery.vvpost
   const comVoce = j.result && j.result.assumido
