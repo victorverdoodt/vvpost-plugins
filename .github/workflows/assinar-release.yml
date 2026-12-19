@@ -1,0 +1,59 @@
+name: Assinar release do VVPost
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag publicada do VVPost community
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  assinar:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Conferir a release pública e baixar o assinador fixado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: victorverdoodt/vvpost-community
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta)?$ ]]
+          gh api "repos/$REPO/releases/tags/$TAG" > release.json
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false' release.json
+          gh release download "$TAG" --repo "$REPO" --pattern SHA256SUMS.txt
+          python3 - <<'PY'
+          import json, os, pathlib, hashlib
+          data = json.loads(pathlib.Path('release.json').read_text())
+          version = os.environ['TAG'][1:]
+          assets = {a['name']: a['digest'] for a in data['assets']}
+          sums = pathlib.Path('SHA256SUMS.txt').read_bytes()
+          if assets.pop('SHA256SUMS.txt') != 'sha256:' + hashlib.sha256(sums).hexdigest():
+              raise SystemExit('Somas divergentes')
+          names = {'VVPost-' + version + suffix for suffix in (
+              '-linux-amd64.deb', '-linux-x64.tar.xz', '-win-x64.exe', '-win-x64.7z', '-win-x64.zip')}
+          if set(assets) != names or any(not d or not d.startswith('sha256:') for d in assets.values()):
+              raise SystemExit('Confira os artefatos da release')
+          expected = ''.join(assets[name][7:] + '  ' + name + '\n' for name in sorted(names))
+          if sums != expected.encode():
+              raise SystemExit('As somas divergem dos artefatos publicados')
+          PY
+          gh api "repos/$REPO/git/blobs/6d8b22de6d322c4a1a1ac4bdb8b3392bf4e539c6" --jq .content | base64 -d > sign-sums.mjs
+          test "$(git hash-object sign-sums.mjs)" = 6d8b22de6d322c4a1a1ac4bdb8b3392bf4e539c6
+      - name: Assinar as somas com a chave de release
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: node sign-sums.mjs SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assinatura-vvpost
+          path: SHA256SUMS.txt.sig.json
+          if-no-files-found: error
