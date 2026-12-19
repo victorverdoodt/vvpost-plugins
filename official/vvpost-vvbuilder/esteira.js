@@ -136,7 +136,7 @@ module.exports = function esteira({ erroHttp }) {
     if (!g) throw erro('Este VVBuilder ainda não tem as regras da esteira (GET /api/esteira/regras): atualize o orquestrador.', 'HTTP_404')
     const citados = pluginsFora(ctx.args.objetivo || '', g)
     return {
-      text: textoDasRegras(g, repo, citados) + proximo('monte o arquivo para o objetivo e chame vvbuilder_montar_esteira { yaml }; ele só simula.'),
+      text: textoDasRegras(g, repo, citados) + proximo('monte o arquivo para o objetivo e chame vvbuilder_configure_pipeline { yaml }; ele só simula.'),
       ...g,
       exemplo: exemplo(g.repo ? g.repo.repo : repo, citados)
     }
@@ -144,12 +144,12 @@ module.exports = function esteira({ erroHttp }) {
 
   async function propor(ctx) {
     const yaml = String(ctx.args.yaml || '')
-    if (!yaml.trim()) throw erro('Mande o arquivo da esteira em yaml (vvbuilder_montar_esteira { repo } traz o formato e um exemplo).')
+    if (!yaml.trim()) throw erro('Mande o arquivo da esteira em yaml (vvbuilder_configure_pipeline { repo } traz o formato e um exemplo).')
     if (Buffer.byteLength(yaml) > YAML_MAX) throw erro('O arquivo passa de 200 KB.')
     const { r, dados } = await pedir(ctx, 'PUT', '/api/esteira?simular=true', yaml)
     if (r.status === 400 || r.status === 422) {
       const e = erroHttp('PUT', '/api/esteira', r)
-      return { ok: false, text: `O VVBuilder recusou o arquivo: ${e.message}` + proximo('corrija e chame vvbuilder_montar_esteira { yaml } de novo.') }
+      return { ok: false, text: `O VVBuilder recusou o arquivo: ${e.message}` + proximo('corrija e chame vvbuilder_configure_pipeline { yaml } de novo.') }
     }
     if (r.status >= 400) throw erroHttp('PUT', '/api/esteira', r)
     limpar()
@@ -160,7 +160,7 @@ module.exports = function esteira({ erroHttp }) {
       ok: true,
       proposta: id,
       text: `Proposta ${id} válida, nada gravado.\n${resumoSimulacao(dados)}` +
-        proximo(`vvbuilder_montar_esteira { proposta: "${id}" }: a pessoa vê o arquivo no balão do VVBuilder e aplica ou recusa.`),
+        proximo(`vvbuilder_configure_pipeline { proposal: "${id}" }: a pessoa vê o arquivo no balão do VVBuilder e aplica ou recusa.`),
       mudancas: (dados && dados.mudancas) || [],
       fora_do_arquivo: (dados && dados.fora_do_arquivo) || []
     }
@@ -170,14 +170,14 @@ module.exports = function esteira({ erroHttp }) {
     limpar()
     const id = String(ctx.args.proposta || '').trim()
     const p = propostas.get(id)
-    if (!p) throw erro(`Proposta ${id || '(sem id)'} não existe ou passou de uma hora: chame vvbuilder_montar_esteira { yaml } de novo.`)
+    if (!p) throw erro(`Proposta ${id || '(sem id)'} não existe ou passou de uma hora: chame vvbuilder_configure_pipeline { yaml } de novo.`)
     p.pedida = true
     const inicio = Date.now()
     while (p.estado === 'proposta' && Date.now() - inicio + ESPERA.voltaMs <= ESPERA.ms) {
       await new Promise((resolve) => setTimeout(resolve, ESPERA.voltaMs))
     }
     if (p.estado === 'aplicada') {
-      return { ok: true, estado: 'aplicada', proposta: id, text: `A pessoa aplicou a esteira ${id} no balão.\n${resumoSimulacao(p.resultado)}` + proximo('chame vvbuilder_iniciar_projeto de novo com os mesmos argumentos.') }
+      return { ok: true, estado: 'aplicada', proposta: id, text: `A pessoa aplicou a esteira ${id} no balão.\n${resumoSimulacao(p.resultado)}` + proximo('chame vvbuilder_start_project de novo com os mesmos argumentos.') }
     }
     if (p.estado === 'recusada') {
       return { ok: false, estado: 'recusada', proposta: id, ...(p.nota && { nota: p.nota }), text: `A pessoa recusou a esteira ${id}${p.nota ? `: ${p.nota}` : ''}.` + proximo('pergunte à pessoa o que mudar, ou proponha de novo.') }
@@ -185,7 +185,7 @@ module.exports = function esteira({ erroHttp }) {
     return {
       ok: false, estado: 'esperando', proposta: id,
       text: `A esteira ${id} espera a pessoa no balão do VVBuilder (Aplicar ou Recusar)${p.erro ? `; a última tentativa falhou: ${p.erro}` : ''}.` +
-        proximo(`avise a pessoa e chame vvbuilder_montar_esteira { proposta: "${id}" } de novo para saber a resposta.`)
+        proximo(`avise a pessoa e chame vvbuilder_configure_pipeline { proposal: "${id}" } de novo para saber a resposta.`)
     }
   }
 

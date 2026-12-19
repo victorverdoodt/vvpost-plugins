@@ -50,7 +50,7 @@ function erroHttp(method, url, r) {
 // Leituras compartilhadas: o Explorador, o balão, a barra de status, o histórico e a página leem as mesmas filas do
 // orquestrador a cada poucos segundos, e o VVPost limita a 120 requisições por minuto tudo o que o plugin faz. A mesma
 // leitura dentro de LEITURA_MS (ou a que ainda está em voo) é reaproveitada; qualquer escrita (send) esquece tudo.
-const LEITURA_MS = 5000
+const LEITURA_MS = 10000
 const leituras = new Map()
 // Os testes trocam as respostas entre uma chamada e outra: neles a validade é zero (_validade(0)), menos no que testa isto.
 let escala = 1
@@ -68,9 +68,13 @@ async function json(ctx, url, validadeMs = LEITURA_MS) {
     if (r.status >= 400) throw erroHttp('GET', url, r)
     return r.json()
   })()
-  leituras.set(url, { ate: agora + validadeMs, valor })
-  // A falha não fica guardada: a próxima leitura tenta de novo.
-  valor.catch(() => { if (leituras.get(url)?.valor === valor) leituras.delete(url) })
+  const entrada = { ate: Infinity, valor }
+  leituras.set(url, entrada)
+  // Compartilha a leitura em voo. Durante uma queda, evita repetir o erro a cada renderização.
+  valor.then(
+    () => { entrada.ate = Date.now() + validadeMs },
+    () => { entrada.ate = Date.now() + Math.min(validadeMs, 5000) }
+  )
   return valor
 }
 
@@ -438,13 +442,13 @@ function noDoDestino(repo, projetos, opts) {
     return {
       id, label: ehProjeto ? `${d.rotulo}: sem Git` : 'Workspace sem Git', tone: 'warning', badge: 'setup', route: 'inicio' + (ehProjeto ? '/' + d.projeto : ''),
       detail: ehProjeto
-        ? 'O VVBuilder trabalha num repositório Git: no Início do VVBuilder, inicie o Git deste projeto (ou pela árvore Workspace do Explorador, que também liga ao GitHub).'
-        : 'O VVBuilder trabalha num repositório Git: inicie o Git aqui (painel Git, Inicializar repositório, e um commit), escolha um projeto com Git no Início do VVBuilder ou comece um repositório vazio no VVBuilder.'
+        ? 'O VVBuilder trabalha num repositório Git: na Visão geral do VVBuilder, inicie o Git deste projeto (ou pela árvore Workspace do Explorador, que também liga ao GitHub).'
+        : 'O VVBuilder trabalha num repositório Git: inicie o Git aqui (painel Git, Inicializar repositório, e um commit), escolha um projeto com Git na Visão geral do VVBuilder ou comece um repositório vazio no VVBuilder.'
     }
   }
   if (repo && repo.naoLigado) {
     const d = repo.destino
-    return { id, label: titulo(d.nome), detail: 'ainda não ligado ao VVBuilder: peça algo neste projeto pelo Início e ele se liga', tone: 'muted', route: 'inicio/' + d.projeto }
+    return { id, label: titulo(d.nome), detail: 'O primeiro pedido pelo chat conecta este projeto.', tone: 'muted', route: 'inicio/' + d.projeto }
   }
   if (repo && repo.erro) return { id, label: varios ? rotulo : 'Repositório', detail: repo.erro, tone: 'danger', route: 'inicio' }
   if (!repo) return null
@@ -489,9 +493,9 @@ function noDoDestino(repo, projetos, opts) {
   }
 }
 
-// ---- O projeto iniciado pelo MCP (vvbuilder_iniciar_projeto) -------------------------------------------------------
-// O chat cria o projeto e o Git com o contexto pelo VVPost (iniciar_projeto) e pede o job principal por
-// vvbuilder_iniciar_projeto. Um comando não tem o Git do workspace (o ctx dele só traz args e http) nem a diretiva sync:
+// ---- O projeto iniciado pelo MCP (vvbuilder_start_project) -------------------------------------------------------
+// O chat cria o projeto e o Git com o contexto pelo VVPost (start_project) e pede o job principal por
+// vvbuilder_start_project. Um comando não tem o Git do workspace (o ctx dele só traz args e http) nem a diretiva sync:
 // quem lê o Git e pede ao app o envio do bundle é a leitura de uma página. Desde o VVPost 0.5.45, o app faz essa leitura
 // (a do Explorador) enquanto o comando espera, sem janela visível; antes, só o Explorador a cada 30 s com a janela
 // visível ou a caixa da central. O comando marca o projeto aqui (o processo do plugin é
@@ -571,7 +575,7 @@ async function reposDoWorkspace(ctx) {
     const d = ds.find((x) => x.aberto) || ds.find((x) => x.git !== 'raiz') || ds[0]
     const rotulo = ds.map((x) => x.rotulo).join(', ')
     const id = d.projeto === '/' || d.git === 'raiz' ? 'repo' : 'repo-' + d.projeto
-    // O projeto que o vvbuilder_iniciar_projeto marcou se liga como o aberto: o comando espera os commits dele.
+    // O projeto que o vvbuilder_start_project marcou se liga como o aberto: o comando espera os commits dele.
     const pendente = ds.some(ehPendente)
     if (!ds.some((x) => x.aberto) && !conhecidos.has(nome) && !pendente) return { id, rotulo, repo: { naoLigado: true, destino: d } }
     const repo = await repositorio(ctx, d).catch((e) => ({ erro: e.message, destino: d }))
@@ -677,7 +681,7 @@ async function explorerDoVVBuilder(ctx) {
   const out = { items }
   // O app manda um sync por vez: o primeiro Git que precisa (o aberto vem primeiro); os outros vão nas próximas leituras.
   // Com a principal do VVBuilder ainda fora do workspace, o envio iria recusado: o onlyNew faz o app não mandar nada.
-  // O projeto marcado pelo vvbuilder_iniciar_projeto vai antes: um comando espera por ele.
+  // O projeto marcado pelo vvbuilder_start_project vai antes: um comando espera por ele.
   const proximo = [...ws.grupos.filter((g) => g.pendente), ...ws.grupos.filter((g) => !g.pendente)].map((g) => g.repo).find(precisaSync)
   if (proximo) out.sync = proximo.sync
   return out
@@ -1141,8 +1145,8 @@ async function chatThreads(ctx) {
   for (const j of esperando.rows || []) threads.push({ id: 'job:' + j.id, title: tituloChat(j), detail: [ROTULO[j.status] || j.status, j.repo].filter(Boolean).join(' · '), badge: curto(j.status), tone: 'warning', waiting: true })
   // Rodando, mas com uma pergunta aberta para a pessoa no canal (um segredo que falta, por exemplo): também espera você.
   const rodam = rodando.rows || []
-  const perguntas = await Promise.all(rodam.map((j) => (j.status === 'running' ? json(ctx, '/api/jobs/' + j.id + '/canal').catch(() => []) : [])))
-  const pede = rodam.map((_, i) => (Array.isArray(perguntas[i]) ? perguntas[i] : []).some((m) => m.tipo === 'pergunta' && m.estado === 'aberta' && m.para === 'pessoa'))
+  const perguntas = await Promise.all(rodam.map((j) => (j.status === 'running' && typeof j.pergunta_pessoa !== 'boolean' ? json(ctx, '/api/jobs/' + j.id + '/canal', 30000).catch(() => []) : [])))
+  const pede = rodam.map((j, i) => j.pergunta_pessoa ?? (Array.isArray(perguntas[i]) ? perguntas[i] : []).some((m) => m.tipo === 'pergunta' && m.estado === 'aberta' && m.para === 'pessoa'))
   rodam.forEach((j, i) => {
     if (pede[i]) threads.push({ id: 'job:' + j.id, title: tituloChat(j), detail: ['pergunta para você', j.repo, j.current_step].filter(Boolean).join(' · '), badge: 'responder', tone: 'warning', waiting: true })
   })
@@ -1157,16 +1161,23 @@ async function chatThreads(ctx) {
   // O pedido novo do balão (chat.create): no Git do projeto aberto no VVPost, que é onde o VVBuilder trabalha.
   const destino = destinoDe(ctx.params)
   const nome = destino && destino.nome
-  const create = nome && {
-    placeholder: 'O que você quer? Ex.: cubra o endpoint de login com cenários e faça passar.',
-    detail: `${destino.projeto !== '/' ? `No projeto ${destino.rotulo} (repositório ${nome})` : `No repositório ${nome}`}. Executar abre uma execução na esteira; Conversar fala com o agente antes. Outro projeto: no Início do VVBuilder.`,
-    actions: [{ id: 'executar', label: 'Executar', primary: true }, { id: 'conversar', label: 'Conversar' }, { id: 'conversar-aprovando', label: 'Conversar, aprovando cada ferramenta' }],
+  const create = nome && !setup?.some((passo) => !passo.done) && {
+    placeholder: 'Pergunte ou peça uma alteração no projeto…',
+    detail: (destino.projeto !== '/' ? destino.rotulo + ' · ' + nome : nome) +
+      (destino.info?.changes ? ' · O agente isolado recebe apenas commits. Para incluir edições locais, escolha Workspace.' : ''),
+    options: [{ id: 'workflow', label: 'Fluxo de trabalho', value: 'conversar', choices: [
+      { value: 'conversar', label: 'Agente direto' },
+      { value: 'conversar-aprovando', label: 'Aprovar ferramentas' },
+      { value: 'leitura', label: 'Só leitura' },
+      { value: 'executar', label: 'Com esteira' }
+    ] }],
+    actions: [{ id: 'enviar', label: 'Enviar', primary: true }],
     attachments: ANEXOS
   }
   // Sem repositório e sem nada na lista, o balão ficaria vazio e mudo: um passo de preparo diz o que falta. Com conversas,
   // o passo não entra (um passo pendente esconde a lista); a página da execução conta onde a entrega ficou.
-  if (!create && !threads.length && setup) {
-    // Pelo chat (relay) nada falta: o iniciar_projeto do MCP do VVPost cria o projeto com o Git dele. O passo é só para
+  if (!nome && !threads.length && setup) {
+    // Pelo chat (relay) nada falta: o start_project do MCP do VVPost cria o projeto com o Git dele. O passo é só para
     // pedir pelo balão, e o botão leva ao Início, onde iniciar o Git é um clique.
     setup.push(passoDoGit(destino))
   }
@@ -1385,11 +1396,17 @@ async function conversaOuExecucao(ctx) {
   if (a.tipo === 'conversa') {
     const c = await json(ctx, '/api/conversas/' + a.id)
     const aberta = ['conversa', 'running'].includes(c.status)
+    const turno = c.status === 'running' && /^turno-(\d+)/.exec(c.turno_atual || '')
+    const head = c.status === 'conversa' && c.modo === 'edicao' && c.diff_stat && c.previa?.head
+    const entrega = head && /^[a-f0-9]{40}$/.test(head) ? [
+      { id: 'ver-diff-' + head, label: 'Ver alterações', primary: true },
+      { id: 'aplicar-' + head, label: 'Aplicar no projeto', confirm: 'Clique de novo para juntar as alterações ao Git do projeto' }
+    ] : []
     const verificando = c.status === 'running' && /^verificar-/.test(c.turno_atual || '')
     // Verificar (orquestrador conversa_verificar.py): os gates, e o Revisor se pedido, na pasta da conversa, sem virar
     // execução. Só a conversa em modo edição muda a pasta, e só entre um turno e outro.
     const verificar = c.status === 'conversa' && c.modo === 'edicao'
-      ? [{ id: 'verificar', label: 'Rodar os gates' }, ...(c.diff_stat ? [{ id: 'verificar-revisor', label: 'Gates e Revisor' }] : [])]
+      ? [{ id: 'verificar', label: 'Executar testes' }, ...(c.diff_stat ? [{ id: 'verificar-revisor', label: 'Testar e revisar' }] : [])]
       : []
     // Aprovar cada ferramenta (orquestrador conversa_permissoes.py): o pedido aberto do agente vira mensagem e botões.
     const pedido = aberta && (c.permissoes || [])[0]
@@ -1401,11 +1418,19 @@ async function conversaOuExecucao(ctx) {
     const liberar = aberta && c.aprovar_ferramentas ? [{ id: 'liberar-tudo', label: 'Liberar tudo', confirm: 'Clique de novo: o agente roda tudo sem perguntar até o fim da conversa' }] : []
     return {
       title: c.titulo || 'Conversa #' + c.id,
-      detail: [c.repo, c.modo, c.status === 'running' ? (verificando ? 'verificando: gates' : 'o agente está respondendo') : null].filter(Boolean).join(' · '),
-      route: 'conversa/' + c.id,
-      messages: reacoes([...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...permissoes]),
-      actions: aberta ? [...decidir, ...liberar, ...verificar, { id: 'virar-job', label: 'Virar execução' }, { id: 'encerrar', label: 'Encerrar', confirm: 'Clique de novo para encerrar' }] : [],
-      ...(aberta && { compose: { placeholder: 'Escreva para o agente', attachments: ANEXOS } }),
+      detail: [c.repo, c.modo === 'leitura' ? 'Só leitura' : 'Edição', c.status === 'running' ? (verificando ? 'verificando: gates' : 'o agente está respondendo') : null].filter(Boolean).join(' · '),
+
+      messages: reacoes([...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : 'Agente', me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...(c.diff_stat && c.status === 'conversa' ? [{
+        id: 'resumo-diff', from: 'VVBuilder', kind: 'Alterações', text: String(c.diff_stat).slice(0, 3000) + (entrega.length ? '' : '\nPrévia Git indisponível. Use Continuar com esteira para entregar.'), at: c.atualizada
+      }] : []), ...permissoes]),
+      actions: aberta ? [
+        ...decidir, ...liberar,
+        ...(turno ? [{ id: 'parar-' + turno[1], label: 'Parar resposta' }] : []),
+        ...entrega, ...verificar,
+        ...(c.status === 'conversa' && !c.virou_job ? [{ id: 'virar-job', label: 'Continuar com esteira' }] : []),
+        { id: 'encerrar', label: entrega.length ? 'Descartar e encerrar' : 'Encerrar', confirm: 'Encerrar sem aplicar novas mudanças? O histórico será mantido.' }
+      ] : [],
+      ...(aberta && { compose: { placeholder: 'Escreva para o agente', ...(c.status === 'running' && { defer: true }), attachments: ANEXOS } }),
       ...(aberta && (opcoes = await seletores(ctx, c.override)) && { options: opcoes })
     }
   }
@@ -1470,16 +1495,17 @@ async function conversaOuExecucao(ctx) {
   if (volta) actions.push({ id: 'trazer', label: 'Trazer para o projeto', primary: true })
   const steps = etapas(j, d.tasks)
   const live = await agoraDoJob(ctx, j).catch(() => undefined)
-  // No relay, o balão acompanha o que o chat faz (o log do passo) e não tem caixa de escrever: a conversa é no chat.
+  // O host oferece a entrega por fila somente com o túnel ativo.
   const relay = logDoRelay(d.events)
   if (doRelay(j) || relay.length) {
     messages.push(...relay)
     messages.sort((x, y) => String(x.at || '').localeCompare(String(y.at || '')))
     return {
+      relayThread: { execucao: j.id, repo: j.repo, passo: j.current_step || '', criada: j.created_at || '', titulo: j.title || '' },
       title: (doRelay(j) ? '' : RELAY_NOME + ' · ') + tituloChat(j),
       detail: [RELAY_NOME, ROTULO[j.status] || j.status, repoDoJob(j), j.current_step && 'passo ' + j.current_step].filter(Boolean).join(' · '),
       route: 'execucoes/' + j.id,
-      messages: messages.length ? messages : [{ id: 'relay-vazio', from: RELAY_NOME, text: 'O passo espera o chat ligado ao MCP do VVPost pegar a tarefa (vvbuilder_pegar_tarefa). O que ele fizer aparece aqui.' }],
+      messages: messages.length ? messages : [{ id: 'relay-vazio', from: RELAY_NOME, text: 'O passo espera o chat ligado ao MCP do VVPost pegar a tarefa (vvbuilder_claim_task). O que ele fizer aparece aqui.' }],
       actions,
       ...(steps && { steps }),
       ...(live && { live })
@@ -1528,6 +1554,27 @@ async function chatAction(ctx) {
   // O seletor de CLI, modelo e esforço (options) manda a ação na hora em que a pessoa troca.
   if (acao === 'options') return trocarModelo(ctx, a.id, p.options)
   if (a.tipo === 'conversa') {
+    const parar = /^parar-(\d+)$/.exec(acao)
+    if (parar) {
+      await send(ctx, 'POST', '/api/conversas/' + a.id + '/interromper/' + parar[1], {})
+      return { message: 'Interrupção solicitada. A conversa continua aberta.' }
+    }
+    const entrega = /^(ver-diff|aplicar)-([a-f0-9]{40})$/.exec(acao)
+    if (entrega) {
+      const c = await json(ctx, '/api/conversas/' + a.id)
+      if (c.status !== 'conversa' || c.modo !== 'edicao' || c.previa?.head !== entrega[2] || !c.diff_stat)
+        throw new Error('A conversa mudou. Confira as alterações atuais antes de continuar.')
+      const alvoGit = destinoDoRepo(p, c.repo)
+      const origem = ondeDoJob(c)
+      if (!origem.path && !alvoGit) throw new Error('Abra o projeto de origem para receber as alterações.')
+      const onde = { ...doProjeto(alvoGit), ...origem }
+      const url = '/api/jobs/' + a.id + '/vvpost/previa?expected=' + entrega[2]
+      if (entrega[1] === 'ver-diff') return {
+        review: { ...onde, url, title: c.titulo, detail: c.repo, base: c.previa.base, key: String(a.id), actions: [] },
+        message: 'Confira as mudanças no painel Git. Para aplicar, volte à conversa.'
+      }
+      return { receive: { ...onde, url, branch: 'vvbuilder/conversa-' + a.id + '-' + entrega[2].slice(0, 10), merge: true } }
+    }
     const ferramenta = /^ferramenta-(aprovar|sempre|negar)-(\d+)$/.exec(acao)
     if (ferramenta) {
       const aprovar = ferramenta[1] !== 'negar'
@@ -1546,7 +1593,7 @@ async function chatAction(ctx) {
     }
     if (acao === 'virar-job') {
       const r = await send(ctx, 'POST', `/api/conversas/${a.id}/virar-job`, {})
-      return { message: r && r.id ? `A conversa virou a execução #${r.id}.` : 'A conversa virou uma execução.' }
+      return { ...(r?.id && { chat: 'job:' + r.id }), message: r && r.id ? `A conversa virou a execução #${r.id}.` : 'A conversa virou uma execução.' }
     }
     if (acao === 'encerrar') {
       await send(ctx, 'POST', `/api/conversas/${a.id}/encerrar`, { por: 'vvpost' })
@@ -1676,11 +1723,11 @@ async function menu(ctx) {
   const origem = origemDo(repo.destino)
   const r = await send(ctx, 'POST', '/api/jobs', { title: titulo.slice(0, 200), issue, repo: repo.nome, ...(origem && { origem }) })
   const out = { message: `Execução #${r && r.id} aberta no VVBuilder: ${titulo}.`, ...(r && r.id && { chat: 'job:' + r.id }) }
-  if (repo.sync && repo.estado.head !== repo.info.head) out.sync = repo.sync
+  if (precisaSync(repo)) out.sync = repo.sync
   return out
 }
 
-const SEM_GIT = 'O projeto aberto no VVPost não está num repositório Git: o VVBuilder trabalha sobre o histórico commitado. Inicie o Git dele no Início do VVBuilder.'
+const SEM_GIT = 'O projeto aberto no VVPost não está num repositório Git: o VVBuilder trabalha sobre o histórico commitado. Inicie o Git dele na Visão geral do VVBuilder.'
 
 /** O título da execução pedida no balão: o do item do menu ou a primeira linha do pedido. */
 function tituloDoPedido(texto, t) {
@@ -1699,7 +1746,12 @@ async function chatCreate(ctx) {
   const texto = String(p.text || '').trim()
   if (!texto) throw Object.assign(new Error('Escreva o pedido na caixa.'), { code: 'BAD_PARAMS' })
   // Só o relay e o MCP do VVPost desligado: a execução ficaria na fila sem ninguém pegar. Diz o que falta antes.
-  if (relayParado(p.relay) && soRelayParado(await json(ctx, '/api/state'), p.relay)) throw Object.assign(new Error(RELAY_PARADO), { code: 'RELAY_OFF' })
+  if (p.relay) {
+    const estado = await json(ctx, '/api/state')
+    if (soRelayParado(estado, p.relay)) throw Object.assign(new Error(RELAY_PARADO), { code: 'RELAY_OFF' })
+    const falta = preparo(estado, undefined, p.relay).find((passo) => !passo.done)
+    if (falta) throw Object.assign(new Error(falta.detail || falta.label), { code: 'NOT_READY' })
+  }
   // projeto: o Início pede num projeto do workspace; sem ele, o aberto no VVPost.
   const repo = await repositorio(ctx, destinoDe(ctx.params, p.projeto))
   if (!repo) throw Object.assign(new Error(SEM_GIT), { code: 'NO_REPO' })
@@ -1708,12 +1760,14 @@ async function chatCreate(ctx) {
   const daOrigem = (o) => (o ? { origem: o } : {})
   const origem = origemDo(repo.destino)
   let out
-  const conversar = p.action === 'conversar' || p.action === 'conversar-aprovando'
+  const fluxo = p.action && p.action !== 'enviar' ? p.action : p.options?.workflow || 'conversar'
+  if (!['conversar', 'conversar-aprovando', 'leitura', 'executar'].includes(fluxo)) throw Object.assign(new Error('Fluxo desconhecido.'), { code: 'BAD_PARAMS' })
+  const conversar = fluxo !== 'executar'
   if (!conversar && (p.attachments || []).length) throw Object.assign(new Error('Anexos vão numa conversa: use Conversar.'), { code: 'BAD_PARAMS' })
   if (conversar) {
     const anexos = await subirAnexos(ctx, p.attachments)
-    const aprovando = p.action === 'conversar-aprovando'
-    const r = await send(ctx, 'POST', '/api/conversas', { repo: repo.nome, titulo, mensagem: texto, por: 'vvpost', ...daOrigem(origem), ...(anexos.length && { anexos }), ...(aprovando && { aprovar_ferramentas: true }) })
+    const aprovando = fluxo === 'conversar-aprovando'
+    const r = await send(ctx, 'POST', '/api/conversas', { repo: repo.nome, titulo, mensagem: (texto + notaDoProjeto(repo.destino)).slice(0, 20000), por: 'vvpost', ...(fluxo === 'leitura' && { modo: 'leitura' }), ...daOrigem(origem), ...(anexos.length && { anexos }), ...(aprovando && { aprovar_ferramentas: true }) })
     out = { message: `Conversa aberta: ${titulo}. ${aprovando ? 'O agente pede aqui antes de mudar um arquivo ou rodar um comando.' : 'O agente responde aqui.'}`, ...(r && r.id && { chat: 'conversa:' + r.id }) }
   } else {
     const deOnde = p.target && ALVO[p.target.kind] ? `\n\nPedido pelo VVPost (clique direito em ${titulo}).` : '\n\nPedido pelo VVPost.'
@@ -1721,7 +1775,7 @@ async function chatCreate(ctx) {
     out = { message: `Execução #${r && r.id} aberta: o Planner começa por aqui.`, ...(r && r.id && { chat: 'job:' + r.id }) }
   }
   // O VVBuilder só vê o que está commitado: manda os commits novos antes de o Planner ler.
-  if (repo.sync && repo.estado.head !== repo.info.head) out.sync = repo.sync
+  if (precisaSync(repo)) out.sync = repo.sync
   return out
 }
 
@@ -1870,9 +1924,9 @@ async function pergunta(ctx) {
  * O que as frentes escreveram para a central do VVPost (method "central.inbox", orquestrador central_caixa.py): o VVPost
  * pergunta de tempos em tempos com params.after (o maior id já visto) e acorda a central com cada item novo.
  */
-/** O repositório do workspace aberto no VVPost, cadastrado pela caixa da central: o vvbuilder_pedir sem --repo usa ele. */
+/** O repositório do workspace aberto no VVPost, cadastrado pela caixa da central: o vvbuilder_create_job sem --repo usa ele. */
 let repoAberto = null
-/** A pasta e o remoto desse repositório (origem do job que o vvbuilder_pedir abre nele). */
+/** A pasta e o remoto desse repositório (origem do job que o vvbuilder_create_job abre nele). */
 let origemAberta = null
 
 async function centralInbox(ctx) {
@@ -1886,7 +1940,7 @@ async function centralInbox(ctx) {
     origemAberta = origemDo(repo.destino)
   }
   anotarPendentes(ctx.params, repo)
-  // Com o aberto em dia, o projeto que o vvbuilder_iniciar_projeto marcou manda os commits por aqui também: com a
+  // Com o aberto em dia, o projeto que o vvbuilder_start_project marcou manda os commits por aqui também: com a
   // central ligada, ele fica pronto mesmo sem o Explorador na tela.
   const pendente = precisaSync(repo) ? null : await syncDePendente(ctx)
   const itens = await json(ctx, `/api/central/caixa?desde=${after}`)
@@ -1905,7 +1959,7 @@ async function centralInbox(ctx) {
       text: String(m.texto || ''),
       thread: 'job:' + m.job_id,
       ...(m.tipo === 'pergunta' && { question: true }),
-      reply: `vvbuilder_mensagem { id: ${m.job_id}, responde: ${m.id}, texto }`
+      reply: `vvbuilder_send_message { id: ${m.job_id}, reply_to: ${m.id}, text }`
     }))]
   }
 }
@@ -1960,7 +2014,7 @@ const METODOS = {
 }
 
 // vvpost vvbuilder <comando> e as ferramentas vvbuilder_* do MCP (contributes.commands), pelo conector vvbuilder.
-/** A espera do vvbuilder_iniciar_projeto (os testes encurtam): até 45 s, relendo o repositório a cada 2 s. */
+/** A espera do vvbuilder_start_project (os testes encurtam): até 45 s, relendo o repositório a cada 2 s. */
 const TEMPOS = { prontoMs: 45000, voltaMs: 2000 }
 const COMANDOS = require('./comandos')({ json, send, status, ROTULO, erroHttp, repoAberto: () => repoAberto, origemAberta: () => origemAberta, projetos, nomeDoRepo, TEMPOS })
 

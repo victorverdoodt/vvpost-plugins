@@ -1,0 +1,11 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const grade = linhas => require('./index').commands.grade.run({args:{linhas, legenda:'{"X":"#FF8866"}'}})
+test('agrupa pixels e preserva o fundo', async () => {
+  const r = await grade('.X\nXX')
+  assert.equal(r.painted,3)
+  assert.equal(r.ops.length,1)
+  assert.deepEqual(r.ops[0].points[0],{x:1,y:0})
+  await assert.rejects(grade('.X\nX'))
+  await assert.rejects(grade('Z'))
+})

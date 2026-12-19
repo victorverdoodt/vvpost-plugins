@@ -1,0 +1,7 @@
+{
+  "summary": "Compila uma grade de pixel art em operações draw.batch para o Aseprite AI Artist, com validação de linhas, cores e transparência.",
+  "categories": [
+    "outro"
+  ],
+  "license": "MIT"
+}

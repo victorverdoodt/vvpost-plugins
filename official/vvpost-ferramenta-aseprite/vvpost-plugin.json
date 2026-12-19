@@ -1,0 +1,38 @@
+{
+  "id": "vvpost-ferramenta-aseprite",
+  "name": "Aseprite AI Artist",
+  "version": "0.1.0",
+  "description": "Compila uma grade de pixel art em operações draw.batch para o Aseprite AI Artist, com validação de linhas, cores e transparência.",
+  "author": "VVPost",
+  "main": "index.js",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.55-beta"
+  },
+  "contributes": {
+    "commands": {
+      "namespace": "aseprite",
+      "items": [
+        {
+          "name": "grade",
+          "description": "Compila uma grade de pixel art em operações draw.batch para o Aseprite AI Artist, com validação de linhas, cores e transparência.",
+          "access": "read",
+          "args": [
+            {
+              "name": "linhas",
+              "type": "string",
+              "required": true,
+              "description": "Uma linha por fileira de pixels. Ponto é transparência."
+            },
+            {
+              "name": "legenda",
+              "type": "string",
+              "required": true,
+              "description": "Objeto JSON com uma cor #RRGGBB por símbolo."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -596,7 +596,8 @@ const semNada = { '/api/jobs/page': { rows: [] }, '/api/conversas': [] }
 test('regressão V3: chat.threads oferece o pedido novo no repositório do workspace; sem Git, não', async () => {
   const r = await plugin.pages.console.call(ctx(semNada, 'chat.threads', { repo }))
   assert.deepEqual(r.threads, [])
-  assert.deepEqual(r.create.actions.map((a) => a.id), ['executar', 'conversar', 'conversar-aprovando'])
+  assert.deepEqual(r.create.actions.map((a) => a.id), ['enviar'])
+  assert.equal(r.create.options[0].value, 'conversar')
   assert.equal(r.create.attachments.max, 10)
   assert.match(r.create.detail, /loja/)
   const sem = await plugin.pages.console.call(ctx(semNada, 'chat.threads', {}))
@@ -640,7 +641,7 @@ test('instalação: o Compose do plugin usa só as imagens do manifesto, os segr
   const path = require('node:path')
   const manifesto = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   const c = manifesto.contributes.pages[0].containers
-  const compose = fs.readFileSync(path.join(__dirname, c.compose), 'utf8')
+  const compose = fs.readFileSync(path.join(__dirname, c.compose), 'utf8').replace(/\r\n/g, '\n')
   const imagens = [...compose.matchAll(/^\s+image:\s*(\S+)\s*$/gm)].map((m) => m[1])
   assert.deepEqual([...new Set(imagens)].sort(), [...c.images].sort())
   assert.match(compose, new RegExp('^name: ' + c.project + '$', 'm'))
@@ -660,7 +661,7 @@ test('instalação: o login das CLIs grava as variáveis que o Compose passa ao 
   const path = require('node:path')
   const manifesto = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   const c = manifesto.contributes.pages[0].containers
-  const compose = fs.readFileSync(path.join(__dirname, c.compose), 'utf8')
+  const compose = fs.readFileSync(path.join(__dirname, c.compose), 'utf8').replace(/\r\n/g, '\n')
   for (const v of [c.login.home, c.login.agents]) assert.match(compose, new RegExp(`^\\s+${v}: \\$\\{${v}:-\\}$`, 'm'), v)
   // Os ids e as pastas são os de LOGINS em worker/vvbuilder_worker/login_cli.py.
   assert.deepEqual(Object.fromEntries(c.login.options.map((o) => [o.id, o.dir])), {
@@ -1103,7 +1104,7 @@ test('explorer por projeto: liga o aberto e os já conhecidos, manda os commits 
   assert.equal(de('repo-site').label, 'Site · site')
   assert.equal(de('repo-site').route, 'inicio/site')
   // A raiz (Compartilhado e Loja) não está no VVBuilder: espera um pedido, sem cadastro.
-  assert.match(de('repo').detail, /ainda não ligado/)
+  assert.match(de('repo').detail, /primeiro pedido pelo chat/)
   assert.equal(de('repo').label, 'Compartilhado (raiz), Loja · ws')
   assert.equal(de('repo-blog').badge, '✓')
   assert.ok(!c.pedidos.some((p) => p.url === '/api/repos/ws/vvpost'), 'a raiz não se cadastra sozinha')
@@ -1118,7 +1119,7 @@ test('explorer por projeto: liga o aberto e os já conhecidos, manda os commits 
 })
 
 test('pedido num projeto que usa o Git da raiz: vai ao repositório da raiz com a pasta do projeto no pedido', async () => {
-  const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/ws/vvpost': { head: 'a'.repeat(40) }, '/api/jobs': { id: 31 } }, 'chat.create', { text: 'Tela de produtos', projeto: 'loja', repo: raizInfo, projects: workspace() })
+  const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/ws/vvpost': { head: 'a'.repeat(40) }, '/api/jobs': { id: 31 } }, 'chat.create', { text: 'Tela de produtos', action: 'executar', projeto: 'loja', repo: raizInfo, projects: workspace() })
   const r = await plugin.pages.console.call(c)
   const job = c.pedidos.find((p) => p.url === '/api/jobs').body
   assert.equal(job.repo, 'ws')
@@ -1401,7 +1402,7 @@ test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets'
 test('instalação: os kits vão por cima da imagem do worker, e a aba só manda ids ao VVPost', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, 'vvpost-plugin.json'), 'utf8'))
   const c = m.contributes.pages[0].containers
-  const compose = fs.readFileSync(path.join(__dirname, c.compose), 'utf8')
+  const compose = fs.readFileSync(path.join(__dirname, c.compose), 'utf8').replace(/\r\n/g, '\n')
   assert.ok(c.images.includes(c.kits.base))
   assert.match(c.kits.base, /vvbuilder-worker:/)
   assert.match(compose, new RegExp('^  worker:\\n    image: ' + c.kits.base.replace(/[.]/g, '\\.') + '$', 'm'))
@@ -1555,7 +1556,7 @@ test('conversa: Rodar os gates e Gates e Revisor só em edição entre turnos, e
   const leitura = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa({ modo: 'leitura' }) }, 'chat.thread', { id: 'conversa:9' }))
   assert.deepEqual(ids(leitura), ['virar-job', 'encerrar'])
   const rodando = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa({ status: 'running', turno_atual: 'verificar-3' }) }, 'chat.thread', { id: 'conversa:9' }))
-  assert.deepEqual(ids(rodando), ['virar-job', 'encerrar'])
+  assert.deepEqual(ids(rodando), ['encerrar'])
   assert.match(rodando.detail, /verificando: gates/)
   const c = ctx({ '/api/conversas/9/verificar': { ok: true, turno: 3 } }, 'chat.action', { id: 'conversa:9', action: 'verificar-revisor' })
   const r = await plugin.pages.console.call(c)
@@ -1706,7 +1707,7 @@ test('chat.thread: resposta que é só emoji vira reação na mensagem respondid
   ])
 })
 
-test('central.inbox e vvbuilder_caixa: o que as frentes escreveram para a central, e a resposta pelo canal com responde', async () => {
+test('central.inbox e vvbuilder_inbox: o que as frentes escreveram para a central, e a resposta pelo canal com responde', async () => {
   const caixa = [
     { id: 4, job_id: 12, job_titulo: 'Paginação', job_status: 'running', de: 'coder', tipo: 'pergunta', texto: 'Postgres ou SQLite?', estado: 'aberta', criado_em: '2026-12-14T10:00:00Z' },
     { id: 9, job_id: 13, job_titulo: 'Login', job_status: 'running', de: 'planner', tipo: 'texto', texto: 'Plano pronto', estado: null, criado_em: '2026-12-14T10:05:00Z' }
@@ -1715,7 +1716,7 @@ test('central.inbox e vvbuilder_caixa: o que as frentes escreveram para a centra
   const r = await plugin.pages.console.call(c)
   assert.equal(r.cursor, 9)
   assert.deepEqual(r.items.map((i) => [i.id, i.thread, i.question || false]), [['9', 'job:13', false]], 'a aberta já vista não volta')
-  assert.match(r.items[0].reply, /responde: 9/)
+  assert.match(r.items[0].reply, /reply_to: 9/)
 
   const lista = await plugin.commands.caixa.run({ ...ctx({ '/api/central/caixa': caixa }), args: {} })
   assert.match(lista.text, /#12 Paginação · mensagem 4 de coder \(pergunta aberta\): Postgres ou SQLite\?/)
@@ -1739,7 +1740,7 @@ test('chat.thread: a mensagem de outra frente aparece como o papel daquela execu
   assert.deepEqual(v.messages.map((m) => m.from), ['#12 Coder', 'Central'])
 })
 
-test('central.inbox: cadastra o Git do workspace aberto, pede o envio dos commits e o vvbuilder_pedir sem --repo usa ele', async () => {
+test('central.inbox: cadastra o Git do workspace aberto, pede o envio dos commits e o vvbuilder_create_job sem --repo usa ele', async () => {
   const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: 'a'.repeat(40), default_branch: 'main' }, '/api/central/caixa': [] }, 'central.inbox', { after: 0, repo })
   const r = await plugin.pages.console.call(c)
   assert.equal(c.pedidos.find((p) => p.url === '/api/repos/vvpost').body.name, 'loja')
@@ -1829,6 +1830,9 @@ test('relay: a execução no relay aparece como VVBuilder (relay), com o log das
   }, 'chat.thread', { id: 'job:12' }))
   assert.equal(r.compose, undefined)
   assert.equal(r.options, undefined)
+  assert.equal(r.relayThread.execucao, 12)
+  assert.equal(r.relayThread.repo, 'loja')
+  assert.equal(r.relayThread.passo, 'spec')
   assert.match(r.detail, /^VVBuilder \(relay\)/)
   assert.deepEqual(r.messages.map((m) => [m.from, m.kind, m.text]), [
     ['Relay', 'ação · spec', 'vvpost.consultar'],
@@ -1901,7 +1905,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.45.0')
+  assert.equal(m.version, '0.46.0')
   // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
   assert.ok(m.contributes.commands.items.length <= 40)
 })
@@ -1913,14 +1917,14 @@ test('relay: estado_da_esteira diz o próximo passo (nada, pegar o que espera, r
   assert.equal(r.modo, undefined, 'orquestrador sem modo: nada inventado')
   const esperando = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 2, em_andamento: [], ultima_atividade_ha_min: 3, modo: 'auto', ativo: true } }))
   assert.match(esperando.text, /^Relay: modo auto, ativo \(toda etapa sem agente escolhido vem para o chat\)\.\nPassos esperando: 2\./)
-  assert.match(esperando.text, /2 passo\(s\) esperando .*vvbuilder_pegar_tarefa \(pelo relay: executar \{acao: "vvbuilder_pegar_tarefa"\}\).*volte a instrucoes com o token.*chame unlock \(do VVPost\)/)
+  assert.match(esperando.text, /2 passo\(s\) esperando .*vvbuilder_claim_task.*chame vvbuilder_stage_instructions com o token.*chame unlock \(do VVPost\)/)
   assert.equal(esperando.modo, 'auto')
   assert.equal(esperando.ativo, true)
   const ocupado = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 1, em_andamento: [{ tarefa_id: 'abc', parado_ha_min: 2, acao_rodando: true, largado: false }] } }))
   assert.match(ocupado.text, /outra conversa está nele\. Não faça nada agora/)
   const largado = await rodar('estado-da-esteira', relayCtx({ 'GET /api/relay/estado': { esperando: 0, em_andamento: [{ tarefa_id: 'abc', parado_ha_min: 20, acao_rodando: false, largado: true }], modo: 'desligado', ativo: false } }))
   assert.match(largado.text, /^Relay: modo desligado, inativo\./)
-  assert.match(largado.text, /O passo abc está em andamento, mas parado há 20 min.*vvbuilder_pegar_tarefa\(tarefa_id='abc'\)/)
+  assert.match(largado.text, /O passo abc está em andamento, mas parado há 20 min.*vvbuilder_claim_task\(task_id='abc'\)/)
   // Duas leituras seguidas vão as duas ao orquestrador (o json() guardaria por 5 s), com o prazo longo.
   plugin._validade(1)
   const duas = relayCtx({ 'GET /api/relay/estado': { esperando: 0, em_andamento: [] } })
@@ -1971,9 +1975,9 @@ test('relay: pegar_tarefa devolve o token, o papel, as ações e o pedido em par
   assert.deepEqual(r1.formato_entrega, {})
   assert.equal(r1.partes, 2)
   assert.match(r1.text, /^Tarefa s1 \(repositório loja, execução #7, passo code\), parte 1 de 2 do pedido\. Papel: Coder\./)
-  assert.match(r1.text, /\nToken da etapa: tk1\. Pelo relay, cada ação vai em executar \{acao: "<nome>", argumentos: \{\.\.\.\}, token_etapa\}/)
+  assert.match(r1.text, /\nToken da etapa: tk1\. Passe o argumento token/)
   assert.match(r1.text, /\nImplemente o pedido e confira com os testes\.\n/)
-  assert.match(r1.text, /Próximo passo: leia o resto do pedido com vvbuilder_pegar_tarefa\(tarefa_id='s1', parte=2\); então chame instrucoes \{token_etapa: "tk1"\}/)
+  assert.match(r1.text, /Próximo passo: leia o resto do pedido com vvbuilder_claim_task\(task_id='s1', part=2\); então chame vvbuilder_stage_instructions\(token\)/)
   // A parte 2 sai do pedido guardado, sem pegar de novo (o orquestrador trocaria o token).
   const segunda = relayCtx({}, { 'tarefa-id': 's1', parte: 2 })
   const r2 = await rodar('pegar-tarefa', segunda)
@@ -1981,8 +1985,8 @@ test('relay: pegar_tarefa devolve o token, o papel, as ações e o pedido em par
   assert.equal(r2.token, undefined)
   assert.match(r2.text, /parte 2 de 2/)
   assert.match(r2.text, /O token da etapa é o que a parte 1 devolveu\./)
-  assert.match(r2.text, /<pedido-do-passo>\nFIM\n<\/pedido-do-passo>\nPróximo passo: chame instrucoes \{token_etapa: "<o token que você já tem>"\} \(pelo relay\) ou vvbuilder_instrucoes_da_etapa\(token\)/)
-  assert.match(r2.text, /mude com vvbuilder_escrever_arquivo ou vvbuilder_trocar_trecho/)
+  assert.match(r2.text, /<pedido-do-passo>\nFIM\n<\/pedido-do-passo>\nPróximo passo: chame vvbuilder_stage_instructions\(token\)/)
+  assert.match(r2.text, /mude com vvbuilder_write_file ou vvbuilder_replace_text/)
   // Sem o guardado (o processo do plugin reiniciou), não pega de novo sozinho (trocaria o token do chat sem ele saber):
   // diz para pegar a parte 1 outra vez, e só essa devolve o token novo.
   plugin._esquecer()
@@ -1999,12 +2003,12 @@ test('relay: pegar_tarefa devolve o token, o papel, as ações e o pedido em par
   // O Planner não ouve falar de escrever; o papel que entrega JSON ouve falar do resultado.
   const plan = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { id: 's2', prompt: 'planeje', token: 'tp', ...etapaPlan } }))
   assert.doesNotMatch(plan.text, /escrever_arquivo|trocar_trecho/)
-  assert.ok(!plan.acoes_da_etapa.includes('vvbuilder_escrever_arquivo'))
-  assert.ok(plan.acoes_da_etapa.includes('vvbuilder_entregar'))
+  assert.ok(!plan.acoes_da_etapa.includes('vvbuilder_write_file'))
+  assert.ok(plan.acoes_da_etapa.includes('vvbuilder_submit_task'))
   const critique = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { id: 's3', prompt: 'revise', token: 'tc', papel: 'Revisor', acoes: { relay: ['ler'] }, formato_entrega: { resultado: 'json' } } }))
-  assert.match(critique.text, /termine com vvbuilder_entregar\(resumo, resultado \(o JSON do papel\)\)/)
+  assert.match(critique.text, /termine com vvbuilder_submit_task\(summary, result \(o JSON do papel\)\)/)
   const nada = await rodar('pegar-tarefa', relayCtx({ 'POST /api/relay/pegar': { status: 404, corpo: { erro: 'Nenhuma tarefa esperando.' } } }))
-  assert.match(nada.text, /^Nenhuma tarefa esperando\.\nPróximo passo: chame vvbuilder_listar_tarefas/)
+  assert.match(nada.text, /^Nenhuma tarefa esperando\.\nPróximo passo: chame vvbuilder_list_tasks/)
 })
 
 test('relay: instrucoes_da_etapa lê a etapa pelo token e mostra só as ações do papel; token inválido vira o rumo', async () => {
@@ -2013,14 +2017,14 @@ test('relay: instrucoes_da_etapa lê a etapa pelo token e mostra só as ações 
   assert.equal(c.pedidos[0].url, '/api/relay/etapa?token=tp%2F%2B')
   assert.equal(r.papel, 'Planner')
   assert.equal(r.token_etapa, 'tp/+')
-  assert.deepEqual(r.acoes_da_etapa, ['vvbuilder_listar_arquivos', 'vvbuilder_ler_arquivo', 'vvbuilder_buscar', 'vvbuilder_rodar_comando', 'vvbuilder_ferramentas_do_passo',
-    'vvbuilder_esquema_da_ferramenta', 'vvbuilder_chamar_ferramenta_do_passo', 'vvbuilder_aguardar_resultado', 'vvbuilder_entregar', 'vvbuilder_desistir'])
+  assert.deepEqual(r.acoes_da_etapa, ['vvbuilder_list_files', 'vvbuilder_read_file', 'vvbuilder_search', 'vvbuilder_run_command', 'vvbuilder_list_step_tools',
+    'vvbuilder_get_tool_schema', 'vvbuilder_call_step_tool', 'vvbuilder_wait_for_result', 'vvbuilder_submit_task', 'vvbuilder_abandon_task'])
   assert.match(r.text, /^Etapa da tarefa s2 \(repositório loja, execução #7, passo plan\), em_andamento\. Papel: Planner\.\nPlaneje; não escreva arquivos\./)
   assert.match(r.text, /Ferramentas MCP do passo: só leitura; nunca install_plugins\./)
   assert.match(r.text, /\nPróximo passo: faça o papel com as ações da etapa: .*Não peça confirmação à pessoa dentro do ciclo\./)
   const vencido = await rodar('instrucoes-da-etapa', relayCtx({ 'GET /api/relay/etapa': { status: 403, corpo: { detail: { erro: 'Token da etapa inválido.', codigo: 'RELAY_TOKEN' } } } }, { token: 'velho' }))
   assert.equal(vencido.codigo, 'RELAY_TOKEN')
-  assert.match(vencido.text, /^Token da etapa inválido\.\nPróximo passo: não use mais esse token\. Volte a instrucoes sem token/)
+  assert.match(vencido.text, /^Token da etapa inválido\.\nPróximo passo: não use mais esse token\. Consulte vvbuilder_pipeline_status/)
   const sem = relayCtx({}, {})
   assert.equal((await rodar('instrucoes-da-etapa', sem)).codigo, 'SEM_TOKEN')
   assert.equal(sem.pedidos.length, 0)
@@ -2030,7 +2034,7 @@ test('relay: a etapa lista as ferramentas de plugin do worker que a esteira libe
   const kits = [{ ferramenta: 'vv-blender', plugin: 'vvpost-ferramenta-blender', uso: 'render: o PNG de uma cena | script: roda um .py' }]
   const r = await rodar('instrucoes-da-etapa', relayCtx({ 'GET /api/relay/etapa': { tarefa_id: 's1', ...etapaCode, acoes: { ...etapaCode.acoes, ferramentas_do_passo: { permitir: null, bloquear: [], kits } } } }, { token: 'tk' }))
   assert.match(r.text, /Ferramentas de plugin no worker: vv-blender \(vvpost-ferramenta-blender\): render: o PNG de uma cena \| script: roda um \.py\. /)
-  assert.match(r.text, /vvbuilder_chamar_ferramenta_do_passo\(servidor='kit', ferramenta='executar', argumentos_json='\{"ferramenta": "vv-blender", "argumentos": \[\.\.\.\]\}'\)/)
+  assert.match(r.text, /vvbuilder_call_step_tool\(server='kit', tool='executar', arguments_json='\{"ferramenta": "vv-blender", "argumentos": \[\.\.\.\]\}'\)/)
   // Sem kits liberados, ou sem mcp_chamar no papel, a linha não aparece.
   const sem = await rodar('instrucoes-da-etapa', relayCtx({ 'GET /api/relay/etapa': { tarefa_id: 's1', ...etapaCode } }, { token: 'tk' }))
   assert.doesNotMatch(sem.text, /Ferramentas de plugin/)
@@ -2074,7 +2078,7 @@ test('relay: as ações da etapa levam o token; sem token, recusa local; o 403 d
   assert.match(f.text, /^FALHOU: exit 1\nPróximo passo: veja o erro/)
   assert.equal(f.ok, false)
   const conflito = await rodar('buscar', relayCtx({ 'POST /api/relay/acoes': { status: 409, corpo: { erro: "A tarefa s1 está 'entregue'." } } }, { padrao: 'TODO', token: 'tk' }))
-  assert.match(conflito.text, /^A tarefa s1 está 'entregue'\.\nPróximo passo: volte a instrucoes sem token .*vvbuilder_pegar_tarefa/)
+  assert.match(conflito.text, /^A tarefa s1 está 'entregue'\.\nPróximo passo: consulte vvbuilder_list_tasks .*vvbuilder_claim_task/)
   const sumiu = await rodar('aguardar-resultado', relayCtx({}, { 'acao-id': 'zz', token: 'tk' }))
   assert.match(sumiu.text, /^Essa ação não existe ou o resultado já foi entregue\./)
   const args = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a3', pronta: true, ok: true, saida: '{}' } }, { servidor: 'vvpost', ferramenta: 'consultar', 'argumentos-json': '{"q":1}', token: 'tk' })
@@ -2087,14 +2091,14 @@ test('relay: as ações da etapa levam o token; sem token, recusa local; o 403 d
     const sem = relayCtx({}, semArgs)
     const out = await rodar(nome, sem)
     assert.equal(out.codigo, 'SEM_TOKEN', nome)
-    assert.match(out.text, /^Falta o token da etapa.*\nPróximo passo: pegue a tarefa com vvbuilder_pegar_tarefa/, nome)
+    assert.match(out.text, /^Falta o token da etapa.*\nPróximo passo: pegue a tarefa com vvbuilder_claim_task/, nome)
     assert.equal(sem.pedidos.length, 0, nome)
   }
   // O Planner tentando escrever: o orquestrador recusa pelo papel, e o texto diz o que vale.
   const papel = await rodar('escrever-arquivo', relayCtx({ 'POST /api/relay/acoes': { status: 403, corpo: { erro: 'O papel Planner não escreve.', codigo: 'RELAY_PAPEL', permitidas: ['listar', 'ler', 'rodar'] } } }, { caminho: 'a.py', conteudo: 'x', token: 'tp' }))
   assert.equal(papel.codigo, 'RELAY_PAPEL')
   assert.deepEqual(papel.permitidas, ['listar', 'ler', 'rodar'])
-  assert.match(papel.text, /^O papel Planner não escreve\. Permitidas: vvbuilder_listar_arquivos, vvbuilder_ler_arquivo, vvbuilder_rodar_comando\.\nPróximo passo: faça o papel só com as ações permitidas/)
+  assert.match(papel.text, /^O papel Planner não escreve\. Permitidas: vvbuilder_list_files, vvbuilder_read_file, vvbuilder_run_command\.\nPróximo passo: faça o papel só com as ações permitidas/)
   // O token que venceu no meio da espera.
   const meio = relayCtx({ 'POST /api/relay/acoes': { acao_id: 'a4', pronta: false }, 'GET /api/relay/acoes/a4': { status: 403, corpo: { erro: 'A etapa foi encerrada.', codigo: 'RELAY_TOKEN' } } }, { caminho: '.', token: 'tk' })
   assert.equal((await rodar('listar-arquivos', meio)).codigo, 'RELAY_TOKEN')
@@ -2109,7 +2113,7 @@ test('relay: entregar leva o token e o resultado em JSON, espera o próximo pass
   assert.deepEqual(c.pedidos[0].body, { token: 'tk', tarefa_id: 's1', resumo: 'Filtro feito; testes passam.', espera: 30 })
   assert.match(c.pedidos[1].url, /exceto=s1/)
   // Logo depois da entrega, "terminou" não vale: espera mais uma volta.
-  assert.match(r.text, /^Entregue; o token desta etapa deixou de valer\. A esteira abriu o próximo passo: tarefa s2 \(repositório loja\)\.\nPróximo passo: NÃO pare .*vvbuilder_pegar_tarefa\(tarefa_id='s2'\), volte a instrucoes com o token/)
+  assert.match(r.text, /^Entregue; o token desta etapa deixou de valer\. A esteira abriu o próximo passo: tarefa s2 \(repositório loja\)\.\nPróximo passo: NÃO pare .*vvbuilder_claim_task\(task_id='s2'\), chame vvbuilder_stage_instructions com o token/)
   // O Revisor entrega o JSON do papel em resultado: objeto ou texto JSON; outra coisa falha antes.
   const rev = relayCtx({ 'POST /api/relay/entregar': { acao_id: 'e2', pronta: true, ok: true, saida: 'entregue' }, 'GET /api/relay/proxima': { tarefa_id: 's3' } },
     { resumo: 'Revisado.', resultado: '{"aprovado": false, "achados": [{"arquivo": "a.py"}]}', token: 'tr' })
@@ -2125,7 +2129,7 @@ test('relay: entregar leva o token e o resultado em JSON, espera o próximo pass
   const fim = await rodar('aguardar-tarefa', relayCtx({ 'GET /api/relay/proxima': { vazia: true, terminou: true } }))
   assert.match(fim.text, /terminou ou espera a pessoa\.\nPróximo passo: avise a pessoa e pare\.$/)
   const vazia = await rodar('aguardar-tarefa', relayCtx({ 'GET /api/relay/proxima': { vazia: true, terminou: false } }))
-  assert.match(vazia.text, /A fila está vazia por enquanto.*\nPróximo passo: chame vvbuilder_aguardar_tarefa/)
+  assert.match(vazia.text, /A fila está vazia por enquanto.*\nPróximo passo: chame vvbuilder_wait_for_task/)
   const desistiu = relayCtx({ 'POST /api/relay/desistir': { ok: true } }, { motivo: 'O pedido contradiz o contrato.', token: 'tk' })
   assert.match((await rodar('desistir', desistiu)).text, /^Passo abandonado/)
   assert.deepEqual(desistiu.pedidos[0].body, { token: 'tk', motivo: 'O pedido contradiz o contrato.' })
@@ -2245,7 +2249,7 @@ test('origem: Trazer para o projeto e Revisar no painel Git levam path e remote;
   assert.match(balao.detail, /loja \(…\/p\/loja\)/)
 })
 
-test('origem: o vvbuilder_pedir leva a pasta do repositório aberto que a caixa da central leu; a central segue marcada', async () => {
+test('origem: o vvbuilder_create_job leva a pasta do repositório aberto que a caixa da central leu; a central segue marcada', async () => {
   await plugin.pages.console.call(ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': { head: 'b'.repeat(40) }, '/api/central/caixa': [] }, 'central.inbox', { after: 0, repo, projects: wsLoja }))
   const c = cmd({ '/api/jobs': { id: 50 } }, { texto: 'Filtro por status' })
   await plugin.commands.pedir.run(c)
@@ -2260,7 +2264,7 @@ test('relay: a tela do VVBuilder não tem mais o túnel nem o pareamento (ficara
   assert.doesNotMatch(html, /containers\.relay|Subir com túnel|Desligar o túnel|cartaoPareamento/)
 })
 
-// ---- O projeto iniciado pelo MCP: o job principal com o contexto (vvbuilder_iniciar_projeto) ------------------------
+// ---- O projeto iniciado pelo MCP: o job principal com o contexto (vvbuilder_start_project) ------------------------
 
 /** Um orquestrador falso com estado, para o comando e as leituras de página que correm juntos no mesmo processo. */
 function orquestrador() {
@@ -2278,6 +2282,7 @@ function orquestrador() {
       return { status: 200, corpo: { name: nome, default_branch: o.cadastrados[nome].default_branch, head: o.heads[nome] || null, origem: o.heads[nome] ? 'vvpost' : null } }
     }
     if (path === '/api/repos') return { status: 200, corpo: Object.keys(o.cadastrados).map((name) => ({ name, kind: 'vvpost' })) }
+    if (method === 'POST' && path === '/api/conversas') return { status: 201, corpo: { id: 42 } }
     if (method === 'POST' && path === '/api/jobs') {
       o.jobs.push(body)
       return { status: 201, corpo: { id: 60 + o.jobs.length - 1 } }
@@ -2312,7 +2317,7 @@ const wsEstoque = (head = 'c'.repeat(40)) => ({
 const raizWs = { name: 'ws', branch: 'main', head: 'b'.repeat(40), defaultBranch: 'main', remote: null, changes: 0, top: '/ws' }
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms))
 
-test('iniciar_projeto: o Explorador cadastra e manda o Git do projeto marcado primeiro; com os commits lá, abre o job com o contexto e a origem', async (t) => {
+test('start_project: o Explorador cadastra e manda o Git do projeto marcado primeiro; com os commits lá, abre o job com o contexto e a origem', async (t) => {
   Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
   t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
   const o = orquestrador()
@@ -2343,7 +2348,7 @@ test('iniciar_projeto: o Explorador cadastra e manda o Git do projeto marcado pr
   assert.equal(depois.sync, undefined)
 })
 
-test('iniciar_projeto: sem leitura de página em 45 s, não abre nada e diz o porquê; o repositório já em dia abre na hora', async (t) => {
+test('start_project: sem leitura de página em 45 s, não abre nada e diz o porquê; o repositório já em dia abre na hora', async (t) => {
   Object.assign(plugin._tempos, { prontoMs: 60, voltaMs: 5 })
   t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
   const o = orquestrador()
@@ -2377,7 +2382,7 @@ test('iniciar_projeto: sem leitura de página em 45 s, não abre nada e diz o po
   await assert.rejects(plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: '../x', texto: 'API' } })), /Diga o projeto/)
 })
 
-test('iniciar_projeto: com a central ligada, a caixa manda os commits do projeto marcado quando o aberto está em dia', async (t) => {
+test('start_project: com a central ligada, a caixa manda os commits do projeto marcado quando o aberto está em dia', async (t) => {
   Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
   t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
   const o = orquestrador()
@@ -2550,7 +2555,7 @@ function orquestradorComEsteira(guia) {
   return o
 }
 
-test('esteira: sem esteira, o iniciar_projeto não abre o job e oferece criar a esteira ou seguir sem; com sem-esteira, abre', async (t) => {
+test('esteira: sem esteira, o start_project não abre o job e oferece criar a esteira ou seguir sem; com sem-esteira, abre', async (t) => {
   Object.assign(plugin._tempos, { prontoMs: 2000, voltaMs: 5 })
   t.after(() => Object.assign(plugin._tempos, { prontoMs: 45000, voltaMs: 2000 }))
   const o = orquestradorComEsteira(GUIA(false))
@@ -2559,13 +2564,14 @@ test('esteira: sem esteira, o iniciar_projeto não abre o job e oferece criar a 
   assert.equal(r.ok, false)
   assert.equal(r.esteira, false)
   assert.equal(o.jobs.length, 0)
-  assert.match(r.text, /ainda não tem esteira: nada foi aberto\. A esteira é opcional, e a escolha é da pessoa.*O pedido cita vvpost-ferramenta-blender, que só entra liberado na esteira\.\nPróximo passo: Seguir sem: .*sem-esteira: true.*Criar esteira: vvbuilder_montar_esteira/s)
+  assert.match(r.text, /ainda não tem esteira: nada foi aberto\. A esteira é opcional, e a escolha é da pessoa.*O pedido cita vvpost-ferramenta-blender, que só entra liberado na esteira\.\nPróximo passo: Seguir sem: .*skip_pipeline: true.*Criar esteira: vvbuilder_configure_pipeline/s)
   assert.deepEqual(r.opcoes.map((x) => x.id), ['esteira:com', 'esteira:sem'])
   assert.deepEqual(r.plugins, [{ plugin: 'vvpost-ferramenta-blender', padrao: 'plugin:vvpost-ferramenta-blender/*' }])
   assert.match(r.exemplo, /code: \{permitir: \["relay:\*", "leitura", "contrato", "docs", "plugin:vvpost-ferramenta-blender\/\*"\]\}/)
   plugin._esquecer()
   const aberto = await plugin.commands['iniciar-projeto'].run(o.ctx({ args: { projeto: 'estoque', texto: 'Modele a peça', repo: 'estoque', 'sem-esteira': true } }))
-  assert.equal(aberto.id, 60)
+  assert.equal(aberto.conversa, 42)
+  assert.equal(o.jobs.length, 0)
 })
 
 test('esteira: com esteira que não libera o plugin citado, abre e avisa; liberado, não avisa', async (t) => {
@@ -2628,7 +2634,7 @@ test('esteira: regras, propor (só simula) e aplicar só pelo clique da pessoa n
   assert.deepEqual(o.aplicados, [yaml])
   const feito = await comando
   assert.equal(feito.estado, 'aplicada')
-  assert.match(feito.text, /Próximo passo: chame vvbuilder_iniciar_projeto de novo/)
+  assert.match(feito.text, /Próximo passo: chame vvbuilder_start_project de novo/)
   lista = await plugin.pages.console.call(o.ctx({ method: 'chat.threads', params: {} }))
   assert.ok(!lista.threads.some((x) => x.id.startsWith('esteira:')))
   const deNovo = await plugin.pages.console.call(o.ctx({ method: 'chat.action', params: { id: 'esteira:p1', action: 'aplicar' } }))
@@ -2660,7 +2666,7 @@ test('início: o pedido de acesso do chat (vvpost.relay), com o código, e a lin
   const linha = estadoDoChat({ status: 'ready', tunnel: 'cloudflare', pairing: null, unlockedForS: 1800 })
   assert.equal(linha.tipo, 'linha')
   assert.match(linha.texto, /Cloudflare/)
-  assert.match(linha.texto, /30 min/)
+  assert.match(linha.texto, /30 minutos sem uso/)
   assert.equal(estadoDoChat({ status: 'error', pairing: null }).erro, true)
   // A linha Eventos: só com o VVPost que manda a campainha.
   assert.equal(linha.eventos, null)
@@ -2676,4 +2682,71 @@ test('início: o pedido de acesso do chat (vvpost.relay), com o código, e a lin
   assert.match(html, /vvpost\.relay && typeof vvpost\.relay\.status === 'function' && \(vvpost\.context\(\) \|\| \{\}\)\.relay/)
   assert.match(html, /vvpost\.relay\.approve\(e\.codigo\)/)
   assert.doesNotMatch(html, /relay[^\n]*\.url\b/)
+})
+
+test('caixa distingue a execução 9 sem mensagens do plano na fila', async () => {
+  const c = ctx({ '/api/central/caixa': [], '/api/relay/tarefas': { tarefas: [{ job_id: 9, passo: 'plan', estado: 'esperando' }] } })
+  const r = await plugin.commands.caixa.run({ ...c, args: {} })
+  assert.equal(r.itens.length, 0)
+  assert.equal(r.etapas[0].job_id, 9)
+  assert.match(r.text, /#9 · plan · esperando/)
+})
+
+test('gerenciamento mantém o setup e não duplica a criação do chat e Explorador', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, 'ui/console.html'), 'utf8')
+  const painel = html.slice(html.indexOf('async function inicio('), html.indexOf('async function projeto('))
+  assert.match(painel, /preparoCard/)
+  assert.match(painel, /if \(id\) return projeto/)
+  assert.doesNotMatch(html, /novaExecucao|vvpost\.repo\.newProject/)
+  assert.doesNotMatch(painel, /vvpost\.repo\.send/)
+  assert.match(painel, /esperando.length/)
+  assert.doesNotMatch(painel, /newProject|pedidoCard|post\('\/api\/(projetos|conversas|jobs)'/)
+  new Function(html.split('<script>').pop().split('</script>')[0])
+})
+
+test('30 execuções usam a lista sem abrir 30 canais e sem agente não há compositor', async () => {
+  const rows = Array.from({length:30}, (_, i) => ({id:i+1, title:'API', status:'running', repo:'loja', pergunta_pessoa:i===4}))
+  const c = ctx({
+    '/api/state': {workers:[{online:true}], agents:[]},
+    '/api/jobs/page': url => ({rows:url.includes('running') ? rows : []}),
+    '/api/conversas': []
+  }, 'chat.threads', {repo, relay:{pronto:false}})
+  const r = await plugin.pages.console.call(c)
+  assert.equal(c.urls.filter(url=>url.endsWith('/canal')).length,0)
+  assert.equal(r.threads[0].id,'job:5')
+  assert.equal(r.threads[0].waiting,true)
+  assert.equal(r.create,undefined)
+  assert.equal(r.setup.find(s=>s.id==='agente').done,false)
+})
+
+test('chat direto, leitura, aprovações e esteira usam o destino correto', async () => {
+  for (const workflow of [undefined, 'conversar', 'leitura', 'conversar-aprovando', 'executar']) {
+    const c = ctx({ '/api/repos/vvpost': {}, '/api/repos/loja/vvpost': {head:repo.head}, '/api/jobs': {id:1}, '/api/conversas': {id:2} },
+      'chat.create', { repo, text:'Revise a API', action:'enviar', options:{workflow} })
+    const result = await plugin.pages.console.call(c)
+    const requests = c.pedidos.filter(p=>p.url==='/api/jobs'||p.url==='/api/conversas')
+    assert.equal(requests.length,1)
+    assert.equal(result.chat,workflow==='executar'?'job:1':'conversa:2')
+    assert.equal(requests[0].url,workflow==='executar'?'/api/jobs':'/api/conversas')
+    assert.equal(requests[0].body.modo === 'leitura', workflow==='leitura')
+    assert.equal(!!requests[0].body.aprovar_ferramentas,workflow==='conversar-aprovando')
+  }
+})
+
+test('conversa: entrega pelo Git vinculada à prévia, origem e turno', async () => {
+  const head = 'a'.repeat(40)
+  const c = { id: 9, titulo: 'Teste', repo: 'loja', origem: { caminho: '/loja' }, modo: 'edicao', status: 'conversa', diff_stat: 'a.js +1', previa: { head, base: 'main' } }
+  const call = action => plugin.pages.console.call(ctx({ '/api/conversas/9': c }, action ? 'chat.action' : 'chat.thread', { id: 'conversa:9', action }))
+  const view = await call()
+  assert.equal(view.route, undefined)
+  assert.equal(view.actions[0].id, 'ver-diff-' + head)
+  assert.equal((await call(view.actions[0].id)).review.path, '/loja')
+  const receive = (await call(view.actions[1].id)).receive
+  assert.equal(receive.merge, true)
+  assert.equal(receive.url, '/api/jobs/9/vvpost/previa?expected=' + head)
+  c.previa.head = 'b'.repeat(40)
+  await assert.rejects(call(view.actions[1].id), /mudou/)
+  c.status = 'running'
+  c.turno_atual = 'turno-7'
+  assert.deepEqual((await call()).actions.map(a => a.id), ['parar-7', 'encerrar'])
 })
