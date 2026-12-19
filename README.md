@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="plugins" src="https://img.shields.io/badge/plugins-28-7565f0?style=flat-square" />
+  <img alt="plugins" src="https://img.shields.io/badge/plugins-29-7565f0?style=flat-square" />
   <img alt="authors" src="https://img.shields.io/badge/authors-1-7565f0?style=flat-square" />
   <a href="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml"><img alt="index" src="https://github.com/victorverdoodt/vvpost-plugins/actions/workflows/publicar.yml/badge.svg" /></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-2ea44f?style=flat-square" /></a>
@@ -21,7 +21,7 @@
 
 ## Contents
 
-- [⭐ Official](#-official) (28)
+- [⭐ Official](#-official) (29)
 - [How it works](#how-it-works)
 - [Submit a plugin](#submit-a-plugin)
 
@@ -31,6 +31,8 @@
 
 _Maintained by the VVPost team in [`official/`](official), built and signed by the curator key on every merge_
 
+- **[Aseprite AI Artist](https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-aseprite)** by [@victorverdoodt](https://github.com/victorverdoodt): Compila uma grade de pixel art em operações draw.batch para o Aseprite AI Artist, com validação de linhas, cores e transparência.  
+  `v0.1.0` · 🔒 ✍️ · MIT
 - **[Claude Code para o VVBuilder](https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md)** by [@victorverdoodt](https://github.com/victorverdoodt): A CLI Claude Code como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.  
   `v1.0.0` · 🔒 ✍️ · Apache-2.0
 - **[Codex para o VVBuilder](https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md)** by [@victorverdoodt](https://github.com/victorverdoodt): A CLI Codex como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.  
@@ -86,7 +88,7 @@ _Maintained by the VVPost team in [`official/`](official), built and signed by t
 - **[SQL Server](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/databases.md)** by [@victorverdoodt](https://github.com/victorverdoodt): Driver do SQL Server: consulta SQL com parâmetros :nome no banco do conector, só leitura quando o comando só lê, com limite de linhas e dados pessoais mascarados.  
   `v1.0.1` · 🌐 🔑 ✍️ · Apache-2.0
 - **[VVBuilder](https://github.com/victorverdoodt/vvbuilder-community)** by [@victorverdoodt](https://github.com/victorverdoodt): Liga o VVBuilder community ao VVPost: chat das execuções no balão, esteira no Explorador, regras nos Documentos, "Pedir ao VVBuilder", estado na barra de status e os gates no Histórico.  
-  `v0.45.0` · 🔒 ✍️ · Apache-2.0
+  `v0.46.0` · 🔒 ✍️ · Apache-2.0
 
 ## How it works
 
