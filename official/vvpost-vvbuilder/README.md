@@ -1,5 +1,9 @@
 # VVBuilder
 
+## Editores de jogos
+
+No VVPost 0.5.64-beta ou posterior, abra **MCP → Editores de jogos** e vincule o adaptador local. Com a Central aberta, o worker pode solicitar uma operação via `engine_request`. Confira o commit, a cena e a operação antes de autorizar. O recibo volta ao canal da execução. [Guia do adaptador](https://github.com/victorverdoodt/vvpost-community/blob/main/docs/engine-integration.md)
+
 ## Ambientes e verificações
 
 Em uma conversa de edição, use **Verificações** para testar o projeto, revisar o diff e aplicar os controles do kit de segurança. Em **Ambiente**, abra uma prévia do Dockerfile, leia os logs e reinicie ou remova os serviços. Use somente dados de teste. Uma prévia pode ser reutilizada no mesmo projeto e worker até expirar.
