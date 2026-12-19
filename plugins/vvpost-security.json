@@ -30,6 +30,23 @@
           "security"
         ]
       }
+    },
+    {
+      "version": "0.3.0",
+      "commit": "daafc8c5eda28e4789131306233521f7a58dedba",
+      "path": "official/vvpost-security",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.58-beta",
+      "artifactSha256": "5435bb157f45834b1af725b96795fbc1d010a5ba4f3a377b76f393851801fdbb",
+      "contributes": {
+        "nodes": [
+          "security.gate"
+        ],
+        "pages": [
+          "security"
+        ]
+      }
     }
   ]
 }
