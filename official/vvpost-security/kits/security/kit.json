@@ -1,0 +1,10 @@
+{
+  "id": "security",
+  "plugin": "vvpost-security",
+  "nome": "Segurança",
+  "versao": "0.1.0",
+  "descricao": "Controles de higiene do repositório.",
+  "ferramentas": {
+    "vv-security": "Verifica lockfiles, .gitignore e usuário do Dockerfile. Retorna falha se algum controle não passar."
+  }
+}

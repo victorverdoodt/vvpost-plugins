@@ -1,0 +1,88 @@
+{
+  "id": "vvpost-security",
+  "name": "VVPost Security",
+  "version": "0.1.0",
+  "author": "VVPost",
+  "main": "index.js",
+  "description": "Revisa relatórios locais de segurança, registra decisões e aplica políticas de entrega por projeto.",
+  "apiVersion": 1,
+  "engines": {
+    "vvpost": ">=0.5.57-beta"
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "security",
+        "title": "Segurança",
+        "file": "security.html",
+        "connector": "vvbuilder",
+        "description": "Achados, verificações e políticas de segurança."
+      }
+    ],
+    "tools": [
+      {
+        "id": "baseline",
+        "dockerfile": "tools/Dockerfile",
+        "timeoutMs": 60000
+      }
+    ],
+    "kits": {
+      "plugin": "vvpost-vvbuilder",
+      "folder": "kits"
+    },
+    "commands": {
+      "namespace": "security",
+      "items": [
+        {
+          "name": "report",
+          "description": "Summarize local security findings without source excerpts.",
+          "access": "read"
+        },
+        {
+          "name": "policy",
+          "description": "Read the review policy and decision for the current project.",
+          "access": "read"
+        },
+        {
+          "name": "explain",
+          "description": "Prepare a defensive remediation plan for a finding.",
+          "access": "read",
+          "args": [
+            {
+              "name": "id",
+              "type": "string",
+              "required": true,
+              "description": "Finding ID"
+            }
+          ]
+        },
+        {
+          "name": "baseline",
+          "description": "Run isolated project hygiene checks without changing the repository.",
+          "access": "read"
+        }
+      ]
+    },
+    "nodes": [
+      {
+        "type": "security.gate",
+        "title": "Política de segurança",
+        "description": "Interrompe o fluxo se um relatório ultrapassar a gravidade permitida.",
+        "fields": [
+          {
+            "key": "report",
+            "type": "json",
+            "label": "Relatório JSON ou SARIF",
+            "required": true
+          },
+          {
+            "key": "threshold",
+            "type": "text",
+            "label": "Bloquear a partir de low, medium, high ou critical",
+            "default": "high"
+          }
+        ]
+      }
+    ]
+  }
+}
