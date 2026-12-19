@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="pt-BR">
+  <meta charset="utf-8" />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--vvpost-surface, #fafbfc);
+      color: var(--vvpost-fg, #172136);
+      font: 14px/1.5 system-ui;
+      --line: var(--vvpost-border, #dae1eb);
+      --muted: var(--vvpost-muted, #647087);
+      --panel: var(--vvpost-panel, #fff);
+      --accent: var(--vvpost-accent, #3258ca);
+    }
+    main {
+      max-width: 1140px;
+      margin: auto;
+      padding: 22px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: 24px;
+      letter-spacing: -0.7px;
+    }
+    h2 {
+      font-size: 16px;
+    }
+    small,
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .row,
+    header,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+    }
+    section,
+    details,
+    .metric {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px;
+      margin-top: 16px;
+    }
+    button,
+    input,
+    textarea,
+    select {
+      color: inherit;
+      background: var(--panel);
+      font: inherit;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 7px 11px;
+      max-width: 100%;
+    }
+    button,
+    summary,
+    select {
+      cursor: pointer;
+    }
+    button:hover,
+    button:focus-visible {
+      border-color: var(--accent);
+    }
+    button.primary {
+      background: var(--accent);
+      color: white;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    nav {
+      margin: 15px 0;
+      border-bottom: 1px solid var(--line);
+      gap: 2px;
+    }
+    nav button {
+      border: none;
+      background: transparent;
+      border-radius: 0;
+      padding: 10px 12px;
+      border-bottom: 2px solid transparent;
+    }
+    nav button.active {
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+      gap: 10px;
+    }
+    .metric {
+      margin: 0;
+      text-align: left;
+      padding: 13px;
+    }
+    .metric b {
+      display: block;
+      font-size: 25px;
+    }
+    .critical,
+    .high,
+    .blocked {
+      color: var(--vvpost-danger, #ca344d);
+    }
+    .medium,
+    .approval {
+      color: #b57a11;
+    }
+    .passed {
+      color: var(--vvpost-success, #16865c);
+    }
+    .item {
+      padding: 12px 0;
+      border-top: 1px solid var(--line);
+      margin-top: 10px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+    }
+    p,
+    code,
+    strong,
+    small {
+      overflow-wrap: anywhere;
+    }
+    textarea {
+      display: block;
+      min-height: 130px;
+      width: 100%;
+      margin: 12px 0;
+      font-family: monospace;
+    }
+    #notice {
+      margin-top: 8px;
+    }
+    section > * + *,
+    details > * + * {
+      margin-top: 12px;
+    }
+    code {
+      font-size: 12px;
+    }
+    summary {
+      font-weight: 600;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    dialog {
+      max-width: min(95%, 560px);
+      width: 100%;
+      color: inherit;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    dialog::backdrop {
+      background: #14203566;
+    }
+    dialog > * + * {
+      margin-top: 12px;
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <h1>Segurança</h1>
+        <small>Revisão do projeto aberto</small>
+      </div>
+      <div class="row">
+        <button id="import">Importar relatório</button><button class="primary" id="check">Verificar projeto</button>
+      </div>
+    </header>
+    <div id="notice" role="status"></div>
+    <nav></nav>
+    <div id="body"></div>
+  </main>
+  <dialog></dialog>
+  <script>
+    const $ = (s) => document.querySelector(s)
+    function el(tag, attrs, ...kids) {
+      const n = document.createElement(tag)
+      for (const [k, v] of Object.entries(attrs || {}))
+        if (k.startsWith('on')) n.addEventListener(k.slice(2), v)
+        else if (v !== false) n.setAttribute(k, v)
+      for (const child of kids.flat(Infinity)) if (child !== false && child != null) n.append(child)
+      return n
+    }
+    const row = (...xs) => el('div', { class: 'row' }, ...xs),
+      text = (t, c = '') => el('p', { class: c }, t)
+    const hint = (t) => text(t, 'hint'),
+      button = (t, fn, c = '') => el('button', { class: c, onclick: () => run(fn) }, t)
+    const box = (title, ...kids) => el('section', {}, el('h2', {}, title), ...kids)
+    const levels = { critical: 'Crítica', high: 'Alta', medium: 'Média', low: 'Baixa', info: 'Info', unknown: 'Sem nível' }
+    const states = {
+      missing: 'Sem verificação',
+      blocked: 'Política local · bloqueado',
+      passed: 'Critérios atendidos',
+      approval: 'Aguarda aprovação',
+      disabled: 'Política desligada',
+    }
+    const review = { open: 'A revisar', confirmed: 'Confirmado', dismissed: 'Dispensado' }
+    const presets = {
+      off: 'Desligada',
+      basic: 'Básica · críticas',
+      recommended: 'Recomendada · altas e críticas',
+      strict: 'Rigorosa · médias ou acima e aprovação',
+      custom: 'Personalizada',
+    }
+    const reasons = { 'false-positive': 'Falso positivo', duplicate: 'Duplicado', 'not-applicable': 'Não aplicável' }
+    const labels = {
+      'node-lock': 'Lockfile do Node',
+      'python-pins': 'Versões fixadas no Python',
+      'explicit-nonroot': 'Usuário explícito sem root no Dockerfile',
+      'env-ignore': 'Regra para .env no .gitignore',
+    }
+    const cats = { code: 'Código', configuration: 'Configurações', dependencies: 'Dependências', secrets: 'Segredos' }
+    const tabs = ['Visão geral', 'Achados', 'Histórico', 'Política', 'Documentação']
+    function select(name, opts, value) {
+      return el(
+        'select',
+        { 'aria-label': name },
+        Object.entries(opts).map(([k, t]) => el('option', { value: k, selected: k === value }, t)),
+      )
+    }
+    let saved,
+      v,
+      tab = 0,
+      filter = '',
+      busy = false,
+      epoch = 0
+    const close = () => $('dialog').close()
+    function modal(...kids) {
+      $('dialog').replaceChildren(...kids, button('Fechar', close))
+      if (!$('dialog').open) $('dialog').showModal()
+    }
+    function notice(t, error = false) {
+      $('#notice').replaceChildren(text(t, error ? 'blocked' : 'passed'))
+    }
+    async function run(fn) {
+      if (busy) return
+      busy = true
+      const start = epoch
+      notice('Processando…')
+      $('main').inert = true
+      try {
+        await fn()
+        if (start === epoch) notice('')
+      } catch (e) {
+        close()
+        notice(
+          String(e.message || e).includes('CONFLICT')
+            ? 'O projeto mudou. Reabra o painel para recarregar.'
+            : String(e.message || e).includes('BASELINE_UNAVAILABLE')
+              ? 'Nenhum controle aplicável ou arquivo inválido. Confira os arquivos na raiz do projeto.'
+              : String(e.message || e).slice(0, 220),
+          true,
+        )
+      } finally {
+        busy = false
+        $('main').inert = false
+      }
+    }
+    async function change(op) {
+      const start = epoch,
+        { revision, data } = saved
+      const next = await vvpost.call('change', { data, op })
+      if (start !== epoch) throw Error('Projeto alterado')
+      const snap = await vvpost.call('snapshot', { data: next })
+      next.snapshot = { ...snap, findings: snap.findings.map(({ recommendation, ...finding }) => finding) }
+      const refreshed = await vvpost.call('local.save', { revision, data: next })
+      if (start !== epoch) return
+      saved = refreshed
+      close()
+      await render()
+    }
+    function go(i, f = '') {
+      tab = i
+      filter = f
+      return render()
+    }
+    function cite(s) {
+      const area = el('textarea', { readonly: true }, s)
+      modal(el('h2', {}, 'Copie para o Markdown'), area)
+      area.select()
+    }
+    function detail(x) {
+      const job = v.jobs[x.id],
+        rev = v.reviews[x.id],
+        why = select('Motivo', reasons, 'false-positive')
+      modal(
+        el('h2', {}, x.rule),
+        text(levels[x.severity] + ' · ' + x.source + ' · ' + cats[x.category]),
+        text((x.file || 'Sem caminho') + (x.line ? ' · linha ' + x.line : '')),
+        hint(x.tags.join(' · ') || 'Sem referências declaradas'),
+        hint(review[rev?.state || 'open'] + (rev?.reason ? ' · ' + reasons[rev.reason] : '')),
+        row(
+          button('Confirmar', () => change({ type: 'review', id: x.id, value: 'confirmed' })),
+          button('Reabrir', () => change({ type: 'review', id: x.id, value: 'open' })),
+        ),
+        row(
+          why,
+          button('Dispensar', () => change({ type: 'review', id: x.id, value: 'dismissed', reason: why.value })),
+        ),
+        job &&
+          row(
+            text('Execução #' + job.job + ' · ' + job.status),
+            button('Atualizar execução', async () => {
+              const r = await vvpost.request({ method: 'GET', url: '/api/jobs/' + job.job })
+              if (r.status !== 200) throw Error('Não foi possível atualizar esta execução.')
+              const j = r.json().job
+              if (j?.id !== job.job || j.title !== 'Segurança · ' + x.id) throw Error('Confira o ambiente da execução.')
+              await change({ type: 'job', id: x.id, job: job.job, status: j.status })
+              detail(x)
+            }),
+          ),
+        hint('A citação inclui ID, fonte, regra, gravidade, área, arquivo, linha e revisão.'),
+        row(
+          button('Preparar correção', () => repair(x), 'primary'),
+          button('Citar achado', () => cite('{{> security finding ' + x.id + '}}')),
+          button('Citar evidência', () => cite('{{> security evidence ' + x.id + '}}')),
+        ),
+      )
+    }
+    async function repair(x) {
+      const { task } = await vvpost.call('task', { data: saved.data, id: x.id })
+      const area = el('textarea', { 'aria-label': 'Pedido de correção' }, task)
+      const group = row()
+      modal(
+        el('h2', {}, 'Revisar pedido de correção'),
+        hint('Verifique os dados antes de compartilhar. Você também pode copiar o pedido para o chat.'),
+        area,
+        group,
+      )
+      const state = await vvpost.request({ method: 'GET', url: '/api/state' }).catch(() => null)
+      if (!state || state.status !== 200 || !state.json().repos?.length) {
+        group.append(hint('VVBuilder indisponível. Use o pedido acima no seu agente.'))
+        return
+      }
+      const repos = select(
+        'Projeto de destino',
+        { '': 'Escolha o projeto', ...Object.fromEntries(state.json().repos.map((r) => [r, r])) },
+        '',
+      )
+      group.append(
+        repos,
+        button(
+          'Criar execução no VVBuilder',
+          async () => {
+            if (!repos.value || !area.value.trim()) throw Error('Escolha um projeto e revise o pedido.')
+            const r = await vvpost.request({
+              method: 'POST',
+              url: '/api/jobs',
+              body: { repo: repos.value, title: 'Segurança · ' + x.id, issue: area.value },
+            })
+            if (r.status < 200 || r.status >= 300) throw Error('O VVBuilder recusou o pedido. HTTP ' + r.status)
+            const res = r.json()
+            if (Number.isSafeInteger(res.id)) {
+              try {
+                await change({ type: 'job', id: x.id, job: res.id, status: 'created' })
+              } catch {
+                modal(
+                  el('h2', {}, 'Execução #' + res.id + ' criada'),
+                  hint('Não foi possível salvar o vínculo local. Confira a execução antes de reenviar.'),
+                )
+                return
+              }
+            }
+            modal(
+              el('h2', {}, 'Execução criada'),
+              text(repos.value + ' · ' + String(res.id || res.job_id || 'Veja Execuções no VVBuilder')),
+            )
+          },
+          'primary',
+        ),
+      )
+    }
+    function importer() {
+      const area = el('textarea', {
+        placeholder: 'Cole SARIF, JSON do Trivy, OSV, Gitleaks ou Markdown com título e gravidade.',
+      })
+      const file = el('input', {
+        type: 'file',
+        accept: '.json,.sarif,.md',
+        onchange: () =>
+          run(async () => {
+            const f = file.files[0]
+            if (!f) return
+            if (f.size > 4000000) throw Error('Limite de 4 MB')
+            area.value = await f.text()
+          }),
+      })
+      const slot = el('input', { placeholder: 'Ex. api ou F001', maxlength: 50 })
+      modal(
+        el('h2', {}, 'Importar para revisão'),
+        hint(
+          'Use um nome por relatório. Reimportar a mesma fonte e nome substitui a análise e reinicia a revisão. Até 500 achados.',
+        ),
+        file,
+        area,
+        slot,
+        button(
+          'Importar',
+          async () => {
+            if (slot.value && !/^[\w.-]+$/.test(slot.value)) throw Error('Use letras, números, ponto ou hífen.')
+            await change({ type: 'add', slot: slot.value || 'default', raw: area.value })
+            await go(1)
+          },
+          'primary',
+        ),
+      )
+    }
+    async function render() {
+      const start = epoch
+      const value = await vvpost.call('inspect', { data: saved.data })
+      if (start !== epoch) return
+      v = value
+      $('nav').replaceChildren(...tabs.map((t, i) => button(t, () => go(i), tab === i ? 'active' : '')))
+      const body = $('#body')
+      body.replaceChildren()
+      if (tab === 0) {
+        const active = v.items.filter((x) => v.reviews[x.id]?.state !== 'dismissed')
+        body.append(
+          el(
+            'div',
+            { class: 'metrics' },
+            Object.entries(levels).map(([k, n]) =>
+              el(
+                'button',
+                { class: 'metric', onclick: () => go(1, k) },
+                el('small', {}, n),
+                el('b', { class: k }, String(active.filter((x) => x.severity === k).length)),
+              ),
+            ),
+          ),
+          box(
+            'Decisão da política',
+            text(states[v.result.status], v.result.status),
+            hint(presets[v.policy.preset] + ' · ' + v.result.blocked + ' bloqueios · ' + active.length + ' ativos'),
+            row(
+              button('Configurar', () => go(3)),
+              v.result.status === 'approval' && button('Aprovar esta revisão', () => change({ type: 'approve' }), 'primary'),
+            ),
+          ),
+          box(
+            'Fontes e evidências',
+            hint(
+              'Verificar projeto executa controles locais de configuração no Docker. As demais análises entram por relatório.',
+            ),
+            Object.entries(saved.data?.reports || {}).map(([key, r]) =>
+              el(
+                'div',
+                { class: 'item' },
+                el(
+                  'div',
+                  {},
+                  el('strong', {}, key),
+                  hint(new Date(r.at).toLocaleString()),
+                  (r.checks || []).map((c) =>
+                    text((c.passed ? '✓ ' : '× ') + (labels[c.name] || c.name), c.passed ? 'passed' : 'blocked'),
+                  ),
+                ),
+                String(r.items.length) + ' achados',
+              ),
+            ),
+            !saved.data?.history?.length && text('Nenhum relatório registrado.'),
+          ),
+        )
+      } else if (tab === 1) {
+        const level = select('Gravidade', { '': 'Toda gravidade', ...levels }, filter)
+        const category = select('Categoria', { '': 'Todas as áreas', ...cats }, '')
+        const q = el('input', { placeholder: 'Regra, referência ou arquivo' })
+        const list = el('div', {})
+        function draw() {
+          const rows = v.items.filter(
+            (x) =>
+              (!level.value || x.severity === level.value) &&
+              (!category.value || category.value === x.category) &&
+              [x.file, x.rule, ...x.tags].join(' ').toLowerCase().includes(q.value.toLowerCase()),
+          )
+          list.replaceChildren(
+            ...rows.map((x) =>
+              el(
+                'div',
+                { class: 'item' },
+                el(
+                  'div',
+                  {},
+                  el('strong', { class: x.severity }, levels[x.severity] + ' · ' + x.rule),
+                  hint([x.source, x.file, review[v.reviews[x.id]?.state || 'open']].filter(Boolean).join(' · ')),
+                ),
+                button('Revisar', () => detail(x)),
+              ),
+            ),
+          )
+          if (!rows.length) list.append(hint('Sem achados para este filtro.'))
+        }
+        for (const n of [q, level, category]) n.oninput = draw
+        draw()
+        body.append(box('Revisão', row(level, category, q), list))
+      } else if (tab === 2) {
+        body.append(
+          box(
+            'Últimos eventos',
+            v.history.map((h) =>
+              el(
+                'div',
+                { class: 'item' },
+                text(
+                  [h.event, h.value, h.id, h.reason].filter(Boolean).join(' · ') +
+                    (h.total != null
+                      ? ' · ' + h.total + ' achados · ' + h.added + ' novos · ' + h.removed + ' ausentes na nova leitura'
+                      : ''),
+                ),
+                hint(new Date(h.at).toLocaleString()),
+              ),
+            ),
+            !v.history.length && hint('Sem eventos.'),
+          ),
+        )
+      } else if (tab === 3) {
+        const p = select('Política', presets, v.policy.preset),
+          limit = select(
+            'Limite',
+            { low: 'Baixa', medium: 'Média', high: 'Alta', critical: 'Crítica' },
+            v.policy.threshold || 'high',
+          )
+        p.onchange = () => (limit.hidden = p.value !== 'custom')
+        p.onchange()
+        body.append(
+          box(
+            'Política deste projeto',
+            row(p, limit),
+            hint(
+              'Achados sem gravidade precisam de revisão. Novas análises invalidam a aprovação. Esta decisão local só interrompe uma entrega quando o controle correspondente é executado na esteira.',
+            ),
+            button('Salvar política', () => change({ type: 'policy', preset: p.value, threshold: limit.value }), 'primary'),
+          ),
+        )
+      } else {
+        body.append(
+          box(
+            'Documentação viva',
+            hint('Cole no Markdown os blocos que quiser mostrar. Os dados da revisão acompanham a página nas exportações.'),
+            ['summary', 'policy', 'findings', 'controls', 'references', 'changes', 'history'].map((k) =>
+              row(
+                el('code', {}, '{{> security ' + k + '}}'),
+                button('Ver trecho', () => cite('{{> security ' + k + '}}')),
+              ),
+            ),
+            hint(
+              'Para CI, copie o JSON em docs/security.json e acrescente snapshot à diretiva. Exemplo {{> security summary snapshot}}',
+            ),
+            button('Ver JSON para CI', async () =>
+              cite(JSON.stringify(await vvpost.call('snapshot', { data: saved.data }), null, 2)),
+            ),
+            button('Gerar Markdown', async () => cite(await vvpost.call('report', { data: saved.data }))),
+          ),
+        )
+      }
+    }
+    $('#import').onclick = () => run(importer)
+    $('#check').onclick = () => run(() => change({ type: 'baseline' }))
+    vvpost.onContext(async (ctx) => {
+      const start = ++epoch
+      close()
+      $('#body').replaceChildren()
+      if (ctx.theme)
+        for (const [k, v] of Object.entries(ctx.theme))
+          if (k.startsWith('--vvpost-')) document.documentElement.style.setProperty(k, v)
+      try {
+        const s = await vvpost.call('local.read')
+        if (start !== epoch) return
+        if (!s?.revision) throw Error('Atualize o VVPost.')
+        saved = s
+        await render()
+      } catch (e) {
+        notice('Não foi possível abrir os dados locais. Confira o workspace e a versão do VVPost. ' + e.message, true)
+      }
+    })
+  </script>
+</html>
