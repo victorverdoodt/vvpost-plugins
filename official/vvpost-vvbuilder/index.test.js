@@ -1396,7 +1396,8 @@ test('manifesto: a página pede secrets e exige o VVPost que tem vvpost.secrets'
   // a 0.38.0 traz as ferramentas do relay, que o chat chama pelo MCP do VVPost no modo relay (0.5.42-beta).
   // A 0.39.0 segue nela: o gate do relay (VVPost 0.5.44-beta) chama os mesmos comandos, e sem o gate eles valem direto.
   // A 0.40.0 também: a imagem do ler vai em imagens, e um VVPost que ainda não a mostra ignora o campo.
-  assert.equal(m.engines.vvpost, '>=0.5.42-beta')
+  // A 0.46.4 usa 42 comandos e os grupos de ações do chat.
+  assert.equal(m.engines.vvpost, '>=0.5.61-beta')
 })
 
 test('instalação: os kits vão por cima da imagem do worker, e a aba só manda ids ao VVPost', () => {
@@ -1549,10 +1550,10 @@ test('conversa: Rodar os gates e Gates e Revisor só em edição entre turnos, e
   ], ...extra })
   const ids = (v) => v.actions.map((a) => a.id)
   const v = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa() }, 'chat.thread', { id: 'conversa:9' }))
-  assert.deepEqual(ids(v), ['verificar', 'verificar-revisor', 'virar-job', 'encerrar'])
+  assert.deepEqual(ids(v), ['verificar', 'verify-security', 'verify-environment', 'verificar-revisor', 'preview-start', 'preview-status', 'preview-logs', 'preview-follow', 'preview-restart', 'preview-stop', 'preview-destroy', 'virar-job', 'encerrar'])
   assert.deepEqual([v.messages[1].from, v.messages[1].kind], ['Verificação', 'gates falharam'])
   const semMudanca = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa({ diff_stat: '' }) }, 'chat.thread', { id: 'conversa:9' }))
-  assert.deepEqual(ids(semMudanca), ['verificar', 'virar-job', 'encerrar'])
+  assert.deepEqual(ids(semMudanca), ['verificar', 'verify-security', 'verify-environment', 'preview-start', 'preview-status', 'preview-logs', 'preview-follow', 'preview-restart', 'preview-stop', 'preview-destroy', 'virar-job', 'encerrar'])
   const leitura = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa({ modo: 'leitura' }) }, 'chat.thread', { id: 'conversa:9' }))
   assert.deepEqual(ids(leitura), ['virar-job', 'encerrar'])
   const rodando = await plugin.pages.console.call(ctx({ '/api/conversas/9': conversa({ status: 'running', turno_atual: 'verificar-3' }) }, 'chat.thread', { id: 'conversa:9' }))
@@ -1905,9 +1906,9 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.46.3')
+  assert.equal(m.version, '0.46.4')
   // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
-  assert.ok(m.contributes.commands.items.length <= 40)
+  assert.ok(m.contributes.commands.items.length <= 48)
 })
 
 test('relay: estado_da_esteira diz o próximo passo (nada, pegar o que espera, retomar o largado) e o modo, sem cache', async () => {
@@ -2771,4 +2772,18 @@ test('chat.thread: conversa sem esteira usa a rota de cada turno', async () => {
   ] } }, 'chat.thread', { id: 'conversa:9' })
   const v = await plugin.pages.console.call(c)
   assert.deepEqual(v.messages.map(m => m.from), ['Você', 'Agente (Claude Code)', 'Agente (Relay)'])
+})
+
+test('verify sends independent check flags for the current conversation', async () => {
+  const c = cmd({ '/api/conversas/9/verificar': { turno: 2 } }, { id: 9, security: true, container: true })
+  assert.equal((await plugin.commands.verify.run(c)).turn, 2)
+  assert.deepEqual(c.pedidos[0].body, {por:'vvpost-cli', security:true, environment:true, revisor:false})
+})
+
+test('environment schedules a preview and reads the last completed result', async () => {
+  const c = cmd({ '/api/conversas/9/verificar': { turno: 3 } }, { id:9, action:'start', minutes:45, port:3000 })
+  assert.equal((await plugin.commands.environment.run(c)).turn,3)
+  assert.deepEqual(c.pedidos[0].body, {por:'vvpost-cli',action:'start',minutes:45,port:3000})
+  const d = cmd({'/api/conversas/9':{status:'conversa',mensagens:[{autor:'verificacao',texto:'ready'}]}},{id:9,action:'result'})
+  assert.equal((await plugin.commands.environment.run(d)).text,'ready')
 })

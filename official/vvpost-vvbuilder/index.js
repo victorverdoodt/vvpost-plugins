@@ -1417,8 +1417,11 @@ async function conversaOuExecucao(ctx) {
     const verificando = c.status === 'running' && /^verificar-/.test(c.turno_atual || '')
     // Verificar (orquestrador conversa_verificar.py): os gates, e o Revisor se pedido, na pasta da conversa, sem virar
     // execução. Só a conversa em modo edição muda a pasta, e só entre um turno e outro.
+    const preview = verificando && (c.mensagens || []).at(-1)?.info?.verificar?.preview
+    const tail = preview && await json(ctx, '/api/jobs/' + a.id + '/logs?step=' + encodeURIComponent(c.turno_atual) + '&after=0').catch(() => [])
+    const recent = tail && tail.filter(row => /^\[[a-f0-9]{8}\] /.test(row.text)).slice(-12)
     const verificar = c.status === 'conversa' && c.modo === 'edicao'
-      ? [{ id: 'verificar', label: 'Executar testes' }, ...(c.diff_stat ? [{ id: 'verificar-revisor', label: 'Testar e revisar' }] : [])]
+      ? [{ id: 'verificar', label: 'Executar testes' }, { id: 'verify-security', label: 'Testar segurança' }, { id: 'verify-environment', label: 'Testar Dockerfile' }, ...(c.diff_stat ? [{ id: 'verificar-revisor', label: 'Testar e revisar' }] : [])]
       : []
     // Aprovar cada ferramenta (orquestrador conversa_permissoes.py): o pedido aberto do agente vira mensagem e botões.
     const pedido = aberta && (c.permissoes || [])[0]
@@ -1430,15 +1433,26 @@ async function conversaOuExecucao(ctx) {
     const liberar = aberta && c.aprovar_ferramentas ? [{ id: 'liberar-tudo', label: 'Liberar tudo', confirm: 'Clique de novo: o agente roda tudo sem perguntar até o fim da conversa' }] : []
     return {
       title: c.titulo || 'Conversa #' + c.id,
-      detail: [c.repo, c.modo === 'leitura' ? 'Só leitura' : 'Edição', c.status === 'running' ? (verificando ? 'verificando: gates' : 'o agente está respondendo') : null].filter(Boolean).join(' · '),
+      detail: [c.repo, c.modo === 'leitura' ? 'Só leitura' : 'Edição', c.status === 'running' ? (preview ? 'ambiente · ' + preview.action : verificando ? 'verificando: gates' : 'o agente está respondendo') : null].filter(Boolean).join(' · '),
 
-      messages: reacoes([...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : comOperador('Agente', m.info?.rota?.agent || c.agente), me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...(c.diff_stat && c.status === 'conversa' ? [{
+      messages: reacoes([...(c.mensagens || []).map((m) => ({ id: m.id, from: m.autor === 'pessoa' ? (m.por === 'vvpost' ? 'Você' : 'Pessoa') : m.autor === 'verificacao' ? 'Verificação' : comOperador('Agente', m.info?.rota?.agent || c.agente), me: m.autor === 'pessoa', text: m.texto || '', at: m.at, ...(m.autor !== 'pessoa' && m.autor !== 'agente' && { kind: m.autor === 'verificacao' ? (m.info?.preview ? 'Ambiente' : m.info && m.info.ok ? 'gates ok' : 'gates falharam') : m.autor }), ...(m.info && (m.info.anexos || []).length && { attachments: m.info.anexos.map((x) => ({ name: x.nome || String(x.sha256 || '').slice(0, 12) })) }) })), ...(recent?.length ? [{
+        id:'preview-live', from:'Docker', kind:'Ambiente', text:recent.map(row => row.text).join('\n'), at:recent.at(-1).at
+      }] : []), ...(c.diff_stat && c.status === 'conversa' ? [{
         id: 'resumo-diff', from: 'VVBuilder', kind: 'Alterações', text: String(c.diff_stat).slice(0, 3000) + (entrega.length ? '' : '\nPrévia Git indisponível. Use Continuar com esteira para entregar.'), at: c.atualizada
       }] : []), ...permissoes]),
       actions: aberta ? [
         ...decidir, ...liberar,
         ...(turno ? [{ id: 'parar-' + turno[1], label: 'Parar resposta' }] : []),
         ...entrega, ...verificar,
+        ...(verificar.length ? [
+          { id:'preview-start', label:'Abrir prévia' },
+          { id:'preview-status', label:'Estado da prévia' },
+          { id:'preview-logs', label:'Logs' },
+          { id:'preview-follow', label:'Acompanhar 20 s' },
+          { id:'preview-restart', label:'Reiniciar prévia' },
+          { id:'preview-stop', label:'Parar prévia' },
+          { id:'preview-destroy', label:'Remover prévia', confirm:'Apagar o ambiente temporário e seus dados?' }
+        ] : []),
         ...(c.status === 'conversa' && !c.virou_job ? [{ id: 'virar-job', label: 'Continuar com esteira' }] : []),
         { id: 'encerrar', label: entrega.length ? 'Descartar e encerrar' : 'Encerrar', confirm: 'Encerrar sem aplicar novas mudanças? O histórico será mantido.' }
       ] : [],
@@ -1599,9 +1613,13 @@ async function chatAction(ctx) {
       const n = (r && r.aprovadas) || 0
       return { message: `Liberado: o agente roda tudo sem perguntar até o fim da conversa${n ? ` (${n} pedido(s) aberto(s) aprovado(s))` : ''}.` }
     }
-    if (acao === 'verificar' || acao === 'verificar-revisor') {
+    if (/^preview-(start|status|logs|follow|restart|stop|destroy)$/.test(acao)) {
+      await send(ctx, 'POST', '/api/conversas/' + a.id + '/verificar', { action:acao.slice(8), por:'vvpost' })
+      return { message:'A operação do ambiente foi agendada. O resultado aparecerá na conversa.' }
+    }
+    if (['verificar','verificar-revisor','verify-security','verify-environment'].includes(acao)) {
       const revisor = acao === 'verificar-revisor'
-      await send(ctx, 'POST', `/api/conversas/${a.id}/verificar`, { revisor, por: 'vvpost' })
+      await send(ctx, 'POST', `/api/conversas/${a.id}/verificar`, { revisor, por: 'vvpost', ...(acao === 'verify-security' && {security:true}), ...(acao === 'verify-environment' && {environment:true}) })
       return { message: revisor ? 'Os gates e o Revisor estão rodando na pasta da conversa.' : 'Os gates estão rodando na pasta da conversa.' }
     }
     if (acao === 'virar-job') {
