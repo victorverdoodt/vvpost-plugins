@@ -1378,7 +1378,7 @@ test('console: Contas agrupa por CLI do catálogo, monta a conta do assistente e
 })
 
 test('console: Instalação separa as CLIs de agente (kits cli-*, dos plugins de CLI) dos outros kits', () => {
-  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8')
+  const html = fs.readFileSync(path.join(__dirname, 'ui/console.html'), 'utf8').replace(/\r\n/g, '\n')
   const ini = html.indexOf('function separarKits(')
   const separarKits = new Function(`${html.slice(ini, html.indexOf('\n}\n', ini) + 2)}; return separarKits`)()
   const c = (id) => ({ x: { id } })
@@ -1905,7 +1905,7 @@ test('relay: o manifesto traz as 19 ferramentas do relay com o access do contrat
   assert.deepEqual(itens['modo-relay'].args[0].enum, ['auto', 'ligado', 'desligado'])
   assert.deepEqual(itens['iniciar-projeto'].args.filter((a) => a.required).map((a) => a.name), ['projeto', 'texto'])
   assert.ok(itens.entregar.args.some((a) => a.name === 'resultado'))
-  assert.equal(m.version, '0.46.0')
+  assert.equal(m.version, '0.46.1')
   // O VVPost recusa um plugin com mais de 40 comandos: a esteira (regras, propor, aplicar) é um só, montar-esteira.
   assert.ok(m.contributes.commands.items.length <= 40)
 })
