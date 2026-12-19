@@ -10,13 +10,13 @@ O MCP expõe `vvbuilder_verify` e `vvbuilder_environment`. Aguarde o resultado d
 
 ## Chat e Flow Studio
 
-Enviar abre uma conversa direta por padrão. Você pode escolher aprovação de ferramentas, só leitura ou uma execução com esteira. A central guarda a preferência por workspace.
+Escolha o agente, o modelo e o esforço abaixo da mensagem. Em conversas locais sem esteira, **CLI · Pedir aprovação** mostra as solicitações de edição e terminal do Claude Code ou Codex na própria thread. Confira a ação antes de permitir uma vez ou recusar. **CLI · Automático** mantém a execução direta dentro das permissões da CLI. O ajuste de merge é independente. Em **Configurações → Esteira do projeto**, defina o modo e a aprovação de entregas da pasta ativa. A esteira começa desligada.
 
-O chat reúne o histórico da central e do VVBuilder. Em **Executar em**, escolha **Workspace** para atuar sobre os arquivos locais, inclusive sem Git com um agente local, ou **VVBuilder** para trabalhar sobre o histórico commitado em ambiente isolado. Texto simples acompanha a troca. Os anexos permanecem no destino escolhido ao anexar.
+Na Central do VVPost, use **Novo pedido** para começar. Conversas livres e execuções aparecem na mesma lista. Abra uma delas para responder ao agente ou revisar o resultado. Use **Voltar à Central** para retomar seu rascunho ou escolha outra thread na barra lateral. No rodapé da mensagem, **Merge com aprovação** e **Merge automático** controlam as entregas do projeto. Para definir a esteira, peça ao agente uma proposta pelo chat e revise antes de aplicar.
 
 No ambiente isolado, **Enviar depois** mantém o rascunho enquanto a conversa estiver aberta. **Parar resposta** interrompe o turno e permite outra orientação. Em repositórios sincronizados pelo VVPost, use **Ver alterações** para comparar e **Aplicar no projeto** para juntar a versão conferida ao Git de origem. **Descartar e encerrar** fecha a conversa sem aplicar mudanças pendentes e mantém o histórico. A entrega pela esteira continua opcional.
 
-Em um pedido novo, **Abrir modelo no Flow Studio** gera um rascunho editável do modo selecionado. Configure o conector `vvbuilder`, defina `VVB_REPO` com o nome do repositório já sincronizado no VVBuilder e `VVB_REQUEST` com o pedido no ambiente. O modelo não copia o texto, os anexos nem as alterações locais do chat.
+Com a esteira ligada nas configurações do projeto, **Abrir modelo no Flow Studio** gera um rascunho editável. Configure o conector `vvbuilder`, defina `VVB_REPO` com o nome do repositório já sincronizado no VVBuilder e `VVB_REQUEST` com o pedido no ambiente. O modelo não copia o texto, os anexos nem as alterações locais do chat.
 
 Ao rodar o fluxo, Start cria uma conversa ou execução. Status consulta o mesmo ID a cada cinco segundos por até cinco minutos. Em uma execução, Rounds também busca as rodadas. As aprovações continuam no chat. Se a espera terminar, consulte o mesmo ID no VVBuilder. Rodar Start outra vez cria outro pedido. O grafo coordena chamadas à API e preserva as etapas internas do `esteira.yaml`.
 
@@ -76,11 +76,7 @@ com as que esperam você primeiro e a contagem no balão fechado (e um aviso do 
 conversa aberta de uma execução que foi apagada (por exemplo, com **Apagar tudo e começar do zero**) diz isso, em vez
 de um erro 404.
 
-- Pedir começa no próprio balão: sem conversa, ele mostra a caixa **Peça algo ao VVBuilder** no repositório do
-  workspace; com conversas, o botão **Novo pedido**. **Executar** abre uma execução na esteira e **Conversar** abre uma
-  conversa com o agente antes; os dois mandam os commits que faltam e abrem a conversa nova no balão. Com o workspace
-  fora de um repositório Git e sem conversas, o balão mostra o passo **Workspace num repositório Git** no lugar da
-  caixa, porque o VVBuilder trabalha sobre o histórico commitado e devolve a branch para ele.
+- A Central reúne as conversas livres e as execuções. O agente local pode trabalhar em pastas sem Git. Para executar no worker, sincronize os commits do repositório.
 - Numa conversa em modo edição, **Rodar os gates** roda os gates do `vvbuilder.json` na pasta da conversa e **Gates e
   Revisor** roda também o Revisor sobre o que ela mudou (VVBuilder 0.23.0), sem virar execução. O resultado chega como
   uma mensagem **Verificação** no balão, que o agente lê no turno seguinte e que vai junto no **Virar execução**.
