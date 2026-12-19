@@ -1,0 +1,35 @@
+{
+  "id": "vvpost-security",
+  "name": "VVPost Security",
+  "summary": "Revisa relatórios locais de segurança, registra decisões e aplica políticas de entrega por projeto.",
+  "author": {
+    "name": "VVPost",
+    "github": "victorverdoodt"
+  },
+  "repository": "https://github.com/victorverdoodt/vvpost-plugins",
+  "homepage": "https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-security",
+  "license": "MIT",
+  "categories": [
+    "outro"
+  ],
+  "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
+  "versions": [
+    {
+      "version": "0.1.0",
+      "commit": "2c4e90b28b2d7fbe4f6c45315cf97cbe7a4bd0ad",
+      "path": "official/vvpost-security",
+      "build": "none",
+      "apiVersion": 1,
+      "vvpost": ">=0.5.57-beta",
+      "artifactSha256": "b1ebf528c94161c44827a88d5cac2488b3cbf06ae5f710efbc910d83223404ec",
+      "contributes": {
+        "nodes": [
+          "security.gate"
+        ],
+        "pages": [
+          "security"
+        ]
+      }
+    }
+  ]
+}
