@@ -1,9 +1,9 @@
 {
   "compatibility": [
     {
-      "vvpost": "0.5.56-beta",
+      "vvpost": "0.5.64-beta",
       "channel": "release",
-      "checkedAt": "2026-12-19T04:20:03.475Z",
+      "checkedAt": "2026-12-20T04:19:27.362Z",
       "results": {
         "vvpost-driver-mongodb@1.0.1": "ok",
         "vvpost-driver-mysql@1.0.1": "ok",
@@ -28,18 +28,19 @@
         "vvpost-ferramenta-plano-corte@0.1.1": "ok",
         "vvpost-ferramenta-re@0.1.1": "ok",
         "vvpost-ferramenta-remotion@0.1.1": "ok",
+        "vvpost-security@0.3.0": "ok",
         "vvpost-vvbuilder-claude-code@1.0.0": "ok",
         "vvpost-vvbuilder-codex@1.0.0": "ok",
         "vvpost-vvbuilder-copilot@1.0.0": "ok",
         "vvpost-vvbuilder-gemini@1.0.0": "ok",
         "vvpost-vvbuilder-opencode@1.0.0": "ok",
-        "vvpost-vvbuilder@0.46.0": "ok"
+        "vvpost-vvbuilder@0.46.7": "ok"
       }
     },
     {
-      "vvpost": "0.5.56-beta",
+      "vvpost": "0.5.64-beta",
       "channel": "next",
-      "checkedAt": "2026-12-19T04:19:47.382Z",
+      "checkedAt": "2026-12-20T04:19:04.003Z",
       "results": {
         "vvpost-driver-mongodb@1.0.1": "ok",
         "vvpost-driver-mysql@1.0.1": "ok",
@@ -64,12 +65,13 @@
         "vvpost-ferramenta-plano-corte@0.1.1": "ok",
         "vvpost-ferramenta-re@0.1.1": "ok",
         "vvpost-ferramenta-remotion@0.1.1": "ok",
+        "vvpost-security@0.3.0": "ok",
         "vvpost-vvbuilder-claude-code@1.0.0": "ok",
         "vvpost-vvbuilder-codex@1.0.0": "ok",
         "vvpost-vvbuilder-copilot@1.0.0": "ok",
         "vvpost-vvbuilder-gemini@1.0.0": "ok",
         "vvpost-vvbuilder-opencode@1.0.0": "ok",
-        "vvpost-vvbuilder@0.46.0": "ok"
+        "vvpost-vvbuilder@0.46.7": "ok"
       }
     }
   ]
