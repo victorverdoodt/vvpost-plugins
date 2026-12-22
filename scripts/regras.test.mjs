@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkOwners, collisions, dataPath, decide, distance, isOfficial, latest, officialEntry, REPO, widerPermissions } from './regras.mjs'
+import { CATEGORIES, checkOwners, collisions, dataPath, decide, distance, isOfficial, latest, officialEntry, officialRefresh, REPO, widerPermissions } from './regras.mjs'
 
 const v = (version, over = {}) => ({ version, commit: version.replace(/\./g, '').padEnd(40, 'a'), apiVersion: 1, artifactSha256: 'b'.repeat(64), permissions: { network: ['connector'] }, contributes: { adapters: ['acme'] }, ...over })
 const entry = (versions, over = {}) => ({ id: 'acme', name: 'Acme', summary: 'S', author: { name: 'Acme' }, repository: 'https://github.com/acme/p', license: 'MIT', publicKey: 'k', versions, ...over })
@@ -106,4 +106,30 @@ test('entrada de um plugin oficial a partir do manifesto e do catalogo.json', ()
   assert.match(fora.problems.join('\n'), /precisa ser o nome da pasta/)
   assert.match(fora.problems.join('\n'), /campo desconhecido cor/)
   assert.match(fora.problems.join('\n'), /montado de x/)
+})
+
+test('categorias de ferramenta, kit, mídia e CLI de agente, as mesmas do VVPost', () => {
+  assert.deepEqual(CATEGORIES, ['protocolo', 'no', 'documentacao', 'diagramas', 'banco-de-dados', 'ferramenta', 'kit', 'midia', 'agente', 'outro'])
+  const version = { ...v('1.0.0'), path: 'official/re' }
+  const ok = officialEntry({ id: 're', manifest: { id: 're', name: 'RE', description: 'Ghidra' }, meta: { categories: ['ferramenta', 'midia'] }, version, publicKey: 'k' })
+  assert.deepEqual(ok.problems, [])
+  const nao = officialEntry({ id: 're', manifest: { id: 're', name: 'RE', description: 'Ghidra' }, meta: { categories: ['jogo'] }, version, publicKey: 'k' })
+  assert.match(nao.problems.join(), /categories aceita até 5 de .*ferramenta, kit, midia, agente/)
+})
+
+test('catalogo.json sem versão nova: muda só resumo, categorias, licença e página da entrada', () => {
+  const manifest = { id: 're', name: 'RE', description: 'Ghidra', version: '1.0.0' }
+  const { entry: previous } = officialEntry({ id: 're', manifest, meta: { categories: ['outro'] }, version: { ...v('1.0.0'), path: 'official/re' }, publicKey: 'k' })
+  assert.equal(officialRefresh({ id: 're', manifest, meta: { categories: ['outro'] }, previous }).entry, null)
+  const { entry, problems, changed } = officialRefresh({ id: 're', manifest: { ...manifest, name: 'Outro nome' }, meta: { categories: ['ferramenta'], summary: 'Novo' }, previous })
+  assert.deepEqual(problems, [])
+  assert.deepEqual(changed, ['summary', 'categories'])
+  assert.deepEqual(entry.categories, ['ferramenta'])
+  assert.equal(entry.summary, 'Novo')
+  assert.equal(entry.name, 'RE')
+  assert.deepEqual(entry.versions, previous.versions)
+  assert.equal(entry.publicKey, 'k')
+  assert.deepEqual(Object.keys(entry), Object.keys(previous))
+  assert.match(officialRefresh({ id: 're', manifest, meta: { categories: ['jogo'] }, previous }).problems.join(), /categories aceita/)
+  assert.equal(officialRefresh({ id: 're', manifest, meta: { categories: ['ferramenta'] }, previous: { ...previous, repository: 'https://github.com/acme/p' } }).entry, null)
 })

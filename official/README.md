@@ -19,7 +19,7 @@ official/<id>/
 
 - `id` in lowercase letters, digits and hyphens. The `vvpost-` prefix is reserved for the team.
 - The catalog summary comes from `summary` in `catalogo.json` or, without it, from the manifest `description` (up to 200 characters).
-- `categories`: up to 5 of `protocolo`, `no`, `documentacao`, `diagramas`, `banco-de-dados`, `outro`. The default license is MIT.
+- `categories`: up to 5 of `protocolo`, `no`, `documentacao`, `diagramas`, `banco-de-dados`, `ferramenta` (a program the agent runs, like Ghidra or Blender), `kit` (a domain kit built on tools), `midia` (audio, video and images), `agente` (an agent CLI for VVBuilder), `outro`. The default license is MIT.
 - The build is VVPost's own (`vvpost plugin build`): the `none` recipe copies the tracked files; with a
   `package-lock.json`, the `npm` recipe installs production dependencies without running scripts. No custom build
   step: whatever the plugin loads must be committed.
@@ -33,7 +33,7 @@ official/<id>/
    `plugins/<id>.json`, `signatures/<id>/<version>.sig.json` and, the first time, `owners/<id>.json`, then runs
    **Publish**. A few minutes later the version shows up in **Extensions and Plugins**, marked as official.
 
-A change without a `version` bump reaches no one: the index pins each version to a commit.
+A code change without a `version` bump reaches no one: the index pins each version to a commit. `catalogo.json` is the exception: after the merge, **Official** carries a new summary, categories, license or homepage into the entry without a new version, since those fields are outside each version's signature.
 
 Try it locally: `vvpost plugin build official/<id> --out /tmp/build` (with a clean tree it builds from the commit).
 

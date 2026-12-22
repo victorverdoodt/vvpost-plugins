@@ -1,7 +1,7 @@
 {
   "summary": "A CLI Codex como agente do VVBuilder, montada no worker pela instalação do VVPost, com as formas de entrar dela na aba Contas e regras.",
   "categories": [
-    "outro"
+    "agente"
   ],
   "license": "Apache-2.0",
   "homepage": "https://github.com/victorverdoodt/vvbuilder-community/blob/main/vvpost/docs/agentes.md"

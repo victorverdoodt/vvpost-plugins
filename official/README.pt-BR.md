@@ -19,7 +19,7 @@ official/<id>/
 
 - `id` com letras minúsculas, números e hífen. O prefixo `vvpost-` é reservado à equipe.
 - O resumo do catálogo vem de `summary` no `catalogo.json` ou, sem ele, da `description` do manifesto (até 200 caracteres).
-- `categories`: até 5 de `protocolo`, `no`, `documentacao`, `diagramas`, `banco-de-dados`, `outro`. A licença padrão é MIT.
+- `categories`: até 5 de `protocolo`, `no`, `documentacao`, `diagramas`, `banco-de-dados`, `ferramenta` (um programa que o agente opera, como Ghidra ou Blender), `kit` (kit de domínio sobre ferramentas), `midia` (áudio, vídeo e imagem), `agente` (CLI de agente para o VVBuilder), `outro`. A licença padrão é MIT.
 - A montagem é a do VVPost (`vvpost plugin build`): a receita `none` copia os arquivos versionados; com
   `package-lock.json`, a `npm` instala as dependências de produção sem rodar scripts. Nada de passo de build próprio:
   o que o plugin carrega precisa estar versionado.
@@ -33,7 +33,7 @@ official/<id>/
    `plugins/<id>.json`, `signatures/<id>/<versão>.sig.json` e, na primeira vez, `owners/<id>.json`, e chama o
    **Publicar**. Em alguns minutos a versão aparece em **Extensões e Plugins**, com a marca de oficial.
 
-Mudança sem subir a `version` não chega a ninguém: o índice prende cada versão a um commit.
+Mudança de código sem subir a `version` não chega a ninguém: o índice prende cada versão a um commit. A exceção é o `catalogo.json`: depois do merge, o **Oficiais** leva à entrada o resumo, as categorias, a licença ou a página novos sem versão nova, porque esses campos ficam fora da assinatura de cada versão.
 
 Testar na máquina: `vvpost plugin build official/<id> --out /tmp/build` (com o repositório limpo, monta a partir do commit).
 

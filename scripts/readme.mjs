@@ -19,6 +19,10 @@ const CATEGORIES = [
   { id: 'banco-de-dados', emoji: '🗄️', en: 'Databases', pt: 'Bancos de dados', enHint: 'Drivers and database tooling', ptHint: 'Drivers e ferramentas de banco' },
   { id: 'documentacao', emoji: '📚', en: 'Documentation', pt: 'Documentação', enHint: 'Exporters and publishers for the living docs', ptHint: 'Exportadores e publicadores da documentação viva' },
   { id: 'diagramas', emoji: '🎨', en: 'Diagrams', pt: 'Diagramas', enHint: 'Icon packs and blocks for the diagram editor', ptHint: 'Pacotes de ícones e blocos do editor de diagramas' },
+  { id: 'ferramenta', emoji: '🛠️', en: 'Tools', pt: 'Ferramentas', enHint: 'Programs an agent runs in the VVBuilder worker, like Ghidra, Blender or OpenSCAD', ptHint: 'Programas que o agente opera no worker do VVBuilder, como Ghidra, Blender ou OpenSCAD' },
+  { id: 'kit', emoji: '🧰', en: 'Kits', pt: 'Kits', enHint: 'Domain kits that put tools together for a workflow', ptHint: 'Kits de domínio que juntam ferramentas para um fluxo de trabalho' },
+  { id: 'midia', emoji: '🎬', en: 'Media', pt: 'Mídia', enHint: 'Audio, video and images', ptHint: 'Áudio, vídeo e imagem' },
+  { id: 'agente', emoji: '🤖', en: 'Agent CLIs', pt: 'CLIs de agente', enHint: 'Agent CLIs for VVBuilder', ptHint: 'CLIs de agente para o VVBuilder' },
   { id: 'outro', emoji: '✨', en: 'Other', pt: 'Outros', enHint: 'Everything else', ptHint: 'Todo o resto' }
 ]
 

@@ -12,6 +12,10 @@ const CATEGORIES = {
   'banco-de-dados': { en: 'Database', pt: 'Banco de dados' },
   documentacao: { en: 'Documentation', pt: 'Documentação' },
   diagramas: { en: 'Diagrams', pt: 'Diagramas' },
+  ferramenta: { en: 'Tool', pt: 'Ferramenta' },
+  kit: { en: 'Kit', pt: 'Kit' },
+  midia: { en: 'Media', pt: 'Mídia' },
+  agente: { en: 'Agent CLI', pt: 'CLI de agente' },
   outro: { en: 'Other', pt: 'Outro' }
 }
 

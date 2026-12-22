@@ -183,7 +183,9 @@ export function decide({ files, read, author, reserved = [], allIds = [] }) {
   return { errors, review, versions, official: [...official] }
 }
 
-const CATEGORIES = ['protocolo', 'no', 'documentacao', 'diagramas', 'banco-de-dados', 'outro']
+// As mesmas do plugin-index-entry.json do VVPost: ferramenta (um programa que o agente opera), kit (compõe ferramentas
+// para um fluxo de trabalho), midia (áudio, vídeo e imagem) e agente (CLI de agente para o VVBuilder).
+export const CATEGORIES = ['protocolo', 'no', 'documentacao', 'diagramas', 'banco-de-dados', 'ferramenta', 'kit', 'midia', 'agente', 'outro']
 const META = ['summary', 'categories', 'license', 'homepage']
 
 /**
@@ -200,6 +202,15 @@ export function officialEntry({ id, manifest, meta = {}, previous = null, versio
   if (previous?.versions?.some((v) => v.version === version.version)) problems.push(`official/${id}: a versão ${version.version} já está no índice`)
   if (version.path !== `official/${id}`) problems.push(`official/${id}: montado de ${version.path ?? 'outra pasta'}, não de official/${id}`)
   if (!/^[0-9a-f]{40}$/.test(version.commit ?? '')) problems.push(`official/${id}: montado sem commit (a pasta tinha mudanças fora do Git)`)
+  const { fields, problems: metaProblems } = officialFields({ id, manifest, meta, previous })
+  problems.push(...metaProblems)
+  const entry = { ...fields, publicKey, versions: [...(previous?.versions ?? []), version] }
+  return { entry, problems }
+}
+
+/** Os campos da entrada que vêm do manifesto e do catalogo.json, sem a chave nem as versões. */
+function officialFields({ id, manifest, meta, previous }) {
+  const problems = []
   const extra = Object.keys(meta).filter((k) => k !== '$schema' && !META.includes(k))
   if (extra.length) problems.push(`official/${id}/catalogo.json: campo desconhecido ${extra.join(', ')}`)
   const summary = meta.summary ?? manifest.description
@@ -207,7 +218,7 @@ export function officialEntry({ id, manifest, meta = {}, previous = null, versio
   else if (summary.length > 200) problems.push(`official/${id}: o resumo passa de 200 caracteres`)
   const categories = meta.categories ?? previous?.categories ?? []
   if (!Array.isArray(categories) || categories.length > 5 || categories.some((c) => !CATEGORIES.includes(c))) problems.push(`official/${id}/catalogo.json: categories aceita até 5 de ${CATEGORIES.join(', ')}`)
-  const entry = {
+  const fields = {
     id,
     name: manifest.name,
     summary: summary ?? '',
@@ -215,9 +226,27 @@ export function officialEntry({ id, manifest, meta = {}, previous = null, versio
     repository: REPO,
     homepage: meta.homepage ?? `${REPO}/tree/main/official/${id}`,
     license: meta.license ?? previous?.license ?? 'MIT',
-    ...(categories.length && { categories }),
-    publicKey,
-    versions: [...(previous?.versions ?? []), version]
+    ...(categories.length && { categories })
   }
-  return { entry, problems }
+  return { fields, problems }
+}
+
+/**
+ * A entrada de um plugin oficial já no índice com o resumo, as categorias, a licença e a página do catalogo.json de hoje,
+ * sem versão nova: esses campos ficam fora da assinatura de cada versão (o index.json inteiro é assinado ao publicar),
+ * então a mudança vale sem montar de novo. O nome segue o manifesto da versão publicada.
+ * Devolve { entry, problems }; entry é null quando nada muda.
+ */
+export function officialRefresh({ id, manifest, meta = {}, previous }) {
+  if (!previous || !isOfficial(previous)) return { entry: null, problems: [] }
+  const { fields, problems } = officialFields({ id, manifest, meta, previous })
+  if (problems.length) return { entry: null, problems }
+  const changed = ['summary', 'categories', 'license', 'homepage'].filter((k) => !same(previous[k], fields[k]))
+  if (!changed.length) return { entry: null, problems: [] }
+  const entry = { ...previous }
+  for (const k of changed) {
+    if (fields[k] === undefined) delete entry[k]
+    else entry[k] = fields[k]
+  }
+  return { entry, problems: [], changed }
 }

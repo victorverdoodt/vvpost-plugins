@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, write
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { decide, officialEntry } from './regras.mjs'
+import { decide, officialEntry, officialRefresh } from './regras.mjs'
 
 const { values } = parseArgs({
   options: { base: { type: 'string' }, head: { type: 'string', default: 'HEAD' }, author: { type: 'string' }, cli: { type: 'string' }, decision: { type: 'string' } }
@@ -113,6 +113,17 @@ if (values.cli && result.errors.length === 0) {
       else result.review.push(`official/${id}: pasta removida`)
       continue
     }
+    // Só o catalogo.json mudou: entra sem versão nova (o Oficiais leva à entrada), então só confere os campos.
+    if (files.filter((f) => f.startsWith(`${dir}/`)).every((f) => f === `${dir}/catalogo.json`)) {
+      const manifest = JSON.parse(readFileSync(join(dir, 'vvpost-plugin.json'), 'utf8'))
+      const meta = existsSync(join(dir, 'catalogo.json')) ? JSON.parse(readFileSync(join(dir, 'catalogo.json'), 'utf8')) : {}
+      const previous = read('head', `plugins/${id}.json`)
+      if (previous?.versions?.some((v) => v.version === manifest.version)) {
+        result.errors.push(...officialRefresh({ id, manifest, meta, previous }).problems)
+        officialBuilt.push({ id, version: manifest.version, sha: null, tests: 'só o catalogo.json' })
+        continue
+      }
+    }
     const out = mkdtempSync(join(tmpdir(), `oficial-${id}-`))
     const run = spawnSync(process.execPath, [values.cli, 'plugin', 'build', dir, '--out', join(out, 'build'), '--json', '-'], {
       encoding: 'utf8',
@@ -161,7 +172,7 @@ if (built.length) {
 }
 if (officialBuilt.length) {
   lines.push('### Plugins oficiais', '', 'A versão entra no índice sozinha depois do merge (workflow Oficiais).', '', '| Plugin | Versão | SHA-256 | Testes |', '| --- | --- | --- | --- |')
-  for (const b of officialBuilt) lines.push(`| ${b.id} | ${b.version} | \`${b.sha.slice(0, 16)}…\` | ${b.tests} |`)
+  for (const b of officialBuilt) lines.push(`| ${b.id} | ${b.version} | ${b.sha ? `\`${b.sha.slice(0, 16)}…\`` : '—'} | ${b.tests} |`)
   lines.push('')
 }
 const report = lines.join('\n')

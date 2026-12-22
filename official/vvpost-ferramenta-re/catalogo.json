@@ -1,5 +1,7 @@
 {
   "summary": "Ghidra headless e o oráculo de projeto no worker do VVBuilder: o Ghidra já analisado e o C da recompilação para os agentes, pelo MCP oraculo. Os kits trazem a plataforma.",
-  "categories": ["outro"],
+  "categories": [
+    "ferramenta"
+  ],
   "license": "Apache-2.0"
 }
