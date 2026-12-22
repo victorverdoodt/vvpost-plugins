@@ -27,6 +27,7 @@ COPY teste/exemplo.scad /opt/openscad/teste/exemplo.scad
 RUN chmod +x /usr/local/bin/vv-scad \
  && cd /tmp && vv-scad exportar /opt/openscad/teste/exemplo.scad --saida /tmp/m > /dev/null && test -s /tmp/m/base.stl && rm -rf /tmp/m \
  && vv-scad contorno /opt/openscad/teste/exemplo.scad --vista iso --cotas comprimento,altura --saida /tmp/c.svg > /dev/null && grep -q vv-contorno /tmp/c.svg && rm /tmp/c.svg \
+ && vv-scad contorno /opt/openscad/teste/exemplo.scad --vista iso --estilo cor --explodir "tampa:0,0,25" --chamadas A:tampa,B:furo --saida /tmp/x.svg > /dev/null && grep -q vv-chamadas /tmp/x.svg && rm /tmp/x.svg \
  && useradd -m -u 1000 vv
 ENV HOME=/tmp
 USER vv

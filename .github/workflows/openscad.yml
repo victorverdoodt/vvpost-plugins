@@ -1,0 +1,38 @@
+name: OpenSCAD
+
+# Testes do vv-scad (official/vvpost-ferramenta-openscad/kits/openscad/teste) com o mesmo snapshot fixado do OpenSCAD
+# das imagens da ferramenta: a geometria das vistas, a explodida, as chamadas, o estilo cor e o renderer vista.
+on:
+  pull_request:
+    paths: ['official/vvpost-ferramenta-openscad/**', '.github/workflows/openscad.yml']
+
+permissions:
+  contents: read
+
+env:
+  OPENSCAD_VERSION: '2026.12.12'
+  OPENSCAD_SHA256: ad8e706fd17b695b421ca4a7d8f30cec0ebdf8e26fd5591bc5c98a44abf07675
+
+jobs:
+  vv-scad:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: OpenSCAD fixado
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libegl1 libopengl0 libglu1-mesa
+          curl -fsSL -o "$RUNNER_TEMP/openscad.AppImage" "https://files.openscad.org/snapshots/OpenSCAD-${OPENSCAD_VERSION}-x86_64.AppImage"
+          echo "${OPENSCAD_SHA256}  $RUNNER_TEMP/openscad.AppImage" | sha256sum -c -
+          cd "$RUNNER_TEMP" && chmod +x openscad.AppImage && ./openscad.AppImage --appimage-extract > /dev/null
+          printf '#!/bin/sh\nexec %s/squashfs-root/AppRun --backend=manifold "$@"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/openscad"
+          chmod +x "$RUNNER_TEMP/openscad" && echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Testes
+        working-directory: official/vvpost-ferramenta-openscad/kits/openscad/teste
+        env:
+          VV_EXIGIR_OPENSCAD: '1'
+        run: |
+          openscad --version
+          python3 -W error::ResourceWarning -m unittest -v test_vv_scad
+          node --test renderer.test.js
