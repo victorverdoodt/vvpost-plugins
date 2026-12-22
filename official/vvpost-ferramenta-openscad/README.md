@@ -54,7 +54,7 @@ if (parte == "todas" || parte == "base") base();
 | `vv-scad exportar modelo.scad --saida out/stl [--var parte] [--partes a,b] [--formato stl\|3mf]` | Uma malha por parte, com o SHA-256 de cada uma |
 | `vv-scad malha out/stl/*.stl` | Confere cada malha: fechada, orientada, volume, área, envelope e corpos |
 | `vv-scad vista modelo.scad --saida vista.png [--partes a] [--ortho] [--camera ...]` | PNG do modelo ou de uma parte, sem tela |
-| `vv-scad contorno modelo.scad --saida vista.svg [--vista lado\|frente\|topo\|iso...] [--cotas comprimento,altura] [--partes a]` | O contorno do modelo numa vista, em traço e SVG vetorial, com as cotas do envelope e os arquivos que o modelo leu (`entradas`) |
+| `vv-scad contorno modelo.scad --saida vista.svg [--vista lado\|frente\|topo\|iso...] [--cotas comprimento,altura] [--partes a,b] [--estilo traco\|cor] [--explodir "tampa:0,0,30"] [--chamadas A:tampa,B:furo]` | O contorno do modelo numa vista, em SVG vetorial, com as cotas do envelope, a vista explodida, os balões de chamada e os arquivos que o modelo leu (`entradas`) |
 
 Todo comando escreve JSON no stdout. O erro sai com o código 1 e traz `erro` e `dica`, por exemplo a lista das partes
 que o modelo anuncia quando o pedido cita outra. A montagem da camada roda os comandos num modelo de teste
@@ -73,4 +73,22 @@ modelo: montagem.scad
 e, na capa ou na moldura, `{{> figura vista=lado estilo=traco cotas=comprimento,altura}}`. O renderer roda o
 `vv-scad contorno` na imagem da ferramenta e devolve o SVG; o VVPost refaz a figura só quando o `.scad` ou um arquivo que
 ele inclui muda. Vistas: `lado`, `lado-esquerdo`, `frente`, `traseira`, `topo`, `baixo` e `iso`; `parte=` desenha uma
-parte só. Por enquanto só o estilo `traco` (o contorno da projeção, com os furos que atravessam).
+parte só, ou várias separadas por vírgula.
+
+### Explodida, chamadas e cor
+
+```markdown
+{{> figura vista=iso estilo=cor explodir=tampa:0,0,30;base:0,0,-10 chamadas=A:tampa,B:furo}}
+```
+
+- `explodir=parte:dx,dy,dz;...` desloca cada parte, em mm e nos eixos do modelo. A figura passa a ter uma projeção por
+  parte, desenhada da mais funda para a mais perto, então a peça da frente cobre o traço da de trás.
+- `chamadas=A:tampa,B:furo` põe um balão com a letra (até 3 caracteres) para cada alvo, fora do desenho e das cotas,
+  sem sobrepor outro balão, com a linha até o ponto. O alvo é uma parte (aponta o centro dela) ou uma âncora
+  (`vv:ancora`), que acompanha a parte que a contém, ou a mais perto. Alvo que o modelo não anuncia é erro, com a lista
+  do que existe.
+- `estilo=traco` (padrão) desenha só o contorno; com várias partes, cada uma tem o fundo da página. `estilo=cor` pinta
+  cada parte com um tom claro, na ordem em que o modelo as anuncia.
+- O tema do documento troca as cores por CSS: `--vv-figura-cor-1` a `--vv-figura-cor-8` e `--vv-figura-fundo`.
+
+O contorno é a silhueta da projeção, com os furos que atravessam na direção da vista; arestas internas ainda não saem.

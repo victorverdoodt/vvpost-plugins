@@ -14,13 +14,16 @@ Comandos (todos escrevem JSON no stdout; erro sai com o código 1 e {"erro", "di
     vv-scad malha   <arquivo.stl> [...]
     vv-scad vista   <modelo.scad> --saida <x.png> [--tamanho 1600,1200] [--camera ...] [--ortho] [--var parte --partes a] [-D k=v ...]
     vv-scad contorno <modelo.scad> --saida <x.svg> [--vista lado|lado-esquerdo|frente|traseira|topo|baixo|iso]
-                    [--rotacao rx,ry,rz] [--cotas comprimento,altura] [--var parte --partes a] [-D k=v ...]
+                    [--rotacao rx,ry,rz] [--cotas comprimento,altura] [--var parte --partes a,b]
+                    [--estilo traco|cor] [--explodir tampa:0,0,30;base:0,0,-10] [--chamadas A:tampa,B:furo] [-D k=v ...]
 
 -D segue o OpenSCAD: texto entre aspas duplas (-D 'modelo="50A"'), número e vetor como estão.
 """
 import argparse
 import hashlib
+import html
 import json
+import math
 import os
 import re
 import shutil
@@ -235,22 +238,148 @@ def cotas_svg(x0, y0, x1, y1, nomes):
             partes += [seta(x0, y1, x0, y + passo * 0.3), seta(x1, y1, x1, y + passo * 0.3), seta(x0, y, x1, y),
                        seta(x0, y - passo * 0.15, x0 + passo * 0.3, y), seta(x0, y + passo * 0.15, x0 + passo * 0.3, y),
                        seta(x1, y - passo * 0.15, x1 - passo * 0.3, y), seta(x1, y + passo * 0.15, x1 - passo * 0.3, y),
-                       f'<text x="{fmt((x0 + x1) / 2)}" y="{fmt(y - passo * 0.2)}" font-size="{fmt(fonte)}" text-anchor="middle">{round(w)}</text>']
+                       f'<text x="{fmt((x0 + x1) / 2)}" y="{fmt(y - passo * 0.2)}" font-size="{fmt(fonte)}" text-anchor="middle" stroke="none">{round(w)}</text>']
             caixa_extra[3] = max(caixa_extra[3], y + passo * 0.4)
         elif nome == "altura":
             x = x1 + passo
             partes += [seta(x1, y0, x + passo * 0.3, y0), seta(x1, y1, x + passo * 0.3, y1), seta(x, y0, x, y1),
                        seta(x - passo * 0.15, y0, x, y0 + passo * 0.3), seta(x + passo * 0.15, y0, x, y0 + passo * 0.3),
                        seta(x - passo * 0.15, y1, x, y1 - passo * 0.3), seta(x + passo * 0.15, y1, x, y1 - passo * 0.3),
-                       f'<text x="{fmt(x + passo * 0.25)}" y="{fmt((y0 + y1) / 2 + fonte * 0.35)}" font-size="{fmt(fonte)}">{round(h)}</text>']
+                       f'<text x="{fmt(x + passo * 0.25)}" y="{fmt((y0 + y1) / 2 + fonte * 0.35)}" font-size="{fmt(fonte)}" stroke="none">{round(h)}</text>']
             caixa_extra[2] = max(caixa_extra[2], x + passo * 0.25 + fonte * 2.2)
         else:
             raise Falha(f"cota desconhecida: {nome}", "use comprimento, largura ou altura")
     return "".join(partes), caixa_extra
 
 
+# Cores das peças no estilo cor: tons claros, um por peça na ordem em que o modelo as anuncia. O tema do documento
+# troca cada uma pela variável --vv-figura-cor-N (e o fundo do traço por --vv-figura-fundo).
+CORES = ["#cfdcec", "#f2d6c4", "#d5e8cf", "#eadcf0", "#f6ecc0", "#cfe9ea", "#efd0d6", "#dedede"]
+ESTILOS = ("traco", "cor")
+
+
+def girar(p, rotacoes):
+    """O ponto depois dos rotate() da vista, na ordem: rotate([a, b, c]) do OpenSCAD é Rz(c)·Ry(b)·Rx(a)."""
+    x, y, z = p
+    for a, b, c in rotacoes:
+        a, b, c = (math.radians(v) for v in (a, b, c))
+        y, z = y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a)
+        x, z = x * math.cos(b) + z * math.sin(b), -x * math.sin(b) + z * math.cos(b)
+        x, y = x * math.cos(c) - y * math.sin(c), x * math.sin(c) + y * math.cos(c)
+    return x, y, z
+
+
+def no_plano(p, rotacoes):
+    """O ponto 3D na figura: girado como a vista e com o y do SVG que o OpenSCAD grava (para baixo)."""
+    x, y, z = girar(p, rotacoes)
+    return x, -y, z
+
+
+def envelope_stl(arq):
+    """min e max de x, y e z de um STL em texto."""
+    lo, hi = [math.inf] * 3, [-math.inf] * 3
+    with open(arq, encoding="utf-8", errors="replace") as f:
+        for linha in f:
+            linha = linha.strip()
+            if linha.startswith("vertex"):
+                v = [float(c) for c in linha.split()[1:4]]
+                lo = [min(a, b) for a, b in zip(lo, v)]
+                hi = [max(a, b) for a, b in zip(hi, v)]
+    if lo[0] == math.inf:
+        return None
+    return lo, hi
+
+
+def ler_vetor(texto, onde):
+    try:
+        v = [float(c) for c in texto.split(",")]
+    except ValueError:
+        v = []
+    if len(v) != 3:
+        raise Falha(f"{onde}: o deslocamento precisa ser dx,dy,dz em mm, veio {texto}", "ex.: --explodir tampa:0,0,30")
+    return v
+
+
+def ler_explodir(texto):
+    """tampa:0,0,30;base:0,0,-10 -> {"tampa": [0, 0, 30], ...}"""
+    out = {}
+    for item in (texto or "").split(";"):
+        if not item.strip():
+            continue
+        nome, sep, vetor = item.partition(":")
+        if not sep or not nome.strip():
+            raise Falha(f"explodir: {item} sem parte", "use parte:dx,dy,dz, separados por ponto e vírgula")
+        out[nome.strip()] = ler_vetor(vetor, f"explodir {nome.strip()}")
+    return out
+
+
+def ler_chamadas(texto):
+    """A:tampa,B:furo -> [("A", "tampa"), ("B", "furo")]: a letra do balão e a parte ou âncora que ele aponta."""
+    out = []
+    for item in (texto or "").split(","):
+        if not item.strip():
+            continue
+        rotulo, sep, alvo = item.partition(":")
+        if not sep or not rotulo.strip() or not alvo.strip():
+            raise Falha(f"chamada sem alvo: {item}", "use rótulo:parte ou rótulo:âncora, separados por vírgula (A:tampa,B:furo)")
+        if len(rotulo.strip()) > 3:
+            raise Falha(f"chamada {rotulo.strip()}: o rótulo do balão tem até 3 caracteres", "ex.: A, B, 12")
+        out.append((rotulo.strip(), alvo.strip()))
+    return out
+
+
+def dentro(p, env):
+    """Distância do ponto ao envelope (0 dentro dele)."""
+    lo, hi = env
+    return math.sqrt(sum(max(l - c, 0, c - h) ** 2 for c, l, h in zip(p, lo, hi)))
+
+
+def chamadas_svg(pontos, x0, y0, x1, y1, fora):
+    """Balões fora do desenho, à esquerda ou à direita (o lado mais perto do ponto), sem sobrepor um ao outro, com a
+    linha de chamada até o ponto. pontos: [(rótulo, x, y)] já no plano da figura; fora: a caixa do desenho com as cotas,
+    que os balões não cruzam."""
+    w, h = x1 - x0, y1 - y0
+    r = max(w, h) * 0.028
+    fonte = r * 1.15
+    folga = max(w, h) * 0.08
+    lados = {"esq": [], "dir": []}
+    meio = (x0 + x1) / 2
+    for rotulo, x, y in pontos:
+        lados["esq" if x < meio else "dir"].append([rotulo, x, y, y])
+    partes, caixa_extra = [], [x0, y0, x1, y1]
+    for lado, itens in lados.items():
+        # Na ordem do ponto (de cima para baixo), cada balão pelo menos 2,6 raios abaixo do anterior.
+        itens.sort(key=lambda i: i[2])
+        for i in range(1, len(itens)):
+            itens[i][3] = max(itens[i][3], itens[i - 1][3] + 2.6 * r)
+        # O que desceu demais sobe junto, para o grupo ficar centrado nos pontos.
+        if itens:
+            excesso = (itens[-1][3] - itens[-1][2]) / 2
+            for i in itens:
+                i[3] -= excesso
+            for i in range(1, len(itens)):
+                itens[i][3] = max(itens[i][3], itens[i - 1][3] + 2.6 * r)
+        bx = fora[0] - folga - r if lado == "esq" else fora[2] + folga + r
+        for rotulo, x, y, by in itens:
+            dx, dy = x - bx, y - by
+            d = math.hypot(dx, dy) or 1
+            partes += [
+                f'<line x1="{fmt(bx + dx / d * r)}" y1="{fmt(by + dy / d * r)}" x2="{fmt(x)}" y2="{fmt(y)}" vector-effect="non-scaling-stroke"/>',
+                f'<circle cx="{fmt(x)}" cy="{fmt(y)}" r="{fmt(r * 0.16)}" fill="currentColor" stroke="none"/>',
+                f'<circle cx="{fmt(bx)}" cy="{fmt(by)}" r="{fmt(r)}" style="fill:var(--vv-figura-fundo,#fff)" vector-effect="non-scaling-stroke"/>',
+                f'<text x="{fmt(bx)}" y="{fmt(by + fonte * 0.36)}" font-size="{fmt(fonte)}" text-anchor="middle" stroke="none" fill="currentColor">{html.escape(rotulo)}</text>',
+            ]
+            caixa_extra[0] = min(caixa_extra[0], bx - r * 1.2)
+            caixa_extra[2] = max(caixa_extra[2], bx + r * 1.2)
+            caixa_extra[1] = min(caixa_extra[1], by - r * 1.2)
+            caixa_extra[3] = max(caixa_extra[3], by + r * 1.2)
+    return "".join(partes), caixa_extra
+
+
 def cmd_contorno(a):
-    """O contorno do modelo numa vista, em SVG vetorial (traço): a malha projetada no plano da vista."""
+    """O contorno do modelo numa vista, em SVG vetorial: a malha projetada no plano da vista. Com --explodir, --chamadas
+    ou o estilo cor, uma projeção por parte (deslocada, na ordem da mais funda para a mais perto, com fundo ou cor), e os
+    balões apontando partes ou âncoras."""
     if a.rotacao:
         try:
             rot = [[float(v) for v in a.rotacao.split(",")]]
@@ -262,54 +391,122 @@ def cmd_contorno(a):
         rot = VISTAS[a.vista]
     else:
         raise Falha(f"vista desconhecida: {a.vista}", f"vistas: {', '.join(VISTAS)}; ou --rotacao rx,ry,rz")
-    extra = []
-    if a.partes:
-        partes = a.partes.split(",")
-        if len(partes) != 1:
-            raise Falha("o contorno desenha uma parte ou o modelo inteiro", "passe --partes com um nome só, ou nenhum")
-        extra = ["-D", f"{a.var}={literal(partes[0])}"]
+    if a.estilo not in ESTILOS:
+        raise Falha(f"estilo desconhecido: {a.estilo}", f"estilos: {', '.join(ESTILOS)}")
+    explodir = ler_explodir(a.explodir)
+    chamadas = ler_chamadas(a.chamadas)
+    pedidas = [p for p in (a.partes or "").split(",") if p]
+    por_parte = bool(explodir or chamadas or a.estilo == "cor" or len(pedidas) > 1)
+    avisos, info = [], None
+    if por_parte:
+        info = ler_echo(a.modelo, a.D)
+        avisos += info["avisos"]
+        if info["partes"]:
+            corpos = escolher_partes(a, info)
+        elif pedidas or explodir:
+            raise Falha("o modelo não anuncia partes", 'anuncie cada peça com echo("vv:parte", "nome") para explodir ou escolher partes')
+        else:
+            corpos = [None]
+        fora = [p for p in explodir if p not in corpos]
+        if fora:
+            raise Falha(f"explodir cita parte fora da figura: {', '.join(fora)}", f"partes: {', '.join(c for c in corpos if c)}")
+    else:
+        corpos = pedidas or [None]
     with tempfile.TemporaryDirectory() as tmp:
-        stl, deps, plano, svg = (os.path.join(tmp, n) for n in ("m.stl", "m.d", "plano.scad", "plano.svg"))
-        _, avisos = openscad(["-o", stl, "-d", deps] + defs(a.D) + extra + [os.path.abspath(a.modelo)])
-        entradas = dependencias(deps, os.getcwd())
-        corpo = "import(" + json.dumps(stl) + ");"
-        for r in rot:
-            corpo = f"rotate([{', '.join(fmt(v) for v in r)}]) {corpo}"
-        with open(plano, "w") as f:
-            f.write(f"projection() {corpo}\n")
-        _, av = openscad(["-o", svg, plano])
-        avisos += av
-        texto = open(svg, encoding="utf-8").read()
-    caminhos = re.findall(r'<path[^>]*\sd="([^"]*)"', texto)
-    pontos = [float(n) for d in caminhos for n in NUM.findall(d)]
+        desenhos, entradas = [], []
+        for i, nome in enumerate(corpos):
+            stl, deps, plano, svg = (os.path.join(tmp, f"{i}.{n}") for n in ("stl", "d", "scad", "svg"))
+            extra = ["-D", f"{a.var}={literal(nome)}"] if nome is not None else []
+            _, av = openscad(["-o", stl, "--export-format", "asciistl", "-d", deps] + defs(a.D) + extra + [os.path.abspath(a.modelo)])
+            avisos += av
+            entradas += [e for e in dependencias(deps, os.getcwd()) if e not in entradas]
+            env = envelope_stl(stl)
+            if env is None:
+                if nome is None:
+                    raise Falha("a vista não tem geometria", "confira a parte e os -D: a projeção saiu vazia")
+                raise Falha(f"a parte {nome} não gerou geometria", f"confira o if ({a.var} == \"{nome}\") no modelo")
+            desloc = explodir.get(nome, [0, 0, 0])
+            corpo = f"translate([{', '.join(fmt(v) for v in desloc)}]) import({json.dumps(stl)});"
+            for r in rot:
+                corpo = f"rotate([{', '.join(fmt(v) for v in r)}]) {corpo}"
+            with open(plano, "w") as f:
+                f.write(f"projection() {corpo}\n")
+            _, av = openscad(["-o", svg, plano])
+            avisos += av
+            with open(svg, encoding="utf-8") as f:
+                caminhos = re.findall(r'<path[^>]*\sd="([^"]*)"', f.read())
+            centro = [(l + h) / 2 for l, h in zip(*env)]
+            fundo = no_plano([c + d for c, d in zip(centro, desloc)], rot)[2]
+            desenhos.append({"nome": nome, "caminhos": caminhos, "env": env, "desloc": desloc, "fundo": fundo, "cor": i})
+    pontos = [float(n) for d in desenhos for c in d["caminhos"] for n in NUM.findall(c)]
     if len(pontos) < 4:
         raise Falha("a vista não tem geometria", "confira a parte e os -D: a projeção saiu vazia")
     x0, y0, x1, y1 = caixa(pontos)
     nomes = [n for n in (a.cotas or "").split(",") if n]
     cotas, (bx0, by0, bx1, by1) = cotas_svg(x0, y0, x1, y1, nomes)
+    # Os balões: a parte aponta o centro do envelope dela; a âncora vai junto com a parte que a contém (ou a mais perto).
+    alvos, saida_chamadas = [], []
+    for rotulo, alvo in chamadas:
+        parte = next((d for d in desenhos if d["nome"] == alvo), None)
+        if parte:
+            p = [(l + h) / 2 for l, h in zip(*parte["env"])]
+        elif alvo in info["ancoras"]:
+            p = info["ancoras"][alvo]
+            parte = min(desenhos, key=lambda d: dentro(p, d["env"]))
+        else:
+            nomes_ok = [d["nome"] for d in desenhos if d["nome"]] + list(info["ancoras"])
+            raise Falha(f"chamada {rotulo}: {alvo} não é parte nem âncora do modelo", f"use uma de: {', '.join(nomes_ok) or 'nenhuma anunciada'}")
+        x, y, _ = no_plano([c + d for c, d in zip(p, parte["desloc"])], rot)
+        alvos.append((rotulo, x, y))
+        saida_chamadas.append({"rotulo": rotulo, "alvo": alvo, "parte": parte["nome"], "ponto": [round(x, 3), round(y, 3)]})
+    baloes = ""
+    if alvos:
+        baloes, (cx0, cy0, cx1, cy1) = chamadas_svg(alvos, x0, y0, x1, y1, (bx0, by0, bx1, by1))
+        bx0, by0, bx1, by1 = min(bx0, cx0), min(by0, cy0), max(bx1, cx1), max(by1, cy1)
     margem = max(x1 - x0, y1 - y0) * 0.01
     vb = [bx0 - margem, by0 - margem, bx1 - bx0 + 2 * margem, by1 - by0 + 2 * margem]
     # vector-effect não herda: vai em cada traço, para a linha ter a mesma espessura em qualquer escala.
-    paths = "".join(f'<path d="{d.strip()}" vector-effect="non-scaling-stroke"/>' for d in caminhos)
+    traco = lambda cs: "".join(f'<path d="{d.strip()}" vector-effect="non-scaling-stroke"/>' for d in cs)
+    if por_parte:
+        # Da mais funda para a mais perto (z maior olha para quem vê): o fundo de cada parte cobre o traço de trás.
+        grupos = []
+        for d in sorted(desenhos, key=lambda d: d["fundo"]):
+            n = d["cor"] % len(CORES)
+            preenche = f"fill:var(--vv-figura-cor-{n + 1},{CORES[n]})" if a.estilo == "cor" else "fill:var(--vv-figura-fundo,#fff)"
+            nome = f' data-parte="{html.escape(d["nome"])}"' if d["nome"] else ""
+            grupos.append(f'<g class="vv-parte"{nome} style="{preenche}" fill-rule="evenodd">{traco(d["caminhos"])}</g>')
+        corpo_svg = (
+            '<g class="vv-contorno" stroke="currentColor" stroke-width="1" stroke-linejoin="round">' + "".join(grupos) + "</g>"
+        )
+    else:
+        corpo_svg = (
+            '<g class="vv-contorno" fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round">'
+            + traco(desenhos[0]["caminhos"]) + "</g>"
+        )
     saida = (
         f'<svg xmlns="http://www.w3.org/2000/svg" class="vv-figura" viewBox="{" ".join(fmt(v) for v in vb)}" '
         f'preserveAspectRatio="xMidYMid meet">'
-        f'<g class="vv-contorno" fill="none" stroke="currentColor" stroke-width="1" '
-        f'stroke-linejoin="round">{paths}</g>'
+        + corpo_svg
         + (f'<g class="vv-cotas" fill="currentColor" stroke="currentColor" stroke-width="0.6">{cotas}</g>' if cotas else "")
+        + (f'<g class="vv-chamadas" stroke="currentColor" stroke-width="0.8">{baloes}</g>' if baloes else "")
         + "</svg>\n"
     )
     os.makedirs(os.path.dirname(os.path.abspath(a.saida)), exist_ok=True)
     with open(a.saida, "w", encoding="utf-8") as f:
         f.write(saida)
-    return {
+    out = {
         "modelo": a.modelo,
         "vista": a.vista if not a.rotacao else None,
         "imagem": a.saida,
         "tamanho_mm": [round(x1 - x0, 3), round(y1 - y0, 3)],
-        "entradas": entradas,
+        "entradas": sorted(entradas),
         "avisos": avisos,
     }
+    if por_parte:
+        out["partes"] = [{"parte": d["nome"], "deslocamento": d["desloc"]} for d in desenhos]
+    if saida_chamadas:
+        out["chamadas"] = saida_chamadas
+    return out
 
 
 def main(argv=None):
@@ -345,8 +542,11 @@ def main(argv=None):
     p.add_argument("--vista", default="lado", help=f"uma de: {', '.join(VISTAS)}")
     p.add_argument("--rotacao", help="rx,ry,rz em graus, no lugar da vista")
     p.add_argument("--cotas", help="comprimento, largura, altura: cotas do envelope em mm")
+    p.add_argument("--estilo", default="traco", help="traco (só o contorno) ou cor (cada parte com uma cor)")
+    p.add_argument("--explodir", help="parte:dx,dy,dz;outra:dx,dy,dz: vista explodida, cada parte deslocada em mm")
+    p.add_argument("--chamadas", help="A:parte,B:ancora: balões com a letra apontando uma parte ou uma âncora")
     p.add_argument("--var", default="parte")
-    p.add_argument("--partes")
+    p.add_argument("--partes", help="uma parte; ou várias, separadas por vírgula, uma projeção por parte")
     a = ap.parse_args(argv)
     try:
         out = {"params": cmd_params, "exportar": cmd_exportar, "malha": cmd_malha, "vista": cmd_vista, "contorno": cmd_contorno}[a.cmd](a)
