@@ -10,7 +10,8 @@
   "homepage": "https://github.com/victorverdoodt/vvpost-plugins/tree/main/official/vvpost-ferramenta-blender",
   "license": "Apache-2.0",
   "categories": [
-    "outro"
+    "ferramenta",
+    "midia"
   ],
   "publicKey": "NDhSU3qpF1UiN/+CDCvABxEW0j1CyFhXDvFk07kiyjU=",
   "versions": [
