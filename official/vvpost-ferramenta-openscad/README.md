@@ -54,7 +54,7 @@ if (parte == "todas" || parte == "base") base();
 | `vv-scad exportar modelo.scad --saida out/stl [--var parte] [--partes a,b] [--formato stl\|3mf]` | Uma malha por parte, com o SHA-256 de cada uma |
 | `vv-scad malha out/stl/*.stl` | Confere cada malha: fechada, orientada, volume, área, envelope e corpos |
 | `vv-scad vista modelo.scad --saida vista.png [--partes a] [--ortho] [--camera ...]` | PNG do modelo ou de uma parte, sem tela |
-| `vv-scad contorno modelo.scad --saida vista.svg [--vista lado\|frente\|topo\|iso...] [--cotas comprimento,altura] [--partes a,b] [--estilo traco\|cor] [--explodir "tampa:0,0,30"] [--chamadas A:tampa,B:furo]` | O contorno do modelo numa vista, em SVG vetorial, com as cotas do envelope, a vista explodida, os balões de chamada e os arquivos que o modelo leu (`entradas`) |
+| `vv-scad contorno modelo.scad --saida vista.svg [--vista lado\|frente\|topo\|iso...] [--cotas comprimento,altura] [--partes a,b] [--estilo traco\|cor] [--explodir "tampa:0,0,30"] [--chamadas A:tampa,B:furo] [--arestas internas\|ocultas]` | O contorno do modelo numa vista, em SVG vetorial, com as cotas do envelope, a vista explodida, os balões de chamada, as arestas internas e ocultas e os arquivos que o modelo leu (`entradas`) |
 
 Todo comando escreve JSON no stdout. O erro sai com o código 1 e traz `erro` e `dica`, por exemplo a lista das partes
 que o modelo anuncia quando o pedido cita outra. A montagem da camada roda os comandos num modelo de teste
@@ -91,4 +91,20 @@ parte só, ou várias separadas por vírgula.
   cada parte com um tom claro, na ordem em que o modelo as anuncia.
 - O tema do documento troca as cores por CSS: `--vv-figura-cor-1` a `--vv-figura-cor-8` e `--vv-figura-fundo`.
 
-O contorno é a silhueta da projeção, com os furos que atravessam na direção da vista; arestas internas ainda não saem.
+### Arestas internas e ocultas
+
+```markdown
+{{> figura vista=iso arestas=internas}}
+{{> figura vista=frente arestas=ocultas cotas=comprimento,altura}}
+```
+
+Sem `arestas=`, a figura é a silhueta da projeção, com os furos que atravessam na direção da vista.
+
+- `arestas=internas` desenha também as arestas que se veem dentro da silhueta: as vivas (as duas faces vizinhas
+  fazem mais de 30 graus) e o contorno das superfícies curvas, como a lateral de um cilindro. O traço é mais fino que o
+  da silhueta.
+- `arestas=ocultas` põe também as arestas escondidas, tracejadas, como no desenho técnico. A escondida que cai em cima
+  de uma que se vê não sai.
+- Na explodida, as arestas de cada parte ficam no grupo dela, e a parte da frente cobre as de trás.
+- O tema troca o traço pelas classes `vv-arestas` e `vv-ocultas`.
+- No terminal, `--angulo-arestas` muda os 30 graus. Suba o valor se as facetas de um cilindro com `$fn` baixo aparecerem.

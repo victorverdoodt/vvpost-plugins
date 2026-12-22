@@ -40,7 +40,8 @@ test('atributos errados param antes do contêiner', async () => {
     [{ explodir: 'tampa:0,0,1;base' }, /explodir: base/],
     [{ chamadas: 'ABCD:tampa' }, /chamada: ABCD:tampa/],
     [{ chamadas: 'A' }, /chamada: A/],
-    [{ cotas: 'diagonal' }, /cota desconhecida/]
+    [{ cotas: 'diagonal' }, /cota desconhecida/],
+    [{ arestas: 'todas' }, /arestas desconhecidas/]
   ]) {
     const chamadas = []
     await assert.rejects(renderers.vista.render(ctx(attrs, chamadas)), msg)
@@ -69,3 +70,11 @@ test('alvo de chamada que o modelo não tem volta o erro do vv-scad', { skip: !t
   await assert.rejects(renderers.vista.render(ctx({ chamadas: 'A:gaveta' })), /gaveta não é parte nem âncora/)
 })
 
+
+test('arestas=ocultas passa ao vv-scad e sai tracejado', { skip: !temOpenscad && 'sem openscad no PATH' }, async () => {
+  const chamadas = []
+  const r = await renderers.vista.render(ctx({ vista: 'iso', arestas: 'ocultas' }, chamadas))
+  assert.deepEqual(chamadas[0].slice(chamadas[0].indexOf('--vista')), ['--vista', 'iso', '--saida', '/out/vista.svg', '--arestas', 'ocultas'])
+  assert.match(r.svg, /class="vv-arestas"/)
+  assert.match(r.svg, /class="vv-ocultas"/)
+})

@@ -1,7 +1,8 @@
 name: OpenSCAD
 
 # Testes do vv-scad (official/vvpost-ferramenta-openscad/kits/openscad/teste) com o mesmo snapshot fixado do OpenSCAD
-# das imagens da ferramenta: a geometria das vistas, a explodida, as chamadas, o estilo cor e o renderer vista.
+# das imagens da ferramenta: a geometria das vistas, a explodida, as chamadas, o estilo cor, as arestas internas e
+# ocultas e o renderer vista.
 on:
   pull_request:
     paths: ['official/vvpost-ferramenta-openscad/**', '.github/workflows/openscad.yml']
@@ -22,7 +23,7 @@ jobs:
       - name: OpenSCAD fixado
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libegl1 libopengl0 libglu1-mesa
+          sudo apt-get install -y -q --no-install-recommends libegl1 libopengl0 libglu1-mesa python3-numpy
           curl -fsSL -o "$RUNNER_TEMP/openscad.AppImage" "https://files.openscad.org/snapshots/OpenSCAD-${OPENSCAD_VERSION}-x86_64.AppImage"
           echo "${OPENSCAD_SHA256}  $RUNNER_TEMP/openscad.AppImage" | sha256sum -c -
           cd "$RUNNER_TEMP" && chmod +x openscad.AppImage && ./openscad.AppImage --appimage-extract > /dev/null

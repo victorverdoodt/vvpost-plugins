@@ -15,7 +15,8 @@ Comandos (todos escrevem JSON no stdout; erro sai com o código 1 e {"erro", "di
     vv-scad vista   <modelo.scad> --saida <x.png> [--tamanho 1600,1200] [--camera ...] [--ortho] [--var parte --partes a] [-D k=v ...]
     vv-scad contorno <modelo.scad> --saida <x.svg> [--vista lado|lado-esquerdo|frente|traseira|topo|baixo|iso]
                     [--rotacao rx,ry,rz] [--cotas comprimento,altura] [--var parte --partes a,b]
-                    [--estilo traco|cor] [--explodir tampa:0,0,30;base:0,0,-10] [--chamadas A:tampa,B:furo] [-D k=v ...]
+                    [--estilo traco|cor] [--explodir tampa:0,0,30;base:0,0,-10] [--chamadas A:tampa,B:furo]
+                    [--arestas contorno|internas|ocultas] [--angulo-arestas 30] [-D k=v ...]
 
 -D segue o OpenSCAD: texto entre aspas duplas (-D 'modelo="50A"'), número e vetor como estão.
 """
@@ -376,6 +377,167 @@ def chamadas_svg(pontos, x0, y0, x1, y1, fora):
     return "".join(partes), caixa_extra
 
 
+ARESTAS = ("contorno", "internas", "ocultas")
+
+
+def matriz(rotacoes):
+    """A matriz 3x3 dos rotate() da vista, igual ao girar()."""
+    import numpy as np
+
+    m = np.eye(3)
+    for a, b, c in rotacoes:
+        a, b, c = (math.radians(v) for v in (a, b, c))
+        rx = np.array([[1, 0, 0], [0, math.cos(a), -math.sin(a)], [0, math.sin(a), math.cos(a)]])
+        ry = np.array([[math.cos(b), 0, math.sin(b)], [0, 1, 0], [-math.sin(b), 0, math.cos(b)]])
+        rz = np.array([[math.cos(c), -math.sin(c), 0], [math.sin(c), math.cos(c), 0], [0, 0, 1]])
+        m = rz @ ry @ rx @ m
+    return m
+
+
+def triangulos_stl(arq):
+    """Os triângulos de um STL em texto: array (T, 3, 3)."""
+    import numpy as np
+
+    with open(arq, encoding="utf-8", errors="replace") as f:
+        v = [l.split()[1:4] for l in f if l.lstrip().startswith("vertex")]
+    return np.array(v, dtype=float).reshape(-1, 3, 3)
+
+
+def arestas_da_malha(tri, angulo):
+    """As arestas que o desenho técnico mostra numa malha já girada para a vista (quem vê está no +z): as vivas (o
+    ângulo entre as faces vizinhas passa de `angulo` graus), as de silhueta (uma face vizinha olha para quem vê e a
+    outra não) e as de borda. Devolve (E, 2, 3)."""
+    import numpy as np
+
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    area = np.linalg.norm(n, axis=1)
+    escala = float(np.ptp(tri.reshape(-1, 3), axis=0).max()) or 1.0
+    ok = area > (escala * 1e-9) ** 2
+    tri, n = tri[ok], n[ok] / area[ok][:, None]
+    if not len(tri):
+        return np.zeros((0, 2, 3))
+    # O mesmo vértice em triângulos diferentes vira um índice só (o STL repete as coordenadas).
+    chave = np.round(tri.reshape(-1, 3) / (escala * 1e-7)).astype(np.int64)
+    pontos_unicos, idx = np.unique(chave, axis=0, return_inverse=True)
+    idx = idx.reshape(-1, 3)
+    vertice = np.zeros((len(pontos_unicos), 3))
+    vertice[idx.ravel()] = tri.reshape(-1, 3)
+    pares = np.sort(np.concatenate([idx[:, [0, 1]], idx[:, [1, 2]], idx[:, [2, 0]]]), axis=1)
+    face = np.tile(np.arange(len(tri)), 3)
+    unicas, inv, conta = np.unique(pares, axis=0, return_inverse=True, return_counts=True)
+    inv = inv.ravel()
+    ordem = np.argsort(inv, kind="stable")
+    inicio = np.concatenate([[0], np.cumsum(conta)[:-1]])
+    limiar = math.cos(math.radians(angulo))
+    mostrar = conta != 2
+    duas = np.nonzero(conta == 2)[0]
+    f1, f2 = face[ordem[inicio[duas]]], face[ordem[inicio[duas] + 1]]
+    viva = np.einsum("ij,ij->i", n[f1], n[f2]) < limiar
+    silhueta = (n[f1, 2] > 1e-9) != (n[f2, 2] > 1e-9)
+    mostrar[duas] = viva | silhueta
+    e = unicas[mostrar]
+    return np.stack([vertice[e[:, 0]], vertice[e[:, 1]]], axis=1)
+
+
+def visiveis(pontos, tri, tol):
+    """Para cada ponto (P, 3) da vista, se nenhum triângulo (T, 3, 3) passa na frente dele (z maior, além de tol). Os
+    triângulos vão para uma grade no plano, e cada ponto só testa os da célula dele."""
+    import numpy as np
+
+    vis = np.ones(len(pontos), dtype=bool)
+    if not len(pontos) or not len(tri):
+        return vis
+    lo = np.minimum(tri[:, :, :2].min(axis=1).min(axis=0), pontos[:, :2].min(axis=0))
+    hi = np.maximum(tri[:, :, :2].max(axis=1).max(axis=0), pontos[:, :2].max(axis=0))
+    g = int(min(128, max(4, math.sqrt(len(tri)) / 2)))
+    tam = np.maximum((hi - lo) / g, 1e-12)
+    celula = lambda xy: np.clip(((xy - lo) / tam).astype(int), 0, g - 1)
+    c0, c1 = celula(tri[:, :, :2].min(axis=1)), celula(tri[:, :, :2].max(axis=1))
+    por_celula = {}
+    for t, (a, b) in enumerate(zip(c0.tolist(), c1.tolist())):
+        for i in range(a[0], b[0] + 1):
+            for j in range(a[1], b[1] + 1):
+                por_celula.setdefault((i, j), []).append(t)
+    cp = celula(pontos[:, :2])
+    chaves = cp[:, 0] * g + cp[:, 1]
+    for k in np.unique(chaves):
+        ts = por_celula.get((int(k) // g, int(k) % g))
+        if not ts:
+            continue
+        ip = np.nonzero(chaves == k)[0]
+        t = tri[ts]
+        a, b, c = t[:, 0], t[:, 1], t[:, 2]
+        v0, v1 = b - a, c - a
+        den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+        boa = np.abs(den) > 1e-18
+        a, v0, v1, den, t = a[boa], v0[boa], v1[boa], den[boa], t[boa]
+        for parte in np.array_split(ip, max(1, len(ip) * len(t) // 2_000_000 + 1)):
+            p = pontos[parte]
+            v2x = p[:, None, 0] - a[None, :, 0]
+            v2y = p[:, None, 1] - a[None, :, 1]
+            u = (v2x * v1[None, :, 1] - v1[None, :, 0] * v2y) / den[None]
+            v = (v0[None, :, 0] * v2y - v2x * v0[None, :, 1]) / den[None]
+            w = 1 - u - v
+            dentro_t = (u >= -1e-9) & (v >= -1e-9) & (w >= -1e-9)
+            z = w * t[None, :, 0, 2] + u * t[None, :, 1, 2] + v * t[None, :, 2, 2]
+            vis[parte] = ~np.any(dentro_t & (z > p[:, None, 2] + tol), axis=1)
+    return vis
+
+
+def arestas_svg(arestas, tri, mostrar_ocultas):
+    """As arestas (E, 2, 3) cortadas em trechos, cada trecho visível ou oculto pelo meio dele contra os triângulos
+    (todas as partes). Devolve o d do traço visível e o do oculto (y já para baixo, como o SVG do OpenSCAD)."""
+    import numpy as np
+
+    if not len(arestas):
+        return "", ""
+    plano = np.concatenate([tri[:, :, :2].reshape(-1, 2), arestas[:, :, :2].reshape(-1, 2)])
+    diag = float(np.linalg.norm(plano.max(axis=0) - plano.min(axis=0))) or 1.0
+    passo = diag / 300
+    tol = diag * 1e-5
+    compr = np.linalg.norm(arestas[:, 1, :2] - arestas[:, 0, :2], axis=1)
+    pedacos = np.maximum(1, np.ceil(compr / passo)).astype(int)
+    dono = np.repeat(np.arange(len(arestas)), pedacos)
+    k = np.arange(len(dono)) - np.repeat(np.cumsum(pedacos) - pedacos, pedacos)
+    meio = (k + 0.5) / pedacos[dono]
+    pts = arestas[dono, 0] + (arestas[dono, 1] - arestas[dono, 0]) * meio[:, None]
+    vis = visiveis(pts, tri, tol)
+    if mostrar_ocultas and not vis.all():
+        # O traço visível ganha do oculto: o trecho oculto que cai em cima de um visível (a aresta de trás que a vista
+        # alinha com a da frente) não sai, senão o tracejado borra a linha cheia.
+        lado = passo / 2
+        q = lambda xy: np.floor(xy / lado).astype(np.int64)
+        finos = np.maximum(1, np.ceil(compr / (lado / 2))).astype(int)
+        cheios = set()
+        for e in np.unique(dono[vis]):
+            t = np.linspace(0, 1, finos[e] + 1)[:, None]
+            seg = arestas[e, 0, :2] + (arestas[e, 1, :2] - arestas[e, 0, :2]) * t
+            cheios.update(map(tuple, q(seg).tolist()))
+        oc = np.nonzero(~vis)[0]
+        cel = q(pts[oc, :2])
+        cobre = np.array([any((x + i, y + j) in cheios for i in (-1, 0, 1) for j in (-1, 0, 1)) for x, y in cel.tolist()], dtype=bool)
+        sobra = np.ones(len(vis), dtype=bool)
+        sobra[oc[cobre]] = False
+    else:
+        sobra = np.ones(len(vis), dtype=bool)
+    d_vis, d_oc = [], []
+    pos = 0
+    for e, m in enumerate(pedacos.tolist()):
+        flags = np.where(sobra[pos:pos + m], vis[pos:pos + m].astype(int), -1)
+        pos += m
+        a, b = arestas[e, 0, :2], arestas[e, 1, :2]
+        i = 0
+        while i < m:
+            j = i
+            while j < m and flags[j] == flags[i]:
+                j += 1
+            if flags[i] == 1 or (flags[i] == 0 and mostrar_ocultas):
+                p0, p1 = a + (b - a) * (i / m), a + (b - a) * (j / m)
+                (d_vis if flags[i] == 1 else d_oc).append(f"M{fmt(p0[0])} {fmt(-p0[1])}L{fmt(p1[0])} {fmt(-p1[1])}")
+            i = j
+    return "".join(d_vis), "".join(d_oc)
+
+
 def cmd_contorno(a):
     """O contorno do modelo numa vista, em SVG vetorial: a malha projetada no plano da vista. Com --explodir, --chamadas
     ou o estilo cor, uma projeção por parte (deslocada, na ordem da mais funda para a mais perto, com fundo ou cor), e os
@@ -393,6 +555,10 @@ def cmd_contorno(a):
         raise Falha(f"vista desconhecida: {a.vista}", f"vistas: {', '.join(VISTAS)}; ou --rotacao rx,ry,rz")
     if a.estilo not in ESTILOS:
         raise Falha(f"estilo desconhecido: {a.estilo}", f"estilos: {', '.join(ESTILOS)}")
+    if a.arestas not in ARESTAS:
+        raise Falha(f"arestas desconhecidas: {a.arestas}", f"use {', '.join(ARESTAS)}")
+    if not 0 < a.angulo_arestas < 180:
+        raise Falha(f"ângulo das arestas fora de 0 a 180: {a.angulo_arestas}", "o padrão é 30 graus")
     explodir = ler_explodir(a.explodir)
     chamadas = ler_chamadas(a.chamadas)
     pedidas = [p for p in (a.partes or "").split(",") if p]
@@ -437,7 +603,10 @@ def cmd_contorno(a):
                 caminhos = re.findall(r'<path[^>]*\sd="([^"]*)"', f.read())
             centro = [(l + h) / 2 for l, h in zip(*env)]
             fundo = no_plano([c + d for c, d in zip(centro, desloc)], rot)[2]
-            desenhos.append({"nome": nome, "caminhos": caminhos, "env": env, "desloc": desloc, "fundo": fundo, "cor": i})
+            tri = None
+            if a.arestas != "contorno":
+                tri = (triangulos_stl(stl) + desloc) @ matriz(rot).T
+            desenhos.append({"nome": nome, "caminhos": caminhos, "env": env, "desloc": desloc, "fundo": fundo, "cor": i, "tri": tri})
     pontos = [float(n) for d in desenhos for c in d["caminhos"] for n in NUM.findall(c)]
     if len(pontos) < 4:
         raise Falha("a vista não tem geometria", "confira a parte e os -D: a projeção saiu vazia")
@@ -467,6 +636,21 @@ def cmd_contorno(a):
     vb = [bx0 - margem, by0 - margem, bx1 - bx0 + 2 * margem, by1 - by0 + 2 * margem]
     # vector-effect não herda: vai em cada traço, para a linha ter a mesma espessura em qualquer escala.
     traco = lambda cs: "".join(f'<path d="{d.strip()}" vector-effect="non-scaling-stroke"/>' for d in cs)
+    # Arestas internas: as vivas e as de silhueta de cada parte, cortadas no que as partes (todas) escondem. O traço é
+    # mais fino que o contorno; as ocultas saem tracejadas.
+    internas, contagem = {}, {"visiveis": 0, "ocultas": 0}
+    if a.arestas != "contorno":
+        import numpy as np
+
+        todos = np.concatenate([d["tri"] for d in desenhos])
+        for i, d in enumerate(desenhos):
+            vis, oc = arestas_svg(arestas_da_malha(d["tri"], a.angulo_arestas), todos, a.arestas == "ocultas")
+            contagem["visiveis"] += vis.count("M")
+            contagem["ocultas"] += oc.count("M")
+            internas[i] = (
+                (f'<path class="vv-ocultas" d="{oc}" fill="none" stroke-width="0.5" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/>' if oc else "")
+                + (f'<path class="vv-arestas" d="{vis}" fill="none" stroke-width="0.6" vector-effect="non-scaling-stroke"/>' if vis else "")
+            )
     if por_parte:
         # Da mais funda para a mais perto (z maior olha para quem vê): o fundo de cada parte cobre o traço de trás.
         grupos = []
@@ -474,14 +658,14 @@ def cmd_contorno(a):
             n = d["cor"] % len(CORES)
             preenche = f"fill:var(--vv-figura-cor-{n + 1},{CORES[n]})" if a.estilo == "cor" else "fill:var(--vv-figura-fundo,#fff)"
             nome = f' data-parte="{html.escape(d["nome"])}"' if d["nome"] else ""
-            grupos.append(f'<g class="vv-parte"{nome} style="{preenche}" fill-rule="evenodd">{traco(d["caminhos"])}</g>')
+            grupos.append(f'<g class="vv-parte"{nome} style="{preenche}" fill-rule="evenodd">{traco(d["caminhos"])}{internas.get(d["cor"], "")}</g>')
         corpo_svg = (
             '<g class="vv-contorno" stroke="currentColor" stroke-width="1" stroke-linejoin="round">' + "".join(grupos) + "</g>"
         )
     else:
         corpo_svg = (
             '<g class="vv-contorno" fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round">'
-            + traco(desenhos[0]["caminhos"]) + "</g>"
+            + traco(desenhos[0]["caminhos"]) + internas.get(0, "") + "</g>"
         )
     saida = (
         f'<svg xmlns="http://www.w3.org/2000/svg" class="vv-figura" viewBox="{" ".join(fmt(v) for v in vb)}" '
@@ -506,6 +690,8 @@ def cmd_contorno(a):
         out["partes"] = [{"parte": d["nome"], "deslocamento": d["desloc"]} for d in desenhos]
     if saida_chamadas:
         out["chamadas"] = saida_chamadas
+    if a.arestas != "contorno":
+        out["arestas"] = contagem
     return out
 
 
@@ -545,6 +731,8 @@ def main(argv=None):
     p.add_argument("--estilo", default="traco", help="traco (só o contorno) ou cor (cada parte com uma cor)")
     p.add_argument("--explodir", help="parte:dx,dy,dz;outra:dx,dy,dz: vista explodida, cada parte deslocada em mm")
     p.add_argument("--chamadas", help="A:parte,B:ancora: balões com a letra apontando uma parte ou uma âncora")
+    p.add_argument("--arestas", default="contorno", help="contorno (só a silhueta), internas (mais as arestas vivas visíveis) ou ocultas (mais as escondidas, tracejadas)")
+    p.add_argument("--angulo-arestas", type=float, default=30, help="ângulo mínimo entre faces, em graus, para a aresta sair (padrão 30)")
     p.add_argument("--var", default="parte")
     p.add_argument("--partes", help="uma parte; ou várias, separadas por vírgula, uma projeção por parte")
     a = ap.parse_args(argv)

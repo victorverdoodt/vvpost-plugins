@@ -75,6 +75,61 @@ class Baloes(unittest.TestCase):
         self.assertIn(">&lt;</text>", svg)
 
 
+def cubo(x0=0, y0=0, z0=0, lado=10):
+    """Os 12 triângulos de um cubo, como o STL traz (cada triângulo com as coordenadas dele)."""
+    import numpy as np
+
+    v = np.array(list(itertools.product((0, 1), repeat=3)), dtype=float) * lado + (x0, y0, z0)
+    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    return v[np.array(faces)]
+
+
+class Arestas(unittest.TestCase):
+    def test_cubo_tem_12_arestas_e_nenhuma_diagonal(self):
+        e = vv.arestas_da_malha(cubo(), 30)
+        self.assertEqual(len(e), 12)
+        # Cada aresta do cubo é paralela a um eixo: muda uma coordenada só.
+        for a, b in e.tolist():
+            self.assertEqual(sum(abs(p - q) > 1e-9 for p, q in zip(a, b)), 1)
+
+    def test_angulo_corta_as_facetas(self):
+        import numpy as np
+
+        # Duas faces dobradas de 20 graus: com o limiar de 30 a dobra não sai, com 10 sai.
+        t = math_tri(20)
+        self.assertEqual(sum(1 for a, b in vv.arestas_da_malha(t, 30).tolist() if abs(a[1] - b[1]) > 1e-9 and a[0] == b[0] == 0), 0)
+        self.assertEqual(sum(1 for a, b in vv.arestas_da_malha(t, 10).tolist() if abs(a[1] - b[1]) > 1e-9 and a[0] == b[0] == 0), 1)
+        self.assertTrue(np.all(np.isfinite(vv.arestas_da_malha(t, 10))))
+
+    def test_visiveis_pelo_triangulo_da_frente(self):
+        import numpy as np
+
+        tri = np.array([[[0, 0, 5], [10, 0, 5], [0, 10, 5]]], dtype=float)
+        pts = np.array([[1, 1, 0], [1, 1, 6], [9, 9, 0], [1, 1, 5]], dtype=float)
+        # Atrás do triângulo, na frente dele, fora dele e em cima dele (a própria face não esconde).
+        self.assertEqual(vv.visiveis(pts, tri, 1e-6).tolist(), [False, True, True, True])
+
+    def test_oculta_em_cima_da_visivel_nao_sai(self):
+        # Dois cubos, um atrás do outro na linha de quem vê: a aresta de trás cai sobre a da frente e não vira tracejado.
+        import numpy as np
+
+        tri = np.concatenate([cubo(z0=0), cubo(z0=-20)])
+        arestas = np.concatenate([vv.arestas_da_malha(cubo(z0=0), 30), vv.arestas_da_malha(cubo(z0=-20), 30)])
+        vis, oc = vv.arestas_svg(arestas, tri, True)
+        self.assertTrue(vis)
+        self.assertEqual(oc, "")
+
+
+def math_tri(graus):
+    """Duas faces que dividem a aresta x = 0 (de y 0 a 10), a segunda dobrada de `graus`."""
+    import math
+
+    import numpy as np
+
+    c, s = math.cos(math.radians(graus)), math.sin(math.radians(graus))
+    return np.array([[[0, 0, 0], [0, 10, 0], [-10, 0, 0]], [[0, 0, 0], [10 * c, 0, 10 * s], [0, 10, 0]]], dtype=float)
+
+
 @unittest.skipUnless(TEM_OPENSCAD, "sem openscad no PATH")
 class Contorno(unittest.TestCase):
     def setUp(self):
@@ -130,12 +185,48 @@ class Contorno(unittest.TestCase):
         # Visto de cima, a tampa (mais alta) vem por último, por cima da base, e cada parte guarda a cor dela.
         self.assertEqual(cores, [("base", "1"), ("tampa", "2")])
 
+    def test_arestas_internas_e_ocultas(self):
+        out, svg = self.contorno("--vista", "iso")
+        self.assertNotIn("vv-arestas", svg)
+        self.assertNotIn("arestas", out)
+        # Fechado, o exemplo é um bloco: as arestas vivas da frente saem, e o furo da base, coberto pela tampa, só
+        # aparece tracejado no modo ocultas.
+        out, svg = self.contorno("--vista", "iso", "--arestas", "internas")
+        self.assertIn('class="vv-arestas"', svg)
+        self.assertNotIn("vv-ocultas", svg)
+        self.assertGreater(out["arestas"]["visiveis"], 0)
+        self.assertEqual(out["arestas"]["ocultas"], 0)
+        out, svg = self.contorno("--vista", "iso", "--arestas", "ocultas")
+        self.assertIn('class="vv-ocultas"', svg)
+        self.assertIn('stroke-dasharray="3 2"', svg)
+        self.assertGreater(out["arestas"]["ocultas"], 0)
+        # As arestas ficam dentro da caixa do contorno.
+        dentro = caixa_svg(svg)
+        nums = [float(n) for d in re.findall(r'class="vv-(?:arestas|ocultas)" d="([^"]*)"', svg) for n in vv.NUM.findall(d)]
+        x0, y0, x1, y1 = vv.caixa(nums)
+        self.assertGreaterEqual(x0, dentro[0] - 0.01)
+        self.assertGreaterEqual(y0, dentro[1] - 0.01)
+        self.assertLessEqual(x1, dentro[2] + 0.01)
+        self.assertLessEqual(y1, dentro[3] + 0.01)
+
+    def test_arestas_por_parte_na_explodida(self):
+        # Aberta, a tampa sai de cima e o furo da base aparece cheio, dentro do grupo da base (a tampa por cima cobre).
+        out, svg = self.contorno("--vista", "iso", "--arestas", "internas", "--estilo", "cor", "--explodir", "tampa:0,0,25")
+        grupos = re.findall(r'data-parte="(\w+)"[^>]*>(.*?)</g>', svg, re.S)
+        self.assertEqual([g for g, _ in grupos], ["base", "tampa"])
+        for _, corpo in grupos:
+            self.assertIn('class="vv-arestas"', corpo)
+        base, tampa = (corpo for _, corpo in grupos)
+        self.assertGreater(base.count("M"), tampa.count("M"))
+
     def test_erros(self):
         for args, trecho in (
             (["--explodir", "gaveta:0,0,1"], "gaveta"),
             (["--chamadas", "A:nada"], "não é parte nem âncora"),
             (["--estilo", "aquarela"], "estilo desconhecido"),
             (["--partes", "base,gaveta"], "gaveta"),
+            (["--arestas", "todas"], "arestas desconhecidas"),
+            (["--angulo-arestas", "0"], "ângulo das arestas"),
         ):
             with self.assertRaises(vv.Falha, msg=args) as ctx:
                 self.contorno(*args)
