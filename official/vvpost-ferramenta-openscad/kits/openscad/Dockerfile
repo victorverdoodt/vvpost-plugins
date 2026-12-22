@@ -10,7 +10,8 @@ USER root
 # Ferramenta OpenSCAD (sem domínio: os kits de prototipagem e de gamedev dizem o que fazer com ela):
 #   OpenSCAD (snapshot fixado)     o modelo paramétrico, com o backend manifold: STL, 3MF, OFF, AMF, DXF, SVG e o .echo
 #   xvfb, xauth                    a tela virtual para o PNG do --render (o OpenSCAD não desenha sem uma)
-#   vv-scad + trimesh, scipy       parâmetros, partes e âncoras em JSON, uma malha por parte e a conferência da malha
+#   vv-scad + trimesh, scipy       parâmetros, partes e âncoras em JSON, uma malha por parte, a conferência da malha e
+#                                  as arestas internas e ocultas do contorno (numpy)
 ARG OPENSCAD_VERSION=2026.12.12
 ARG OPENSCAD_SHA256=ad8e706fd17b695b421ca4a7d8f30cec0ebdf8e26fd5591bc5c98a44abf07675
 ARG TRIMESH_VERSION=4.6.8
@@ -44,7 +45,8 @@ RUN chmod +x /usr/local/bin/vv-scad \
  && vv-scad vista /opt/openscad/teste/exemplo.scad --saida /tmp/v.png --tamanho 320,240 > v.json && test -s /tmp/v.png \
  && vv-scad contorno /opt/openscad/teste/exemplo.scad --vista iso --cotas comprimento,altura --saida /tmp/c.svg > c.json && grep -q vv-contorno /tmp/c.svg \
  && vv-scad contorno /opt/openscad/teste/exemplo.scad --vista iso --estilo cor --explodir "tampa:0,0,25" --chamadas A:tampa,B:furo --saida /tmp/x.svg > x.json && grep -q vv-chamadas /tmp/x.svg \
- && rm -rf /tmp/m /tmp/*.json /tmp/v.png /tmp/c.svg /tmp/x.svg
+ && vv-scad contorno /opt/openscad/teste/exemplo.scad --vista iso --arestas ocultas --saida /tmp/a.svg > a.json && grep -q vv-ocultas /tmp/a.svg \
+ && rm -rf /tmp/m /tmp/*.json /tmp/v.png /tmp/c.svg /tmp/x.svg /tmp/a.svg
 COPY kits/openscad/kit.json /opt/vvbuilder-kits/openscad/kit.json
 USER worker
 

@@ -2,18 +2,19 @@
   "id": "openscad",
   "plugin": "vvpost-ferramenta-openscad",
   "nome": "OpenSCAD",
-  "versao": "0.2.0",
-  "descricao": "OpenSCAD sem tela, com o vv-scad: parâmetros, partes e âncoras em JSON, uma malha por parte, conferência da malha, vista em PNG e contorno em SVG (traço ou cor, explodida e com balões de chamada).",
+  "versao": "0.3.0",
+  "descricao": "OpenSCAD sem tela, com o vv-scad: parâmetros, partes e âncoras em JSON, uma malha por parte, conferência da malha, vista em PNG e contorno em SVG (traço ou cor, explodida, com balões de chamada e arestas internas e ocultas).",
   "ferramentas": {
     "openscad": "o modelo paramétrico: openscad -o saida.stl -D 'nome=\"valor\"' modelo.scad (prefira o vv-scad, que dá JSON)",
     "vv-scad params": "parâmetros, partes e âncoras que o modelo anuncia por echo: vv-scad params modelo.scad [-D k=v]",
     "vv-scad exportar": "uma malha por parte: vv-scad exportar modelo.scad --saida out/stl [--var parte] [--partes a,b] [--formato stl|3mf]",
     "vv-scad malha": "confere malhas (fechada, volume, envelope, corpos): vv-scad malha out/stl/*.stl",
     "vv-scad vista": "PNG do modelo ou de uma parte, sem tela: vv-scad vista modelo.scad --saida vista.png [--partes a] [--ortho] [--camera ...]",
-    "vv-scad contorno": "contorno do modelo numa vista em SVG: vv-scad contorno modelo.scad --saida vista.svg [--vista lado|frente|topo|iso...] [--cotas comprimento,altura] [--partes a,b] [--estilo traco|cor] [--explodir \"tampa:0,0,30;base:0,0,-10\"] [--chamadas A:tampa,B:furo]"
+    "vv-scad contorno": "contorno do modelo numa vista em SVG: vv-scad contorno modelo.scad --saida vista.svg [--vista lado|frente|topo|iso...] [--cotas comprimento,altura] [--partes a,b] [--estilo traco|cor] [--explodir \"tampa:0,0,30;base:0,0,-10\"] [--chamadas A:tampa,B:furo] [--arestas contorno|internas|ocultas] [--angulo-arestas 30]"
   },
   "notas": {
     "convencao": "O vv-scad lê o que o modelo anuncia por echo: echo(\"vv:param\", \"nome\", valor) para cada parâmetro, echo(\"vv:parte\", \"nome\") para cada peça que a variável de partes (padrão parte, --var troca) desenha sozinha com if (parte == \"nome\"), e echo(\"vv:ancora\", \"nome\", [x, y, z]) para os pontos com nome (chamadas e cotas). Todo comando escreve JSON no stdout; erro sai com o código 1 e traz erro e dica. Malha aberta aparece em problemas do vv-scad malha: corrija o modelo, não a malha.",
-    "explodida": "Vista explodida: --explodir desloca cada parte (mm, no sistema do modelo) e desenha uma projeção por parte, da mais funda para a mais perto, com fundo (traco) ou uma cor por parte (cor). --chamadas põe um balão por rótulo, fora do desenho e sem sobrepor outro, apontando o centro de uma parte ou uma âncora (vv:ancora), que acompanha a parte que a contém. O JSON traz o ponto de cada chamada."
+    "explodida": "Vista explodida: --explodir desloca cada parte (mm, no sistema do modelo) e desenha uma projeção por parte, da mais funda para a mais perto, com fundo (traco) ou uma cor por parte (cor). --chamadas põe um balão por rótulo, fora do desenho e sem sobrepor outro, apontando o centro de uma parte ou uma âncora (vv:ancora), que acompanha a parte que a contém. O JSON traz o ponto de cada chamada.",
+    "arestas": "Arestas internas: --arestas internas desenha, além da silhueta, as arestas vivas (faces vizinhas com mais de --angulo-arestas graus, padrão 30) e as de silhueta de superfícies curvas que se veem; --arestas ocultas põe também as escondidas, tracejadas (a escondida que cai em cima de uma visível não sai). Em superfície facetada com $fn baixo, suba o --angulo-arestas se as facetas aparecerem. O JSON conta os trechos visíveis e ocultos."
   }
 }

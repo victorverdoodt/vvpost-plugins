@@ -50,6 +50,7 @@ async function vvScad(ctx, sub, params, extra) {
 const VISTAS = ['lado', 'lado-esquerdo', 'frente', 'traseira', 'topo', 'baixo', 'iso']
 const COTAS = ['comprimento', 'largura', 'altura']
 const ESTILOS = ['traco', 'cor']
+const ARESTAS = ['contorno', 'internas', 'ocultas']
 const NUMERO = '-?\\d+(?:\\.\\d+)?'
 // explodir=tampa:0,0,30;base:0,0,-10 e chamadas=A:tampa,B:furo (o atributo da figura não tem espaço).
 const EXPLODIR = new RegExp(`^[\\w-]+:${NUMERO},${NUMERO},${NUMERO}$`)
@@ -57,9 +58,10 @@ const CHAMADA = /^[\w-]{1,3}:[\w.-]+$/
 
 /**
  * A vista de um modelo para o {{> figura ...}} do design do documento (contributes.renderers): o VVPost manda os
- * atributos da diretiva (vista, estilo, cotas, parte, explodir, chamadas) e os campos do cabeçalho do documento
+ * atributos da diretiva (vista, estilo, cotas, parte, explodir, chamadas, arestas) e os campos do cabeçalho do documento
  * (modelo: o .scad). Sai o contorno em SVG vetorial e os arquivos que o modelo leu (o VVPost refaz só quando um deles
- * muda). Com explodir, chamadas, estilo=cor ou várias partes, uma projeção por parte, com os balões.
+ * muda). Com explodir, chamadas, estilo=cor ou várias partes, uma projeção por parte, com os balões. arestas=internas
+ * desenha também as arestas vivas que se veem; arestas=ocultas, mais as escondidas, tracejadas.
  */
 async function vista(ctx) {
   const attrs = (ctx.params && ctx.params.attrs) || {}
@@ -70,6 +72,8 @@ async function vista(ctx) {
   if (!VISTAS.includes(nome)) throw falha(`vista desconhecida: ${nome} (vistas: ${VISTAS.join(', ')})`, 'INVALID')
   const estilo = String(attrs.estilo || 'traco')
   if (!ESTILOS.includes(estilo)) throw falha(`estilo desconhecido: ${estilo} (estilos: ${ESTILOS.join(', ')})`, 'INVALID')
+  const arestas = String(attrs.arestas || 'contorno')
+  if (!ARESTAS.includes(arestas)) throw falha(`arestas desconhecidas: ${arestas} (use ${ARESTAS.join(', ')})`, 'INVALID')
   const cotas = attrs.cotas ? String(attrs.cotas).split(',').filter(Boolean) : []
   const fora = cotas.filter((c) => !COTAS.includes(c))
   if (fora.length) throw falha(`cota desconhecida: ${fora.join(', ')} (use ${COTAS.join(', ')})`, 'INVALID')
@@ -85,7 +89,8 @@ async function vista(ctx) {
     ...(cotas.length ? ['--cotas', cotas.join(',')] : []),
     ...(attrs.parte ? ['--partes', String(attrs.parte)] : []),
     ...(explodir.length ? ['--explodir', explodir.join(';')] : []),
-    ...(chamadas.length ? ['--chamadas', chamadas.join(',')] : [])
+    ...(chamadas.length ? ['--chamadas', chamadas.join(',')] : []),
+    ...(arestas !== 'contorno' ? ['--arestas', arestas] : [])
   ]
   const { json, files } = await vvScad(ctx, 'contorno', { file }, extra)
   const svg = files.find((f) => f.path === 'vista.svg')

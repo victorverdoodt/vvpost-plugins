@@ -2,8 +2,8 @@
   "$schema": "https://vvpost.dev/schemas/v1/plugin.json",
   "id": "vvpost-ferramenta-openscad",
   "name": "Ferramenta OpenSCAD",
-  "version": "0.4.0",
-  "description": "OpenSCAD no VVPost: abre e cria os .scad do projeto num editor com a prévia 3D, os parâmetros e as peças, gerada pelo OpenSCAD fixado no Docker da máquina; e o vv-scad no worker do VVBuilder (parâmetros, peças e âncoras em JSON, uma malha por peça, conferência da malha, vista em PNG e contorno em traço, com vista explodida, balões de chamada e cor por peça) e o renderer de figura vista, que põe o contorno do modelo no {{> figura}} do design da documentação. Não sabe de domínio: os kits (prototipagem, gamedev) o usam pela regra deles.",
+  "version": "0.5.0",
+  "description": "OpenSCAD no VVPost: abre e cria os .scad do projeto num editor com a prévia 3D, os parâmetros e as peças, gerada pelo OpenSCAD fixado no Docker da máquina; e o vv-scad no worker do VVBuilder (parâmetros, peças e âncoras em JSON, uma malha por peça, conferência da malha, vista em PNG e contorno em traço, com vista explodida, balões de chamada, cor por peça e arestas internas e ocultas) e o renderer de figura vista, que põe o contorno do modelo no {{> figura}} do design da documentação. Não sabe de domínio: os kits (prototipagem, gamedev) o usam pela regra deles.",
   "author": "VVPost",
   "main": "index.js",
   "apiVersion": 1,
@@ -32,7 +32,7 @@
       {
         "id": "vista",
         "title": "Vista do modelo",
-        "description": "O contorno do modelo .scad numa vista (lado, frente, topo, iso...), em SVG vetorial, com as cotas do envelope, a vista explodida (explodir=), os balões de chamada (chamadas=) e o estilo traco ou cor, para o {{> figura}} do design da documentação."
+        "description": "O contorno do modelo .scad numa vista (lado, frente, topo, iso...), em SVG vetorial, com as cotas do envelope, a vista explodida (explodir=), os balões de chamada (chamadas=), as arestas internas e ocultas (arestas=) e o estilo traco ou cor, para o {{> figura}} do design da documentação."
       }
     ],
     "tools": [
