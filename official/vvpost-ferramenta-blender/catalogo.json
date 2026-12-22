@@ -1,5 +1,8 @@
 {
   "summary": "Blender 4.2 LTS sem tela no worker do VVBuilder, com o vv-blender: render de malhas em PNG (cor ou traço) e scripts Python do Blender.",
-  "categories": ["outro"],
+  "categories": [
+    "ferramenta",
+    "midia"
+  ],
   "license": "Apache-2.0"
 }

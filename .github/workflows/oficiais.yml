@@ -2,7 +2,7 @@ name: Oficiais
 
 # Plugins oficiais (official/<id>, mantidos aqui): a cada merge que muda um deles, monta a versão nova
 # a partir do commit, assina com a chave da curadoria (INDEX_SIGNING_KEY), grava plugins/<id>.json,
-# a assinatura e o owners e chama o Publicar. O Rotular dispara este workflow depois de um merge automático.
+# a assinatura e o owners e chama o Publicar. Sem versão nova, leva ao índice o que mudou no catalogo.json. O Rotular dispara este workflow depois de um merge automático.
 on:
   push:
     branches: [main]
@@ -72,15 +72,16 @@ jobs:
           rm -f "$RUNNER_TEMP/ed.pem" "$RUNNER_TEMP/pq.pem"
           exit $status
       - name: Commit na main
-        if: steps.oficiais.outputs.added != '' || steps.reassinar.outputs.resigned != '0'
+        if: steps.oficiais.outputs.added != '' || steps.oficiais.outputs.updated != '' || steps.reassinar.outputs.resigned != '0'
         env:
           ADDED: ${{ steps.oficiais.outputs.added }}
+          UPDATED: ${{ steps.oficiais.outputs.updated }}
           RESIGNED: ${{ steps.reassinar.outputs.resigned }}
         run: |
           git config user.name "vvpost-plugins[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add plugins owners signatures
-          if [ -n "$ADDED" ]; then msg="Oficiais: $ADDED"; else msg="Oficiais: assinatura pós-quântica em $RESIGNED versão(ões)"; fi
+          if [ -n "$ADDED" ]; then msg="Oficiais: $ADDED"; elif [ -n "$UPDATED" ]; then msg="Oficiais: catálogo de $UPDATED"; else msg="Oficiais: assinatura pós-quântica em $RESIGNED versão(ões)"; fi
           git commit -m "$msg"
           for i in 1 2 3 4; do
             git push origin HEAD:main && break
@@ -88,7 +89,7 @@ jobs:
           done
           git push origin HEAD:main
       - name: Publicar
-        if: steps.oficiais.outputs.added != '' || steps.reassinar.outputs.resigned != '0'
+        if: steps.oficiais.outputs.added != '' || steps.oficiais.outputs.updated != '' || steps.reassinar.outputs.resigned != '0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run publicar.yml --ref main

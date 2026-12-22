@@ -2,7 +2,8 @@
 // Põe no índice cada versão nova dos plugins oficiais (official/<id>). Roda na main, depois do merge:
 // para cada pasta cuja version do vvpost-plugin.json ainda não está em plugins/<id>.json, monta pelo
 // `vvpost plugin build` a partir do commit atual, assina com a chave da curadoria e grava a entrada,
-// a assinatura e, na primeira vez, owners/<id>.json. Uso:
+// a assinatura e, na primeira vez, owners/<id>.json. Sem versão nova, leva ao índice o que mudou no catalogo.json
+// (resumo, categorias, licença e página), sem montar. Uso:
 //   node scripts/oficiais.mjs --cli <cli.js> --key <chave.pem> [--dry-run]
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createPrivateKey, createPublicKey } from 'node:crypto'
@@ -10,7 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { officialEntry } from './regras.mjs'
+import { officialEntry, officialRefresh } from './regras.mjs'
 
 const { values } = parseArgs({ options: { cli: { type: 'string' }, key: { type: 'string' }, 'dry-run': { type: 'boolean' } } })
 if (!values.cli || !values.key) {
@@ -28,12 +29,22 @@ const publicKey = createPublicKey(key).export({ format: 'der', type: 'spki' }).s
 
 const ids = existsSync('official') ? readdirSync('official', { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join('official', d.name, 'vvpost-plugin.json'))).map((d) => d.name).sort() : []
 const added = []
+const updated = []
 const failed = []
 for (const id of ids) {
   const dir = join('official', id)
   const manifest = readJson(join(dir, 'vvpost-plugin.json'))
   const previous = readJson(join('plugins', `${id}.json`))
-  if (previous?.versions?.some((v) => v.version === manifest.version)) continue
+  if (previous?.versions?.some((v) => v.version === manifest.version)) {
+    const { entry, problems, changed } = officialRefresh({ id, manifest, meta: readJson(join(dir, 'catalogo.json')) ?? {}, previous })
+    if (problems.length) failed.push(...problems)
+    else if (entry) {
+      if (!values['dry-run']) writeJson(join('plugins', `${id}.json`), entry)
+      updated.push(id)
+      console.log(`${id}: ${changed.join(', ')} do catalogo.json`)
+    }
+    continue
+  }
   const out = mkdtempSync(join(tmpdir(), `oficial-${id}-`))
   const run = spawnSync(process.execPath, [values.cli, 'plugin', 'build', dir, '--out', join(out, 'build'), '--key', values.key, '--json', '-'], {
     encoding: 'utf8',
@@ -67,10 +78,11 @@ const summary = [
   '## Plugins oficiais',
   '',
   added.length ? `Entram no índice: ${added.join(', ')}.` : 'Nenhuma versão nova.',
+  ...(updated.length ? ['', `Catálogo atualizado sem versão nova: ${updated.join(', ')}.`] : []),
   ...(failed.length ? ['', '### Não entraram', '', ...failed.map((f) => `- ${f}`)] : []),
   ''
 ].join('\n')
 console.log(summary)
 if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, summary, { flag: 'a' })
-if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `added=${added.join(' ')}\n`, { flag: 'a' })
+if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `added=${added.join(' ')}\nupdated=${updated.join(' ')}\n`, { flag: 'a' })
 process.exit(failed.length ? 1 : 0)

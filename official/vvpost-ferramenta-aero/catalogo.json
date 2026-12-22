@@ -1,5 +1,7 @@
 {
   "summary": "AeroSandbox e NeuralFoil sem tela no worker do VVBuilder, com o vv-aero: polar de perfil, polar e estabilidade do avião, STL para o CFD e motor + hélice, em JSON.",
-  "categories": ["outro"],
+  "categories": [
+    "ferramenta"
+  ],
   "license": "Apache-2.0"
 }
