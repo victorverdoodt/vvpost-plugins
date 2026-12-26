@@ -3,7 +3,7 @@
     {
       "vvpost": "0.5.66-beta",
       "channel": "release",
-      "checkedAt": "2026-12-25T04:21:50.194Z",
+      "checkedAt": "2026-12-26T04:20:04.110Z",
       "results": {
         "vvpost-driver-mongodb@1.0.1": "ok",
         "vvpost-driver-mysql@1.0.1": "ok",
@@ -40,7 +40,7 @@
     {
       "vvpost": "0.5.66-beta",
       "channel": "next",
-      "checkedAt": "2026-12-25T04:21:23.255Z",
+      "checkedAt": "2026-12-26T04:19:55.461Z",
       "results": {
         "vvpost-driver-mongodb@1.0.1": "ok",
         "vvpost-driver-mysql@1.0.1": "ok",
